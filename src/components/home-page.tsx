@@ -2,7 +2,7 @@ import { Card, Text, Stack, Group, Button, useMantineColorScheme, SimpleGrid, Ta
 import { useNavigate } from 'react-router';
 import { useEffect, useState, useMemo } from 'react';
 import type { JSX } from 'react';
-import { IconTrophy, IconSwords, IconUsers, IconCornerDownRight, IconChevronLeft, IconChevronRight, IconLayoutDashboard } from '@tabler/icons-react';
+import { IconTrophy, IconSwords, IconUsers, IconCornerDownRight, IconChevronLeft, IconChevronRight, IconLayoutDashboard, IconTimeline } from '@tabler/icons-react';
 import { motion } from 'framer-motion';
 import { AnimatedCounter } from './AnimatedCounter';
 
@@ -11,6 +11,7 @@ import { StageRing } from './StageRing';
 import { PageLayout } from './PageLayout';
 import { PageHeader } from './PageHeader';
 import { isUnscheduled, UNSCHEDULED_LABEL } from '@/shared/schedule';
+import { buildMissionControlRows, type MatchItem, type SeriesItem, type TournamentItem } from './mission-control-rows';
 
 interface Stats {
   totalMatches: number;
@@ -23,52 +24,6 @@ interface StatItem {
   value: number;
   icon: typeof IconSwords;
   color: string;
-}
-
-interface MatchItem {
-  id: string;
-  name: string;
-  game_name?: string;
-  game_icon?: string;
-  game_color?: string;
-  status: string;
-  start_time?: string;
-  tournament_name?: string;
-  participant_count?: number;
-  max_participants?: number;
-}
-
-interface TournamentItem {
-  id: string;
-  name: string;
-  game_name?: string;
-  game_icon?: string;
-  game_color?: string;
-  status: string;
-  start_time?: string;
-  participant_count?: number;
-  max_participants?: number;
-}
-
-// Unified row type for the combined table
-interface MissionControlRow {
-  key: string;
-  name: string;
-  game_icon?: string;
-  game_color?: string;
-  status: string;
-  start_time?: string;
-  participant_count?: number;
-  max_participants?: number;
-  type: 'match' | 'tournament';
-  isTournamentChild: boolean;
-  navigateTo: string;
-}
-
-const IN_PROGRESS_STATUSES = new Set(['battle']);
-
-function isInProgress(status: string) {
-  return IN_PROGRESS_STATUSES.has(status);
 }
 
 function getStatusBadge(status: string) {
@@ -86,6 +41,10 @@ function getStatusBadge(status: string) {
       return <Badge color="yellow" variant="filled" size="sm">Assigning</Badge>;
     case 'created':
       return <Badge color="gray" variant="filled" size="sm">Created</Badge>;
+    case 'registration':
+      return <Badge color="green" variant="filled" size="sm">Registration</Badge>;
+    case 'active':
+      return <Badge color="violet" variant="filled" size="sm">Active</Badge>;
     default:
       return <Badge color="gray" variant="light" size="sm">{status}</Badge>;
   }
@@ -98,129 +57,13 @@ function formatDate(dateStr?: string) {
   return date.toLocaleDateString(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
 }
 
-/**
- * Build the combined mission control rows.
- * - Tournaments appear as top-level rows
- * - Matches that belong to a tournament are nested directly below their tournament
- * - Standalone matches appear as top-level rows
- * - In-progress items sort to top, then by soonest start_time
- */
-function buildMissionControlRows(matches: MatchItem[], tournaments: TournamentItem[]): MissionControlRow[] {
-  // Group matches by tournament name
-  const tournamentMatchMap = new Map<string, MatchItem[]>();
-  const standaloneMatches: MatchItem[] = [];
-
-  for (const match of matches) {
-    if (match.tournament_name) {
-      const existing = tournamentMatchMap.get(match.tournament_name) || [];
-      existing.push(match);
-      tournamentMatchMap.set(match.tournament_name, existing);
-    } else {
-      standaloneMatches.push(match);
-    }
-  }
-
-  // Build top-level items (tournaments + standalone matches) for sorting
-  type TopLevelItem =
-    | { kind: 'tournament'; tournament: TournamentItem; childMatches: MatchItem[] }
-    | { kind: 'match'; match: MatchItem };
-
-  const topLevel: TopLevelItem[] = [];
-
-  for (const t of tournaments) {
-    const childMatches = tournamentMatchMap.get(t.name) || [];
-    topLevel.push({ kind: 'tournament', tournament: t, childMatches });
-  }
-
-  for (const m of standaloneMatches) {
-    topLevel.push({ kind: 'match', match: m });
-  }
-
-  // Sort: in-progress first, then by start_time ascending (soonest first)
-  topLevel.sort((a, b) => {
-    const statusA = a.kind === 'tournament' ? a.tournament.status : a.match.status;
-    const statusB = b.kind === 'tournament' ? b.tournament.status : b.match.status;
-    const aInProgress = isInProgress(statusA) ? 0 : 1;
-    const bInProgress = isInProgress(statusB) ? 0 : 1;
-    if (aInProgress !== bInProgress) return aInProgress - bInProgress;
-
-    const timeA = a.kind === 'tournament' ? a.tournament.start_time : a.match.start_time;
-    const timeB = b.kind === 'tournament' ? b.tournament.start_time : b.match.start_time;
-    const dateA = timeA ? new Date(timeA).getTime() : Infinity;
-    const dateB = timeB ? new Date(timeB).getTime() : Infinity;
-    return dateA - dateB;
-  });
-
-  // Flatten into rows
-  const rows: MissionControlRow[] = [];
-
-  for (const item of topLevel) {
-    if (item.kind === 'tournament') {
-      const t = item.tournament;
-      rows.push({
-        key: `tournament-${t.id}`,
-        name: t.name,
-        game_icon: t.game_icon,
-        game_color: t.game_color,
-        status: t.status,
-        start_time: t.start_time,
-        participant_count: t.participant_count,
-        max_participants: t.max_participants,
-        type: 'tournament',
-        isTournamentChild: false,
-        navigateTo: `/tournaments/${t.id}`,
-      });
-      // Sort child matches: in-progress first, then by start_time
-      const children = [...item.childMatches].sort((a, b) => {
-        const aIP = isInProgress(a.status) ? 0 : 1;
-        const bIP = isInProgress(b.status) ? 0 : 1;
-        if (aIP !== bIP) return aIP - bIP;
-        const dateA = a.start_time ? new Date(a.start_time).getTime() : Infinity;
-        const dateB = b.start_time ? new Date(b.start_time).getTime() : Infinity;
-        return dateA - dateB;
-      });
-      for (const m of children) {
-        rows.push({
-          key: `match-${m.id}`,
-          name: m.name,
-          game_icon: m.game_icon,
-          game_color: m.game_color,
-          status: m.status,
-          start_time: m.start_time,
-          participant_count: m.participant_count,
-          max_participants: m.max_participants,
-          type: 'match',
-          isTournamentChild: true,
-          navigateTo: `/matches/${m.id}`,
-        });
-      }
-    } else {
-      const m = item.match;
-      rows.push({
-        key: `match-${m.id}`,
-        name: m.name,
-        game_icon: m.game_icon,
-        game_color: m.game_color,
-        status: m.status,
-        start_time: m.start_time,
-        participant_count: m.participant_count,
-        max_participants: m.max_participants,
-        type: 'match',
-        isTournamentChild: false,
-        navigateTo: `/matches/${m.id}`,
-      });
-    }
-  }
-
-  return rows;
-}
-
 export function HomePage(): JSX.Element {
   const navigate = useNavigate();
   const { colorScheme } = useMantineColorScheme();
   const [stats, setStats] = useState<Stats>({ totalMatches: 0, totalTournaments: 0, totalSignups: 0 });
   const [matches, setMatches] = useState<MatchItem[]>([]);
   const [tournaments, setTournaments] = useState<TournamentItem[]>([]);
+  const [series, setSeries] = useState<SeriesItem[]>([]);
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
@@ -228,11 +71,17 @@ export function HomePage(): JSX.Element {
       fetch('/api/stats').then(res => res.json()),
       fetch('/api/matches').then(res => res.json()),
       fetch('/api/tournaments').then(res => res.json()),
+      // A failed series request only drops the series rows; matches and tournaments still show.
+      fetch('/api/series?status=created,registration,active').then(res => res.json()).catch((err: unknown) => {
+        logger.error('Failed to load series for homepage:', err);
+        return { series: [] };
+      }),
     ])
-      .then(([statsData, matchesData, tournamentsData]) => {
+      .then(([statsData, matchesData, tournamentsData, seriesData]) => {
         setStats(statsData);
         setMatches(Array.isArray(matchesData) ? matchesData : []);
         setTournaments(Array.isArray(tournamentsData) ? tournamentsData : []);
+        setSeries(Array.isArray(seriesData?.series) ? seriesData.series : []);
         setLoading(false);
       })
       .catch(err => {
@@ -242,8 +91,8 @@ export function HomePage(): JSX.Element {
   }, []);
 
   const missionControlRows = useMemo(
-    () => buildMissionControlRows(matches, tournaments),
-    [matches, tournaments]
+    () => buildMissionControlRows(matches, tournaments, series),
+    [matches, tournaments, series]
   );
 
   const ROWS_PER_PAGE = 8;
@@ -298,7 +147,7 @@ export function HomePage(): JSX.Element {
   return (
     <PageLayout>
       <Stack gap="lg">
-        <PageHeader icon={IconLayoutDashboard} title="Home" subtitle="Active matches, tournaments, and overall stats" docLink="https://docs.matchexec.com/docs/getting-started/at-a-glance/#homepage" />
+        <PageHeader icon={IconLayoutDashboard} title="Home" subtitle="Active matches, tournaments, series, and overall stats" docLink="https://docs.matchexec.com/docs/getting-started/at-a-glance/#homepage" />
         {/* Mission Control Card */}
         <Card
           shadow={colorScheme === 'light' ? 'lg' : 'sm'}
@@ -345,8 +194,11 @@ export function HomePage(): JSX.Element {
                           {row.game_icon ? (
                             <Avatar src={row.game_icon} size={24} radius="sm" style={{ flexShrink: 0 }} />
                           ) : null}
-                          {row.isTournamentChild && (
-                            <IconCornerDownRight size={16} style={{ color: 'var(--mantine-color-dimmed)', flexShrink: 0 }} />
+                          {row.depth > 0 && (
+                            <IconCornerDownRight size={16} style={{ color: 'var(--mantine-color-dimmed)', flexShrink: 0, marginLeft: (row.depth - 1) * 20 }} />
+                          )}
+                          {row.type === 'series' && (
+                            <IconTimeline size={16} style={{ color: 'var(--mantine-color-violet-6)', flexShrink: 0 }} />
                           )}
                           {row.type === 'tournament' && (
                             <IconTrophy size={16} style={{ color: 'var(--mantine-color-yellow-6)', flexShrink: 0 }} />
@@ -355,7 +207,11 @@ export function HomePage(): JSX.Element {
                         </Group>
                       </Table.Td>
                       <Table.Td style={{ textAlign: 'center' }}>
-                        <StageRing status={row.status} gameColor={row.game_color} type={row.type} size={28} thickness={3} />
+                        {row.type === 'series' ? (
+                          <StageRing value={row.progress ?? 0} gameColor={row.game_color} size={28} thickness={3} />
+                        ) : (
+                          <StageRing status={row.status} gameColor={row.game_color} type={row.type} size={28} thickness={3} />
+                        )}
                       </Table.Td>
                       <Table.Td className="hidden md:table-cell">{getStatusBadge(row.status)}</Table.Td>
                       <Table.Td className="hidden md:table-cell" style={{ textAlign: 'center' }}>
