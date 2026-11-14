@@ -1,5 +1,6 @@
 /** `tournament_teams`, `tournament_team_members` and `tournament_participants` (signups). */
 import { and, asc, count, eq, inArray, or, sql } from 'drizzle-orm';
+import { caseOf } from '../utils/bulk';
 import type { Executor } from '../../../lib/db';
 import { seriesEntrants, tournamentMatches, tournamentParticipants, tournamentTeamMembers, tournamentTeams } from '../../../lib/db/schema';
 import { genId } from '../matches/ids';
@@ -133,15 +134,16 @@ export async function assignTeamMembers(ex: Executor, tournamentId: string, team
     await tx.delete(tournamentTeamMembers).where(inArray(tournamentTeamMembers.team_id, [...owned]));
     await tx.update(tournamentParticipants).set({ team_assignment: null }).where(eq(tournamentParticipants.tournament_id, tournamentId));
 
-    for (const team of teams) {
-      for (const member of team.members ?? []) {
-        await tx.insert(tournamentTeamMembers).values({
-          id: genId('member'), team_id: team.teamId, user_id: member.userId, discord_user_id: discordByUser.get(member.userId) || null,
-          username: member.username, is_captain: !!member.isCaptain,
-        });
-        await tx.update(tournamentParticipants).set({ team_assignment: team.teamId })
-          .where(and(eq(tournamentParticipants.tournament_id, tournamentId), eq(tournamentParticipants.user_id, member.userId)));
-      }
+    // One insert for every member and one bulk UPDATE for the assignments (each member is on exactly one team, checked above).
+    const placed = teams.flatMap((team) => (team.members ?? []).map((member) => ({ team, member })));
+    if (placed.length > 0) {
+      await tx.insert(tournamentTeamMembers).values(placed.map(({ team, member }) => ({
+        id: genId('member'), team_id: team.teamId, user_id: member.userId, discord_user_id: discordByUser.get(member.userId) || null,
+        username: member.username, is_captain: !!member.isCaptain,
+      })));
+      await tx.update(tournamentParticipants)
+        .set({ team_assignment: caseOf(tournamentParticipants.user_id, placed.map(({ team, member }) => [member.userId, team.teamId] as const), 'text') })
+        .where(and(eq(tournamentParticipants.tournament_id, tournamentId), inArray(tournamentParticipants.user_id, placed.map(({ member }) => member.userId))));
     }
     await touchTournament(tx, tournamentId);
   });

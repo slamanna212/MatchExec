@@ -1,8 +1,10 @@
 /** Standings and read models for tournaments: cumulative-points leaderboard, bracket win/loss table, bracket match list. */
 import { and, asc, eq, or, sql } from 'drizzle-orm';
 import type { Executor } from '../../../lib/db';
-import { matchGamePlacements, matchGames, matchParticipants, matches, tournamentMatches, tournamentTeams } from '../../../lib/db/schema';
-import { determineMatchWinner, getOverallMatchScore } from '../matches';
+import { gameModes, matchGamePlacements, matchGames, matchParticipants, matches, tournamentMatches, tournamentTeams } from '../../../lib/db/schema';
+import { determineMatchWinner } from '../matches';
+import { getTeamWinsForMatches } from '../matches/scoreboard';
+import { winnerByWins } from '../scoring/winners';
 
 export interface CumulativeStandingRow {
   rank: number;
@@ -154,24 +156,53 @@ export function bracketStatusOf(status: string): BracketMatchDto['status'] {
   return 'pending';
 }
 
-/** The tournament's matches shaped for the bracket view. Completed matches without a stored winner derive one from game wins. */
+/**
+ * The tournament's matches shaped for the bracket view. Completed matches without a stored winner derive one from game
+ * wins. Polled by the tournament page, so the scores come from one batched query for the whole bracket (not one per match).
+ */
 export async function listBracketMatches(ex: Executor, tournamentId: string): Promise<BracketMatchDto[]> {
   const rows = await ex
     .select({
       id: matches.id, status: matches.status, tournament_round: matches.tournament_round, tournament_bracket_type: matches.tournament_bracket_type,
       team1_name: matches.team1_name, team2_name: matches.team2_name, winner_team: matches.winner_team,
+      blue_team_id: matches.blue_team_id, red_team_id: matches.red_team_id, scoring_type: gameModes.scoring_type,
       team1_id: tournamentMatches.team1_id, team2_id: tournamentMatches.team2_id, match_order: tournamentMatches.match_order,
     })
-    .from(matches).leftJoin(tournamentMatches, eq(matches.id, tournamentMatches.match_id))
+    .from(matches)
+    .leftJoin(tournamentMatches, eq(matches.id, tournamentMatches.match_id))
+    .leftJoin(gameModes, and(eq(gameModes.id, matches.mode_id), eq(gameModes.game_id, matches.game_id)))
     .where(eq(matches.tournament_id, tournamentId))
     .orderBy(asc(matches.tournament_round), asc(tournamentMatches.match_order), asc(matches.id));
 
+  const isStarted = (status: string) => status === 'battle' || status === 'complete';
+  const isNormal = (row: { scoring_type: string | null }) => (row.scoring_type ?? 'Normal') === 'Normal';
+  const winsByMatch = await getTeamWinsForMatches(ex, rows.filter((r) => isStarted(r.status) && isNormal(r)).map((r) => r.id));
+
   const out: BracketMatchDto[] = [];
   for (const row of rows) {
+    const started = isStarted(row.status);
+    const wins = winsByMatch.get(row.id);
+    // Same numbers as getOverallMatchScore: team_order 0 / 1 win counts; 0-0 for FFA/Position or before any team placement.
+    const scored = !!wins && wins.teams.length > 0 && wins.gamesWithPlacements > 0;
+    const score = started
+      ? {
+          team1Wins: scored ? (wins.teams.find((t) => t.teamOrder === 0)?.wins ?? 0) : 0,
+          team2Wins: scored ? (wins.teams.find((t) => t.teamOrder === 1)?.wins ?? 0) : 0,
+        }
+      : null;
+
     let winner = row.winner_team;
-    if (!winner && row.status === 'complete') winner = await determineMatchWinner(ex, row.id);
-    const started = row.status === 'battle' || row.status === 'complete';
-    const score = started ? await getOverallMatchScore(ex, row.id) : null;
+    if (!winner && row.status === 'complete') {
+      if (!isNormal(row)) {
+        winner = await determineMatchWinner(ex, row.id); // FFA/Position bracket match without a stored winner: rare
+      } else if (scored) {
+        // determineMatchWinner for a tournament match: the winning slot's tournament team (team_order 0 = slot 1 / blue).
+        const order = wins.teams.find((t) => t.teamId === winnerByWins(wins.teams))?.teamOrder;
+        if (order === 0) winner = row.team1_id ?? row.blue_team_id;
+        else if (order === 1) winner = row.team2_id ?? row.red_team_id;
+      }
+    }
+
     out.push({
       id: row.id,
       round: row.tournament_round as number,

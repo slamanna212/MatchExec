@@ -1,12 +1,12 @@
 /** System endpoints: `/api/db-status`, `/api/metrics`, `/api/version`. */
 import { Hono } from 'hono';
-import { count, eq, gte, sql } from 'drizzle-orm';
+import { sql } from 'drizzle-orm';
 import { db, getPool } from '@lib/db';
 import {
   discordAnnouncementQueue, discordDeletionQueue, discordHealthAlertQueue, discordMapCodeQueue, discordMatchEditQueue,
   discordMatchReminderQueue, discordMatchStartQueue, discordMatchWinnerQueue, discordPlayerReminderQueue,
   discordReminderQueue, discordScoreNotificationQueue, discordSeriesUpdateQueue, discordStatusUpdateQueue, discordVoiceAnnouncementQueue,
-  games, matches, matchParticipants, tournamentParticipants, tournaments,
+  appSettings, games, matches, matchParticipants, tournamentParticipants, tournaments,
 } from '@lib/db/schema';
 import { getSystemStatus } from '@lib/db/system-status';
 import { getAppSettings } from '@/lib/settings';
@@ -102,13 +102,42 @@ const PENDING_QUEUE_TABLES = [
   discordReminderQueue, discordScoreNotificationQueue, discordSeriesUpdateQueue, discordStatusUpdateQueue, discordVoiceAnnouncementQueue,
 ] as const;
 
-async function countByStatus(table: typeof matches | typeof tournaments) {
-  return db.select({ status: table.status, count: count() }).from(table).groupBy(table.status).orderBy(table.status);
+const HEARTBEAT_KEYS = ['scheduler_last_heartbeat', 'discord_bot_last_heartbeat', 'stats_processor_last_heartbeat'] as const;
+
+interface MetricsSnapshot {
+  match_statuses: Record<string, number> | null;
+  tournament_statuses: Record<string, number> | null;
+  match_participants: number;
+  tournament_participants: number;
+  games: number;
+  matches_24h: number;
+  queue_pending: number;
+  db_size: number | string;
+  heartbeats: Record<string, string> | null;
 }
 
-async function totalOf(table: typeof matches | typeof tournaments | typeof games | typeof matchParticipants | typeof tournamentParticipants): Promise<number> {
-  const [row] = await db.select({ n: count() }).from(table);
-  return row?.n ?? 0;
+/** Every database-backed metric in ONE statement (a scrape used to cost ~30 sequential round trips). */
+async function readMetricsSnapshot(): Promise<MetricsSnapshot> {
+  const statusCounts = (table: typeof matches | typeof tournaments) =>
+    sql`(SELECT json_object_agg(status, n ORDER BY status) FROM (SELECT ${table.status} AS status, count(*)::int AS n FROM ${table} GROUP BY 1) s)`;
+  const pending = sql.join(PENDING_QUEUE_TABLES.map((t) => sql`(SELECT count(*) FROM ${t} WHERE ${t.status} = 'pending')`), sql` + `);
+  const keys = sql.join(HEARTBEAT_KEYS.map((k) => sql`${k}`), sql`, `);
+  const res = await db.execute(sql`SELECT
+    ${statusCounts(matches)} AS match_statuses,
+    ${statusCounts(tournaments)} AS tournament_statuses,
+    (SELECT count(*)::int FROM ${matchParticipants}) AS match_participants,
+    (SELECT count(*)::int FROM ${tournamentParticipants}) AS tournament_participants,
+    (SELECT count(*)::int FROM ${games}) AS games,
+    (SELECT count(*)::int FROM ${matches} WHERE ${matches.created_at} >= now() - interval '24 hours') AS matches_24h,
+    (${pending})::int AS queue_pending,
+    pg_database_size(current_database()) AS db_size,
+    (SELECT json_object_agg(${appSettings.setting_key}, ${appSettings.setting_value}) FROM ${appSettings} WHERE ${appSettings.setting_key} IN (${keys})) AS heartbeats`);
+  return (res as unknown as { rows: MetricsSnapshot[] }).rows[0];
+}
+
+/** json_object_agg comes back parsed from node-postgres and PGlite; tolerate a string just in case. */
+function asObject<T>(value: T | string | null): T | null {
+  return typeof value === 'string' ? (JSON.parse(value) as T) : value;
 }
 
 function heartbeatAge(value: string | undefined): number | null {
@@ -135,29 +164,28 @@ export const metrics = new Hono().get('/', async (c) => {
   }
 
   try {
-    const matchStatuses = await countByStatus(matches);
-    lines.push('# HELP matchexec_matches_total Total matches by status\n# TYPE matchexec_matches_total gauge\n');
-    for (const row of matchStatuses) lines.push(`matchexec_matches_total{status="${row.status}"} ${row.count}\n`);
-    lines.push(metric('matchexec_matches_count', 'Total number of matches', 'gauge', await totalOf(matches)));
+    const snap = await readMetricsSnapshot();
+    const statusLines = (name: string, help: string, counts: Record<string, number>) => {
+      lines.push(`# HELP ${name} ${help}\n# TYPE ${name} gauge\n`);
+      for (const [status, n] of Object.entries(counts)) lines.push(`${name}{status="${status}"} ${Number(n)}\n`);
+    };
+    const sum = (counts: Record<string, number>) => Object.values(counts).reduce((a, n) => a + Number(n), 0);
 
-    const tournamentStatuses = await countByStatus(tournaments);
-    lines.push('# HELP matchexec_tournaments_total Total tournaments by status\n# TYPE matchexec_tournaments_total gauge\n');
-    for (const row of tournamentStatuses) lines.push(`matchexec_tournaments_total{status="${row.status}"} ${row.count}\n`);
-    lines.push(metric('matchexec_tournaments_count', 'Total number of tournaments', 'gauge', await totalOf(tournaments)));
+    const matchStatuses = asObject(snap.match_statuses) ?? {};
+    statusLines('matchexec_matches_total', 'Total matches by status', matchStatuses);
+    lines.push(metric('matchexec_matches_count', 'Total number of matches', 'gauge', sum(matchStatuses)));
 
-    lines.push(metric('matchexec_match_participants_total', 'Total match participants', 'gauge', await totalOf(matchParticipants)));
-    lines.push(metric('matchexec_tournament_participants_total', 'Total tournament participants', 'gauge', await totalOf(tournamentParticipants)));
+    const tournamentStatuses = asObject(snap.tournament_statuses) ?? {};
+    statusLines('matchexec_tournaments_total', 'Total tournaments by status', tournamentStatuses);
+    lines.push(metric('matchexec_tournaments_count', 'Total number of tournaments', 'gauge', sum(tournamentStatuses)));
 
-    let pending = 0;
-    for (const table of PENDING_QUEUE_TABLES) {
-      const [row] = await db.select({ n: count() }).from(table).where(sql`${table.status} = 'pending'`);
-      pending += row?.n ?? 0;
-    }
-    lines.push(metric('matchexec_discord_queue_pending', 'Pending Discord queue items', 'gauge', pending));
-    lines.push(metric('matchexec_games_count', 'Number of configured games', 'gauge', await totalOf(games)));
+    lines.push(metric('matchexec_match_participants_total', 'Total match participants', 'gauge', Number(snap.match_participants)));
+    lines.push(metric('matchexec_tournament_participants_total', 'Total tournament participants', 'gauge', Number(snap.tournament_participants)));
+    lines.push(metric('matchexec_discord_queue_pending', 'Pending Discord queue items', 'gauge', Number(snap.queue_pending)));
+    lines.push(metric('matchexec_games_count', 'Number of configured games', 'gauge', Number(snap.games)));
 
-    const hb = await getAppSettings(['scheduler_last_heartbeat', 'discord_bot_last_heartbeat', 'stats_processor_last_heartbeat']);
-    const heartbeats: Array<[string, string, string]> = [
+    const hb = asObject(snap.heartbeats) ?? {};
+    const heartbeats: Array<[(typeof HEARTBEAT_KEYS)[number], string, string]> = [
       ['scheduler_last_heartbeat', 'matchexec_scheduler_heartbeat_age_seconds', 'Seconds since last scheduler heartbeat'],
       ['discord_bot_last_heartbeat', 'matchexec_discord_bot_heartbeat_age_seconds', 'Seconds since last Discord bot heartbeat'],
       ['stats_processor_last_heartbeat', 'matchexec_stats_processor_heartbeat_age_seconds', 'Seconds since last stats processor heartbeat'],
@@ -167,15 +195,11 @@ export const metrics = new Hono().get('/', async (c) => {
       if (age !== null) lines.push(metric(name, help, 'gauge', age));
     }
 
-    const sizeRows = await db.execute<{ size: string | number }>(sql`select pg_database_size(current_database()) as size`);
-    const size = Number((sizeRows as unknown as { rows: Array<{ size: string | number }> }).rows[0]?.size);
+    const size = Number(snap.db_size);
     if (Number.isFinite(size)) lines.push(metric('matchexec_database_size_bytes', 'Postgres database size in bytes', 'gauge', size));
 
-    const dayAgo = new Date(Date.now() - 24 * 60 * 60 * 1000);
-    const [recent] = await db.select({ n: count() }).from(matches).where(gte(matches.created_at, dayAgo));
-    lines.push(metric('matchexec_matches_created_24h', 'Matches created in the last 24 hours', 'gauge', recent?.n ?? 0));
-    const [active] = await db.select({ n: count() }).from(matches).where(eq(matches.status, 'battle'));
-    lines.push(metric('matchexec_matches_active', 'Currently active matches (in battle phase)', 'gauge', active?.n ?? 0));
+    lines.push(metric('matchexec_matches_created_24h', 'Matches created in the last 24 hours', 'gauge', Number(snap.matches_24h)));
+    lines.push(metric('matchexec_matches_active', 'Currently active matches (in battle phase)', 'gauge', Number(matchStatuses.battle ?? 0)));
   } catch {
     // Database unavailable: return what we have (process metrics)
     lines.push(metric('matchexec_database_up', 'Whether the database is accessible', 'gauge', 0));

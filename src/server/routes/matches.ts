@@ -22,7 +22,8 @@ import {
 import { getModeScoringType } from '@/lib/games';
 import { getSuggestedPositions } from '@/lib/stats';
 import { deleteBlob, deleteBlobsFor } from '../../../lib/storage';
-import { etagMatches, jsonError } from '../http';
+import { conditionalGet, etagMatches, jsonError } from '../http';
+import { getMatchDetailFingerprint } from '@/lib/matches/fingerprint';
 
 const RULES_VALUES = ['casual', 'competitive'] as const;
 
@@ -98,17 +99,20 @@ export const matches = new Hono()
     try {
       const matchId = c.req.param('matchId');
       if (!validId(matchId)) return jsonError(c, 'Invalid ID', 400);
-      const match = await getMatchDetail(db, matchId);
-      if (!match) return jsonError(c, 'Match not found', 404);
-      return c.json({
-        ...match,
-        maps: match.maps ?? [],
-        map_codes: match.map_codes ?? {},
-        map_codes_supported: Boolean(match.map_codes_supported),
-        // NULL (non-tournament match) -> true
-        tournament_allow_match_editing: match.tournament_allow_match_editing !== false,
-        scoring_type: match.scoring_type ?? 'Normal',
-        setup_components: match.setup_components ?? null,
+      // Polled by the match page: 304 from one fingerprint query when nothing changed.
+      return await conditionalGet(c, await getMatchDetailFingerprint(db, matchId), async () => {
+        const match = await getMatchDetail(db, matchId);
+        if (!match) return jsonError(c, 'Match not found', 404);
+        return c.json({
+          ...match,
+          maps: match.maps ?? [],
+          map_codes: match.map_codes ?? {},
+          map_codes_supported: Boolean(match.map_codes_supported),
+          // NULL (non-tournament match) -> true
+          tournament_allow_match_editing: match.tournament_allow_match_editing !== false,
+          scoring_type: match.scoring_type ?? 'Normal',
+          setup_components: match.setup_components ?? null,
+        });
       });
     } catch (error) {
       logger.error('Error fetching match:', error);
@@ -334,20 +338,23 @@ export const matches = new Hono()
   .get('/:matchId/participants', async (c) => {
     try {
       const matchId = c.req.param('matchId');
-      const match = await getMatch(db, matchId);
-      if (!match) return jsonError(c, 'Match not found', 404);
-      const participants = await listParticipantDtos(db, matchId);
+      // Polled by the match page (the signup form config is a file shipped with the image, so it only changes on upgrade).
+      return await conditionalGet(c, await getMatchDetailFingerprint(db, matchId), async () => {
+        const match = await getMatch(db, matchId);
+        if (!match) return jsonError(c, 'Match not found', 404);
+        const participants = await listParticipantDtos(db, matchId);
 
-      let signupConfig = null;
-      try {
-        if (/^[a-z0-9_-]+$/i.test(match.game_id)) { // prevent path traversal
-          const signupPath = path.join(process.cwd(), 'data', 'games', match.game_id, 'signup.json');
-          if (await access(signupPath).then(() => true).catch(() => false)) signupConfig = JSON.parse(await readFile(signupPath, 'utf8'));
+        let signupConfig = null;
+        try {
+          if (/^[a-z0-9_-]+$/i.test(match.game_id)) { // prevent path traversal
+            const signupPath = path.join(process.cwd(), 'data', 'games', match.game_id, 'signup.json');
+            if (await access(signupPath).then(() => true).catch(() => false)) signupConfig = JSON.parse(await readFile(signupPath, 'utf8'));
+          }
+        } catch {
+          logger.debug('No signup form config found for game:', match.game_id);
         }
-      } catch {
-        logger.debug('No signup form config found for game:', match.game_id);
-      }
-      return c.json({ participants, signupConfig });
+        return c.json({ participants, signupConfig });
+      });
     } catch (error) {
       logger.error('Error fetching match participants:', error);
       return jsonError(c, 'Failed to fetch participants');
@@ -432,8 +439,10 @@ export const matches = new Hono()
     try {
       const matchId = c.req.param('matchId');
       // Read-only: games are created when the match is created / started (initializeMatchGames), never by a GET.
-      const games = await getMatchGames(db, matchId);
-      return c.json({ success: true, games });
+      return await conditionalGet(c, await getMatchDetailFingerprint(db, matchId), async () => {
+        const games = await getMatchGames(db, matchId);
+        return c.json({ success: true, games });
+      });
     } catch (error) {
       logger.error('Error getting match games:', error);
       return jsonError(c, error instanceof Error ? error.message : 'Failed to get match games');

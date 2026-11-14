@@ -21,6 +21,7 @@ import type { SeriesSummary, SeriesEventView } from './series-shared';
 import type { SeriesBatchDto } from '@/shared/series-types';
 import { usePolling } from '@/hooks/usePolling';
 import { useRefreshInterval } from '@/lib/ui-settings-client';
+import { createConditionalFetch } from '@/lib/conditional-fetch';
 
 export type SeriesTab = 'overview' | 'schedule' | 'standings' | 'entrants';
 const TABS: SeriesTab[] = ['overview', 'schedule', 'standings', 'entrants'];
@@ -82,6 +83,8 @@ export function SeriesDetailPage({ seriesId }: { seriesId: string }): JSX.Elemen
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const refreshInterval = useRefreshInterval();
+  // Silent polls revalidate with If-None-Match: an unchanged series costs the server one fingerprint query per endpoint (304).
+  const [cfetch] = useState(createConditionalFetch);
 
   const changeTab = useCallback((next: string) => {
     setSearchParams((prev) => {
@@ -92,36 +95,36 @@ export function SeriesDetailPage({ seriesId }: { seriesId: string }): JSX.Elemen
     }, { replace: true });
   }, [setSearchParams]);
 
-  const fetchData = useCallback(async () => {
+  const fetchData = useCallback(async (silent = false) => {
+    const urls = [`/api/series/${seriesId}`, `/api/series/${seriesId}/events`, `/api/series/${seriesId}/batches`];
     try {
-      const [seriesRes, eventsRes, batchesRes] = await Promise.all([
-        fetch(`/api/series/${seriesId}`),
-        fetch(`/api/series/${seriesId}/events`),
-        fetch(`/api/series/${seriesId}/batches`),
-      ]);
-      if (!seriesRes.ok) {
+      // null = 304 (unchanged since the last poll)
+      const [seriesRes, eventsRes, batchesRes] = await Promise.all(urls.map((url) => cfetch(url, { conditional: silent })));
+      if (seriesRes && !seriesRes.ok) {
         setError(seriesRes.status === 404 ? 'Series not found' : 'Failed to load series');
         return;
       }
       setError(null);
-      setSeries((await seriesRes.json()).series);
-      if (eventsRes.ok) setEvents((await eventsRes.json()).events ?? []);
-      if (batchesRes.ok) setBatches((await batchesRes.json()).batches ?? []);
-      setDataVersion((v) => v + 1);
+      if (seriesRes) setSeries((await seriesRes.json()).series);
+      if (eventsRes?.ok) setEvents((await eventsRes.json()).events ?? []);
+      if (batchesRes?.ok) setBatches((await batchesRes.json()).batches ?? []);
+      // Tabs refetch their own data (standings, ...) when this moves; nothing changed, nothing to refetch.
+      if (seriesRes || eventsRes || batchesRes) setDataVersion((v) => v + 1);
     } catch (err) {
       logger.error('Error loading series:', err);
+      for (const url of urls) cfetch.forget(url);
       setError('Failed to load series data');
     } finally {
       setLoading(false);
     }
-  }, [seriesId]);
+  }, [seriesId, cfetch]);
 
   useEffect(() => { void fetchData(); }, [fetchData]);
 
   // Auto-refresh while the series is running (event progress, standings) or taking registrations (Discord sign-ups),
   // paused while the tab is hidden.
   const isLive = series?.status === 'active' || series?.status === 'registration';
-  usePolling(() => fetchData(), isLive ? refreshInterval * 1000 : null);
+  usePolling(() => fetchData(true), isLive ? refreshInterval * 1000 : null);
 
   const transition = useCallback(async (status: string) => {
     const msgs = TRANSITION_MESSAGES[status];

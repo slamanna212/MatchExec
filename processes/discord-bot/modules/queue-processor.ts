@@ -4,7 +4,7 @@ import type { WinnerVoteHandler } from './winner-vote-handler';
 import type { StatsReportHandler } from './stats-report-handler';
 import type { SeriesUpdateHandler } from './series-update-handler';
 import { EmbedBuilder, AttachmentBuilder } from 'discord.js';
-import { eq, isNull, lte, or, sql, type SQL } from 'drizzle-orm';
+import { eq, type SQL } from 'drizzle-orm';
 import { sendDM, buildCommanderAssignedEmbed } from './dm-builder';
 import { loadImage, imageExtension } from '../utils/image-source';
 import type { DiscordSettings } from '../../../shared/types';
@@ -18,16 +18,17 @@ import { logger } from '../../../src/lib/logger/server';
 import { capTitle } from './utils';
 import { cleanMapId } from '../../../src/lib/utils/map-utils';
 import { db as pgDb, type Executor } from '../../../lib/db';
-import { discordAnnouncementQueue, discordPlayerReminderQueue, discordReminderQueue, matches } from '../../../lib/db/schema';
+import { matches } from '../../../lib/db/schema';
 import { getGameDisplay, getMapNameById } from '../../../src/lib/games';
-import { areAllMapNotificationsSent, getMatch, getMatchName, mapIdsOf } from '../../../src/lib/matches';
+import { getMatch, getMatchName, mapIdsOf } from '../../../src/lib/matches';
 import { getTournamentAnnouncementContext, getTournamentEventImage } from '../../../src/lib/tournaments';
 import {
   deleteMessages, getAnnouncementMessage, listAllMessages, listAnnouncementMessages, recordMessage, setAnnouncementThread,
 } from '../../../src/lib/discord-messages';
 import {
   alreadyPosted, claimJobs, completeJob, expireOldBotRequests, failJob, makeWorkerId, purgeFinished,
-  recordExternalResult, releaseJob, resetAbandonedClaims,
+  BOT_MAIN_QUEUES as MAIN_TICK_QUEUES, QUEUE_HOUSEKEEPING_INTERVAL_MS as HOUSEKEEPING_INTERVAL_MS,
+  readyQueues, recordExternalResult, releaseJob, resetAbandonedClaims,
   type CompleteOptions, type ExternalResultQueue, type FailOptions, type QueueName, type QueueRow,
 } from '../../../src/lib/discord-queues';
 import { deleteTrackedVoiceChannel } from './voice-channel-emptiness-monitor';
@@ -360,6 +361,9 @@ export class QueueProcessor {
   private seriesUpdateHandler: SeriesUpdateHandler | null = null;
   private readonly workerId = makeWorkerId('discord-bot');
   private ticking = false;
+  private lastAbandonReset = 0;
+  private lastBotRequestCleanup = 0;
+  private lastVoicePurge = 0;
 
   constructor(
     private client: Client,
@@ -418,8 +422,8 @@ export class QueueProcessor {
     if (!this.client.isReady()) return;
 
     try {
-      const due = or(isNull(discordAnnouncementQueue.scheduled_for), lte(discordAnnouncementQueue.scheduled_for, sql`now()`));
-      const announcements = await this.claim('announcement', 5, due);
+      // Scheduled announcements are only claimable once due (readiness condition in src/lib/queues/registry.ts).
+      const announcements = await this.claim('announcement', 5);
 
       for (const announcement of announcements) {
         await this.processSingleAnnouncement(announcement);
@@ -799,7 +803,7 @@ export class QueueProcessor {
     if (!this.client.isReady()) return;
 
     try {
-      const reminders = await this.claim('reminder', 5, lte(discordReminderQueue.reminder_time, sql`now()`));
+      const reminders = await this.claim('reminder', 5); // only due ones (registry readiness condition)
 
       if (reminders.length === 0) { logger.debug('ℹ️ No reminders ready to send'); return; }
       logger.debug(`📬 Processing ${reminders.length} reminder(s)`);
@@ -852,7 +856,7 @@ export class QueueProcessor {
     if (!this.client.isReady()) return;
 
     try {
-      const playerReminders = await this.claim('playerReminder', 5, lte(discordPlayerReminderQueue.reminder_time, sql`now()`));
+      const playerReminders = await this.claim('playerReminder', 5); // only due ones (registry readiness condition)
 
       for (const reminder of playerReminders) {
         try {
@@ -867,15 +871,19 @@ export class QueueProcessor {
     }
   }
 
-  async processDiscordBotRequests() {
-    if (!this.client.isReady()) return;
+  /** Returns true when a request was claimed (the caller polls again soon: more may be waiting). */
+  async processDiscordBotRequests(): Promise<boolean> {
+    if (!this.client.isReady()) return false;
 
     try {
-      // Clean up old completed/failed requests older than 1 hour
-      await purgeFinished(this.queueDb, 'botRequest', 60 * 60_000, 'updated_at');
+      if (Date.now() - this.lastBotRequestCleanup >= HOUSEKEEPING_INTERVAL_MS) {
+        // Clean up old completed/failed requests older than 1 hour
+        await purgeFinished(this.queueDb, 'botRequest', 60 * 60_000, 'updated_at');
 
-      // Requests nobody is waiting for any more (older than 5 minutes) fail with an explanatory result
-      await expireOldBotRequests(this.queueDb, 5 * 60_000);
+        // Requests nobody is waiting for any more (older than 5 minutes) fail with an explanatory result
+        await expireOldBotRequests(this.queueDb, 5 * 60_000);
+        this.lastBotRequestCleanup = Date.now();
+      }
 
       // Process bot requests
       const requests = await this.claim('botRequest', 5);
@@ -905,8 +913,10 @@ export class QueueProcessor {
           });
         }
       }
+      return requests.length > 0;
     } catch (error) {
       logger.error('❌ Error processing Discord bot requests:', error);
+      return false;
     }
   }
 
@@ -1032,12 +1042,16 @@ export class QueueProcessor {
     }
   }
 
-  async processVoiceAnnouncementQueue() {
-    if (!this.client.isReady()) return;
+  /** Returns true when an announcement was claimed (the caller polls again soon: more may be waiting). */
+  async processVoiceAnnouncementQueue(): Promise<boolean> {
+    if (!this.client.isReady()) return false;
 
     try {
       // Finished rows are kept for an hour, then removed
-      await purgeFinished(this.queueDb, 'voiceAnnouncement', 60 * 60_000, 'updated_at');
+      if (Date.now() - this.lastVoicePurge >= HOUSEKEEPING_INTERVAL_MS) {
+        await purgeFinished(this.queueDb, 'voiceAnnouncement', 60 * 60_000, 'updated_at');
+        this.lastVoicePurge = Date.now();
+      }
 
       // Timed-out claims (worker crashed / hung mid-playback) are reset by resetAbandonedClaims in processAllQueues.
       // One at a time: playback is slow and a claim held while earlier ones play could time out and be reset.
@@ -1046,8 +1060,10 @@ export class QueueProcessor {
       for (const announcement of voiceAnnouncements) {
         await this.processSingleVoiceAnnouncement(announcement);
       }
+      return voiceAnnouncements.length > 0;
     } catch (error) {
       logger.error('❌ Error processing voice announcement queue:', error);
+      return false;
     }
   }
 
@@ -1093,31 +1109,11 @@ export class QueueProcessor {
     if (!this.client.isReady()) return;
 
     try {
+      // A regular match's winner post is only claimable once every map result has been posted (or after 30 minutes): the
+      // gate is the queue's readiness condition (src/lib/queues/registry.ts), so waiting rows are never claimed and released.
       const winnerNotifications = await this.claim('matchWinner', 5);
 
       for (const notification of winnerNotifications) {
-        // Gate: for regular matches, wait until all map win notifications have been queued
-        // (discord_notified = 1 on all match_games). This prevents the match winner from
-        // firing before map win messages in stats-enabled matches where map notifications
-        // are held until stats are assigned. Bypass after 30 min to prevent permanent blockage.
-        if (notification.winner !== 'tournament') {
-          try {
-            const mapStatus = await areAllMapNotificationsSent(this.queueDb, notification.match_id);
-            const allNotified = mapStatus.total === 0 || mapStatus.notified >= mapStatus.total;
-            const ageMinutes = (Date.now() - notification.created_at.getTime()) / 60000;
-            if (!allNotified && ageMinutes < 30) {
-              logger.debug(`⏳ Waiting for map notifications before match winner: ${notification.match_name} (${mapStatus.notified}/${mapStatus.total} maps notified)`);
-              // Not ready yet: hand the claim back without spending an attempt
-              await this.release('matchWinner', notification.id, 10_000);
-              continue;
-            }
-          } catch (error) {
-            logger.error(`❌ Error checking map notifications for match winner ${notification.id}:`, error);
-            await this.fail('matchWinner', notification.id, error);
-            continue;
-          }
-        }
-
         try {
           if (alreadyPosted(notification)) {
             await this.finish('matchWinner', notification.id, { set: { sent_at: new Date() } });
@@ -1392,40 +1388,57 @@ export class QueueProcessor {
    * One pass over every queue. A pass never starts while the previous one is still running (no overlapping ticks),
    * and claims left behind by a crashed worker are reset first.
    */
-  async processAllQueues() {
+  /** Returns true when at least one queue had claimable work (the caller polls again soon: there may be more). */
+  async processAllQueues(): Promise<boolean> {
     if (this.ticking) {
       logger.debug('⏭️ Queue tick skipped: previous tick still running');
-      return;
+      return false;
     }
     this.ticking = true;
     try {
-      try {
-        await resetAbandonedClaims(this.queueDb);
-      } catch (error) {
-        logger.error('❌ Error resetting abandoned queue claims:', error);
+      if (Date.now() - this.lastAbandonReset >= HOUSEKEEPING_INTERVAL_MS) {
+        try {
+          await resetAbandonedClaims(this.queueDb);
+          this.lastAbandonReset = Date.now();
+        } catch (error) {
+          logger.error('❌ Error resetting abandoned queue claims:', error);
+        }
       }
 
+      // One statement finds the queues with claimable rows; the empty ones are skipped entirely. If the probe fails, every
+      // queue is tried as before.
+      let ready: Set<QueueName>;
+      try {
+        ready = await readyQueues(this.queueDb, MAIN_TICK_QUEUES);
+      } catch (error) {
+        logger.error('❌ Error probing queues for work:', error);
+        ready = new Set(MAIN_TICK_QUEUES);
+      }
+      if (ready.size === 0) return false;
+      const run = (queue: QueueName, fn: () => Promise<void>): Promise<void> => (ready.has(queue) ? fn() : Promise.resolve());
+
       await Promise.all([
-        this.processAnnouncementQueue(),
-        this.processDeletionQueue(),
-        this.processStatusUpdateQueue(),
-        this.processReminderQueue(),
-        this.processPlayerReminderQueue(),
-        this.processScoreNotificationQueue(),
+        run('announcement', () => this.processAnnouncementQueue()),
+        run('deletion', () => this.processDeletionQueue()),
+        run('statusUpdate', () => this.processStatusUpdateQueue()),
+        run('reminder', () => this.processReminderQueue()),
+        run('playerReminder', () => this.processPlayerReminderQueue()),
+        run('scoreNotification', () => this.processScoreNotificationQueue()),
         // Voice playback is NOT part of this tick: it takes seconds to minutes per announcement and would hold up every
         // other queue. It runs on its own loop (processVoiceAnnouncementQueue, scheduled by the bot).
-        this.processMatchWinnerNotificationQueue(),
+        run('matchWinner', () => this.processMatchWinnerNotificationQueue()),
         // Bot requests (voice channel creation, member search) run on their own loop (processDiscordBotRequests,
         // scheduled by the bot): a match start waits on them, so no other queue may hold them up.
-        this.processMatchEditQueue(),
-        this.processHealthAlertQueue(),
-        this.processSeriesUpdateQueue(),
-        this.processStatsReportQueue(),
+        run('matchEdit', () => this.processMatchEditQueue()),
+        run('healthAlert', () => this.processHealthAlertQueue()),
+        run('seriesUpdate', () => this.processSeriesUpdateQueue()),
+        run('statsReport', () => this.processStatsReportQueue()),
         // Must run in order: map code → winner vote → scorecard
-        this.processMapCodeQueue()
-          .then(() => this.processWinnerVoteQueue())
-          .then(() => this.processScorecardPromptQueue()),
+        run('mapCode', () => this.processMapCodeQueue())
+          .then(() => run('winnerVote', () => this.processWinnerVoteQueue()))
+          .then(() => run('scorecardPrompt', () => this.processScorecardPromptQueue())),
       ]);
+      return true;
     } finally {
       this.ticking = false;
     }

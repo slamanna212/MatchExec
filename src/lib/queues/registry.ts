@@ -2,6 +2,7 @@
  * Registry of every queue / job table a worker polls (plan 1.4). All 20 share the same worker columns:
  * status, attempts, max_attempts, claimed_at, claimed_by, next_attempt_at, last_error, processed_at.
  */
+import { isNull, lte, or, sql, type SQL } from 'drizzle-orm';
 import type { AnyPgColumn, PgTable } from 'drizzle-orm/pg-core';
 import {
   discordAnnouncementQueue, discordBotRequests, discordDeletionQueue, discordHealthAlertQueue, discordMapCodeQueue,
@@ -39,6 +40,15 @@ export type QueueRow<N extends QueueName> = (typeof QUEUE_TABLES)[N]['$inferSele
 
 export const QUEUE_NAMES = Object.keys(QUEUE_TABLES) as QueueName[];
 
+/** Queues the bot's main tick drains (voice and bot requests have their own loops; the stats queues belong to the stats processor). */
+export const BOT_MAIN_QUEUES = [
+  'announcement', 'deletion', 'statusUpdate', 'reminder', 'playerReminder', 'scoreNotification', 'matchWinner', 'matchEdit',
+  'healthAlert', 'seriesUpdate', 'statsReport', 'mapCode', 'winnerVote', 'scorecardPrompt',
+] as const satisfies readonly QueueName[];
+
+/** Worker housekeeping (abandoned-claim reset, bot request cleanup) runs at most this often: its timeouts are minutes long. */
+export const QUEUE_HOUSEKEEPING_INTERVAL_MS = 60_000;
+
 /** Terminal "success" status: `sent` for the two prompt queues, `completed` for the rest. */
 export type FinalStatus = 'completed' | 'sent';
 
@@ -64,6 +74,26 @@ const OVERRIDES: Partial<Record<QueueName, Partial<QueueConfig>>> = {
 
 export function queueConfig(queue: QueueName): QueueConfig {
   return { ...DEFAULT_CONFIG, ...OVERRIDES[queue] };
+}
+
+/**
+ * Extra "ready to work on" conditions beyond `status = 'pending'` and a due `next_attempt_at`. `claimJobs` and the
+ * `readyQueues` probe both apply them, so a row that is not ready is never claimed (and handed straight back).
+ */
+const READY_WHERE: Partial<Record<QueueName, () => SQL>> = {
+  announcement: () => or(isNull(discordAnnouncementQueue.scheduled_for), lte(discordAnnouncementQueue.scheduled_for, sql`now()`))!,
+  reminder: () => lte(discordReminderQueue.reminder_time, sql`now()`),
+  playerReminder: () => lte(discordPlayerReminderQueue.reminder_time, sql`now()`),
+  // A regular match's winner post waits until every map result has been posted (map posts are held back until stats are
+  // assigned in stats-enabled matches), with a 30 minute bypass so a stuck map never blocks it for good. The queue
+  // column is written out in full: inside the subquery an unqualified "match_id" would resolve to match_games.
+  matchWinner: () => sql`(${discordMatchWinnerQueue.winner} = 'tournament'
+    OR ${discordMatchWinnerQueue.created_at} <= now() - interval '30 minutes'
+    OR NOT EXISTS (SELECT 1 FROM "match_games" mg WHERE mg."match_id" = "discord_match_winner_queue"."match_id" AND mg."round" > 0 AND mg."discord_notified" = false))`,
+};
+
+export function queueReadyWhere(queue: QueueName): SQL | undefined {
+  return READY_WHERE[queue]?.();
 }
 
 /** Queues that record the id of the Discord message they posted (`external_message_id`). */

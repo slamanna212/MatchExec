@@ -17,7 +17,8 @@ import {
   type UpdateTournamentInput,
 } from '@/lib/tournaments';
 import { deleteBlob, deleteBlobsFor } from '../../../lib/storage';
-import { etagMatches, jsonError } from '../http';
+import { conditionalGet, etagMatches, jsonError } from '../http';
+import { getTournamentDetailFingerprint } from '@/lib/tournaments/fingerprint';
 
 const RULESET_VALUES = ['casual', 'competitive'] as const;
 const FORMATS = ['single-elimination', 'double-elimination', 'cumulative-points'] as const;
@@ -181,12 +182,15 @@ export const tournaments = new Hono()
   .get('/:tournamentId', (c) => guard(c, 'Error fetching tournament', 'Failed to fetch tournament', async () => {
     const id = c.req.param('tournamentId');
     if (!validId(id)) return jsonError(c, 'Invalid ID', 400);
-    const tournament = await getTournamentDetail(db, id);
-    if (!tournament) return jsonError(c, 'Tournament not found', 404);
-    const teams = await listTeamsWithMembers(db, id, { withAvatars: true });
-    // What the "next round" action would do right now (null unless the tournament is running).
-    const progress_hint = await getProgressHint(db, { id, status: tournament.status, format: tournament.format });
-    return c.json({ ...tournament, teams, progress_hint });
+    // Polled by the tournament page: 304 from one fingerprint query when nothing changed.
+    return conditionalGet(c, await getTournamentDetailFingerprint(db, id), async () => {
+      const tournament = await getTournamentDetail(db, id);
+      if (!tournament) return jsonError(c, 'Tournament not found', 404);
+      const teams = await listTeamsWithMembers(db, id, { withAvatars: true });
+      // What the "next round" action would do right now (null unless the tournament is running).
+      const progress_hint = await getProgressHint(db, { id, status: tournament.status, format: tournament.format });
+      return c.json({ ...tournament, teams, progress_hint });
+    });
   }))
   .put('/:tournamentId', (c) => guard(c, 'Error updating tournament', 'Failed to update tournament', async () => {
     const id = c.req.param('tournamentId');
@@ -286,15 +290,20 @@ export const tournaments = new Hono()
     return c.json(await progressTournament(db, c.req.param('tournamentId')));
   }))
   .get('/:tournamentId/matches', (c) => guard(c, 'Error fetching tournament matches', 'Failed to fetch tournament matches', async () => {
-    const list = await listBracketMatches(db, c.req.param('tournamentId'));
-    return c.json({ matches: list, count: list.length });
+    const id = c.req.param('tournamentId');
+    return conditionalGet(c, await getTournamentDetailFingerprint(db, id), async () => {
+      const list = await listBracketMatches(db, id);
+      return c.json({ matches: list, count: list.length });
+    });
   }))
   .get('/:tournamentId/standings', (c) => guard(c, 'Error fetching tournament standings', 'Failed to fetch tournament standings', async () => {
     const id = c.req.param('tournamentId');
-    const tournament = await getTournament(db, id);
-    if (!tournament) return jsonError(c, 'Tournament not found', 404);
-    if (tournament.format === 'cumulative-points') return c.json({ standings: await getCumulativeStandings(db, id) });
-    return c.json({ standings: await getBracketStandings(db, id) });
+    return conditionalGet(c, await getTournamentDetailFingerprint(db, id), async () => {
+      const tournament = await getTournament(db, id);
+      if (!tournament) return jsonError(c, 'Tournament not found', 404);
+      if (tournament.format === 'cumulative-points') return c.json({ standings: await getCumulativeStandings(db, id) });
+      return c.json({ standings: await getBracketStandings(db, id) });
+    });
   }))
   .get('/:tournamentId/leaderboard', (c) => guard(c, 'Error fetching tournament leaderboard', 'Failed to fetch tournament leaderboard', async () => {
     const id = c.req.param('tournamentId');

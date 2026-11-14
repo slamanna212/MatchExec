@@ -91,8 +91,6 @@ export async function getTournamentRescoreBlocker(ex: Executor, matchId: string)
 
 // ─── Totals ──────────────────────────────────────────────────────────────────
 
-const completedGameIds = (ex: Executor, matchId: string) =>
-  ex.select({ id: matchGames.id }).from(matchGames).where(and(eq(matchGames.match_id, matchId), eq(matchGames.status, 'completed')));
 
 /** Participant point totals across completed games, highest first. FFA wins (no points_awarded) count as 1 point. */
 export async function getParticipantPointTotals(
@@ -114,23 +112,45 @@ export interface TeamWins { teamId: string; teamName: string; teamOrder: number;
 
 /** Win counts for every non-reserve team (completed games only) plus how many completed games produced team placements. */
 export async function getTeamWins(ex: Executor, matchId: string): Promise<{ teams: TeamWins[]; gamesWithPlacements: number }> {
+  return (await getTeamWinsForMatches(ex, [matchId])).get(matchId) ?? { teams: [], gamesWithPlacements: 0 };
+}
+
+/**
+ * `getTeamWins` for many matches in two statements (bracket views, lists). Every requested id is in the result; teams are
+ * ordered by team_order.
+ */
+export async function getTeamWinsForMatches(
+  ex: Executor,
+  matchIds: readonly string[],
+): Promise<Map<string, { teams: TeamWins[]; gamesWithPlacements: number }>> {
+  const out = new Map<string, { teams: TeamWins[]; gamesWithPlacements: number }>();
+  if (matchIds.length === 0) return out;
+  const ids = [...new Set(matchIds)];
+  for (const id of ids) out.set(id, { teams: [], gamesWithPlacements: 0 });
+
   const wins = sql<number>`count(${matchGamePlacements.id}) filter (where ${matchGamePlacements.is_winner})`.mapWith(Number);
   const rows = await ex
-    .select({ teamId: matchTeams.id, teamName: matchTeams.team_name, teamOrder: matchTeams.team_order, wins })
+    .select({ matchId: matchTeams.match_id, teamId: matchTeams.id, teamName: matchTeams.team_name, teamOrder: matchTeams.team_order, wins })
     .from(matchTeams)
+    .leftJoin(matchGames, and(eq(matchGames.match_id, matchTeams.match_id), eq(matchGames.status, 'completed')))
     .leftJoin(matchGamePlacements, and(
-      eq(matchGamePlacements.entity_id, matchTeams.id), eq(matchGamePlacements.entity_type, 'team'),
-      inArray(matchGamePlacements.match_game_id, completedGameIds(ex, matchId)),
+      eq(matchGamePlacements.match_game_id, matchGames.id),
+      eq(matchGamePlacements.entity_id, matchTeams.id),
+      eq(matchGamePlacements.entity_type, 'team'),
     ))
-    .where(and(eq(matchTeams.match_id, matchId), eq(matchTeams.is_reserve, false)))
+    .where(and(inArray(matchTeams.match_id, ids), eq(matchTeams.is_reserve, false)))
     .groupBy(matchTeams.id)
-    .orderBy(asc(matchTeams.team_order));
-  const [total] = await ex
-    .select({ total: sql<number>`count(distinct ${matchGamePlacements.match_game_id})`.mapWith(Number) })
+    .orderBy(asc(matchTeams.match_id), asc(matchTeams.team_order));
+  for (const { matchId, ...team } of rows) out.get(matchId)!.teams.push(team);
+
+  const totals = await ex
+    .select({ matchId: matchGames.match_id, total: sql<number>`count(distinct ${matchGamePlacements.match_game_id})`.mapWith(Number) })
     .from(matchGamePlacements)
     .innerJoin(matchGames, eq(matchGames.id, matchGamePlacements.match_game_id))
-    .where(and(eq(matchGames.match_id, matchId), eq(matchGames.status, 'completed'), eq(matchGamePlacements.entity_type, 'team')));
-  return { teams: rows, gamesWithPlacements: total?.total ?? 0 };
+    .where(and(inArray(matchGames.match_id, ids), eq(matchGames.status, 'completed'), eq(matchGamePlacements.entity_type, 'team')))
+    .groupBy(matchGames.match_id);
+  for (const t of totals) out.get(t.matchId)!.gamesWithPlacements = t.total;
+  return out;
 }
 
 /** tournament_teams.id for slot 1 (blue / team1) or 2 (red / team2) of a tournament match. */

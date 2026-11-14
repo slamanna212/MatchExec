@@ -17,8 +17,8 @@ import type {
   CloseRegistrationInput, CreatePlannedBatchInput, CreateSeriesMatchInput, CreateSeriesPlannedEventInput, CreateSeriesPlannedMatchInput,
   CreateSeriesTournamentInput, GeneratePlannedBatchInput, GeneratedFixture, RaceCalendarConfig, RoundRobinConfig,
 } from '../../../shared/series-types';
-import { jsonError } from '../http';
-import { guard, readJsonObject } from './series-helpers';
+import { conditionalGet, jsonError } from '../http';
+import { guard, readJsonObject, seriesPageFingerprint } from './series-helpers';
 
 async function requireSeries(seriesId: string): Promise<void> {
   if (!(await getSeriesById(db, seriesId))) throw new SeriesError('Series not found', 404);
@@ -130,8 +130,11 @@ export const seriesBuilderRoutes = new Hono()
   // ── planned batches (round robins / race calendars generated later) ───────
   .get('/:seriesId/batches', (c) => guard(c, 'Error listing series batches', 'Failed to list schedules', async () => {
     const seriesId = c.req.param('seriesId');
-    await requireSeries(seriesId);
-    return c.json({ batches: await listBatches(db, seriesId) });
+    // Polled by the series page together with the summary and events.
+    return conditionalGet(c, await seriesPageFingerprint(seriesId), async () => {
+      await requireSeries(seriesId);
+      return c.json({ batches: await listBatches(db, seriesId) });
+    });
   }))
 
   .post('/:seriesId/batches', (c) => guard(c, 'Error creating planned schedule', 'Failed to create planned schedule', async () => {

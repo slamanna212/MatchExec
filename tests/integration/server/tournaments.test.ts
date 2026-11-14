@@ -482,13 +482,24 @@ describe('GET /api/tournaments/:id/matches scores', () => {
       }
     };
     await mk('m-pending', 'assign', 1);
-    await score('m-live', await mk('m-live', 'battle', 2), [0]);
+    const live = await mk('m-live', 'battle', 2);
+    await score('m-live', live, [0]);
+    // A game still in progress does not count, even with placements recorded
+    await pg().insert(matchGames).values({ id: 'm-live_g9', match_id: 'm-live', round: 9, status: 'ongoing' });
+    await pg().insert(matchGamePlacements).values({ id: 'm-live_g9_p1', match_game_id: 'm-live_g9', entity_type: 'team', entity_id: live[1], is_winner: true });
     await score('m-done', await mk('m-done', 'complete', 3), [1, 0, 1]);
+    await score('m-tie', await mk('m-tie', 'complete', 4), [0, 1]);
+    await mk('m-noscore', 'complete', 5);
     const { data } = await appRequest('/api/tournaments/t1/matches');
     const byId = Object.fromEntries(data.matches.map((m: any) => [m.id, m]));
     expect(byId['m-pending'].team1_score).toBeUndefined();
     expect([byId['m-live'].team1_score, byId['m-live'].team2_score]).toEqual([1, 0]);
     expect([byId['m-done'].team1_score, byId['m-done'].team2_score]).toEqual([1, 2]);
+    // No stored winner: derived from the game wins as the winning slot's tournament team; a tie or no games gives none
+    expect(byId['m-done'].winner).toBe(b);
+    expect(byId['m-live'].winner).toBeUndefined();
+    expect([byId['m-tie'].team1_score, byId['m-tie'].team2_score, byId['m-tie'].winner]).toEqual([1, 1, undefined]);
+    expect([byId['m-noscore'].team1_score, byId['m-noscore'].team2_score, byId['m-noscore'].winner]).toEqual([0, 0, undefined]);
   });
 });
 

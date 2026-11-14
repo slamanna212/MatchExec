@@ -69,6 +69,15 @@ shared_buffers = '${PG_SHARED_BUFFERS:-128MB}'
 max_connections = ${PG_MAX_CONNECTIONS:-50}
 max_wal_size = '512MB'
 checkpoint_timeout = '15min'
+# Planner: data lives on local disk / SSD (random reads are cheap) and MatchExec's queries are small OLTP lookups, where
+# JIT compilation only adds latency.
+random_page_cost = ${PG_RANDOM_PAGE_COST:-1.1}
+effective_cache_size = '${PG_EFFECTIVE_CACHE_SIZE:-1GB}'
+jit = off
+# Query statistics (view: monitoring.pg_stat_statements, created by the migrator) and I/O timing for diagnostics.
+shared_preload_libraries = 'pg_stat_statements'
+pg_stat_statements.track = 'top'
+track_io_timing = on
 timezone = 'UTC'
 log_timezone = 'UTC'
 CONF

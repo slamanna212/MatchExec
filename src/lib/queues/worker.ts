@@ -17,7 +17,7 @@ import { and, asc, eq, inArray, isNull, lte, or, sql, type SQL } from 'drizzle-o
 import type { Executor } from '../../../lib/db';
 import { beginJob, isPaused } from '../../../lib/maintenance';
 import {
-  EXTERNAL_RESULT_QUEUES, QUEUE_NAMES, queueConfig, workerColumns,
+  EXTERNAL_RESULT_QUEUES, QUEUE_NAMES, queueConfig, queueReadyWhere, workerColumns,
   type ExternalResultQueue, type FinalStatus, type QueueName, type QueueRow,
 } from './registry';
 
@@ -44,18 +44,49 @@ export interface ClaimOptions {
   where?: SQL;
 }
 
+/** NOTIFY channel the enqueue helpers signal on (payload = queue name); workers LISTEN to pick new rows up at once. */
+export const QUEUE_NOTIFY_CHANNEL = 'matchexec_queue';
+
 /**
- * Atomically claim up to `limit` ready rows (`status='pending'` and `next_attempt_at` null or due), oldest first.
+ * Wake the workers of `queue`. Inside a transaction Postgres delivers the notification only on COMMIT (and drops it on
+ * rollback), and folds duplicates, so call it right after the insert with the same executor. Polling stays as the
+ * fallback, so a lost notification only delays the job.
+ */
+export async function notifyQueue(ex: Executor, queue: QueueName): Promise<void> {
+  await ex.execute(sql`SELECT pg_notify(${QUEUE_NOTIFY_CHANNEL}, ${queue})`);
+}
+
+/** `status='pending'`, `next_attempt_at` null or due, and the queue's own readiness condition (registry), plus `extra`. */
+export function readyCondition(queue: QueueName, extra?: SQL): SQL {
+  const { c } = workerColumns(queue);
+  return and(
+    eq(c.status, 'pending'),
+    or(isNull(c.next_attempt_at), lte(c.next_attempt_at, sql`now()`)),
+    queueReadyWhere(queue),
+    extra,
+  )!;
+}
+
+/**
+ * Which of `queues` have at least one claimable row, in ONE statement (`EXISTS` per queue, each served by the queue's
+ * `(status, created_at)` index). Lets a poll skip the claim on every empty queue.
+ */
+export async function readyQueues(ex: Executor, queues: readonly QueueName[]): Promise<Set<QueueName>> {
+  if (queues.length === 0) return new Set();
+  const parts = queues.map((q) => sql`SELECT ${q}::text AS q WHERE EXISTS (SELECT 1 FROM ${workerColumns(q).table} WHERE ${readyCondition(q)})`);
+  const res = await ex.execute(sql.join(parts, sql` UNION ALL `));
+  const rows = (res as unknown as { rows: Array<{ q: string }> }).rows;
+  return new Set(rows.map((r) => r.q as QueueName));
+}
+
+/**
+ * Atomically claim up to `limit` ready rows (see `readyCondition`), oldest first.
  * Safe to call from several connections / processes at once: rows locked by another claimer are skipped.
  */
 export async function claimJobs<N extends QueueName>(ex: Executor, queue: N, opts: ClaimOptions = {}): Promise<QueueRow<N>[]> {
   const { table, c } = workerColumns(queue);
   const limit = opts.limit ?? 5;
-  const ready = and(
-    eq(c.status, 'pending'),
-    or(isNull(c.next_attempt_at), lte(c.next_attempt_at, sql`now()`)),
-    opts.where,
-  );
+  const ready = readyCondition(queue, opts.where);
   const candidates = ex
     .select({ id: c.id })
     .from(table)
@@ -175,6 +206,7 @@ export async function requeueJob(ex: Executor, queue: QueueName, id: string): Pr
     .set({ status: 'pending', attempts: 0, last_error: null, claimed_at: null, claimed_by: null, next_attempt_at: null, processed_at: null } as never)
     .where(eq(c.id, id))
     .returning({ id: c.id });
+  if (rows.length > 0) await notifyQueue(ex, queue);
   return rows.length > 0;
 }
 

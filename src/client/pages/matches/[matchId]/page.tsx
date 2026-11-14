@@ -13,6 +13,7 @@ import { parseDbTimestamp } from '@/lib/utils/dates';
 import { cleanMapId, indexMapsWithModeVariants } from '@/lib/utils/map-utils';
 import { usePolling } from '@/hooks/usePolling';
 import { useRefreshInterval } from '@/lib/ui-settings-client';
+import { createConditionalFetch } from '@/lib/conditional-fetch';
 
 const formatMapName = (mapId: string) => {
   // Convert map ID to proper display name
@@ -59,6 +60,8 @@ export default function MatchPage() {
   const [participantsLoading, setParticipantsLoading] = useState(false);
   const [remindersLoading, setRemindersLoading] = useState(false);
   const refreshInterval = useRefreshInterval(10);
+  // Silent polls revalidate with If-None-Match: an unchanged match costs the server one fingerprint query (304).
+  const [cfetch] = useState(createConditionalFetch);
 
   // Map data states
   const [mapDetails, setMapDetails] = useState<{[key: string]: {name: string, imageUrl?: string, modeName?: string, location?: string, note?: string}}>({});
@@ -129,8 +132,10 @@ export default function MatchPage() {
     if (!silent) {
       setParticipantsLoading(true);
     }
+    const url = `/api/matches/${matchId}/participants`;
     try {
-      const response = await fetch(`/api/matches/${matchId}/participants`);
+      const response = await cfetch(url, { conditional: silent });
+      if (!response) return; // 304: unchanged
       if (response.ok) {
         const data = await response.json();
         setParticipants(data.participants || []);
@@ -144,6 +149,7 @@ export default function MatchPage() {
       }
     } catch (error) {
       logger.error('Error fetching participants:', error);
+      cfetch.forget(url);
       if (!silent) {
         setParticipants([]);
         setSignupConfig(null);
@@ -153,7 +159,7 @@ export default function MatchPage() {
         setParticipantsLoading(false);
       }
     }
-  }, []);
+  }, [cfetch]);
 
   // Fetch reminders
   const fetchReminders = useCallback(async (matchId: string, silent = false) => {
@@ -227,17 +233,20 @@ export default function MatchPage() {
     fetchData();
   }, [matchId, fetchMapNames, fetchMapNotes]);
 
-  const fetchMatch = useCallback(async (_silent = false) => {
+  const fetchMatch = useCallback(async (silent = false) => {
+    const url = `/api/matches/${matchId}`;
     try {
-      const response = await fetch(`/api/matches/${matchId}`);
+      const response = await cfetch(url, { conditional: silent });
+      if (!response) return; // 304: unchanged (and no new match object, so dependent effects don't re-run)
       if (response.ok) {
         const data = await response.json();
         setMatch(data);
       }
     } catch (error) {
       logger.error('Error fetching match:', error);
+      cfetch.forget(url);
     }
-  }, [matchId]);
+  }, [matchId, cfetch]);
 
   // Auto-refresh participants, reminders, and match games (paused while the tab is hidden)
   usePolling(() => {

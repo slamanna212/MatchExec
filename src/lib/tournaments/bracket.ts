@@ -12,7 +12,7 @@ import { matchParticipants, matchTeams, matches, tournamentMatches, tournamentRo
 import type { Announcement } from '../../../lib/db/schema/types';
 import { getModeById, listMapsForModes, listModesByTeamSize, listNonWorkshopModes } from '../games';
 import {
-  addParticipantsBulk, createMatchTeams, createNamedMatchTeams, createTournamentMatch, initializeMatchGames, newMatchId,
+  addParticipantsBulk, createMatchTeams, createNamedMatchTeams, createTournamentMatches, initializeMatchGames, newMatchId,
 } from '../matches';
 import { UNSCHEDULED_START } from '../../../shared/schedule';
 import {
@@ -306,28 +306,36 @@ async function addRosterToMatch(ex: Executor, matchId: string, teamId: string, m
  * tournament team's members as participants linked to the matching match_teams row. When a side is still unknown, only
  * the known side's roster is added.
  */
-async function setupTournamentMatchTeams(ex: Executor, matchId: string, team1Id: string | null | undefined, team2Id: string | null | undefined): Promise<void> {
+type TeamInfo = Map<string, { name: string; entrant: string | null }>;
+
+/** Name and series entrant of tournament teams, in one query (callers pass it in so a whole bracket needs one read). */
+async function listTeamInfo(ex: Executor, teamIds: string[]): Promise<TeamInfo> {
+  if (teamIds.length === 0) return new Map();
+  const rows = await ex.select({ id: tournamentTeams.id, name: tournamentTeams.team_name, entrant: tournamentTeams.series_entrant_id })
+    .from(tournamentTeams).where(inArray(tournamentTeams.id, [...new Set(teamIds)]));
+  return new Map(rows.map((r) => [r.id, { name: r.name, entrant: r.entrant }]));
+}
+
+async function setupTournamentMatchTeams(
+  ex: Executor, matchId: string, team1Id: string | null | undefined, team2Id: string | null | undefined, info?: TeamInfo,
+): Promise<void> {
   if (!team1Id || !team2Id) {
     if (team1Id) await addRosterToMatch(ex, matchId, team1Id);
     if (team2Id) await addRosterToMatch(ex, matchId, team2Id);
     return;
   }
-  const names = await listTeamNames(ex, [team1Id, team2Id]);
+  const teams = info ?? await listTeamInfo(ex, [team1Id, team2Id]);
   const [blueId, redId] = await createNamedMatchTeams(ex, matchId, [
-    { name: names.get(team1Id) ?? 'Team 1', color: TOURNAMENT_TEAM_COLORS.blue },
-    { name: names.get(team2Id) ?? 'Team 2', color: TOURNAMENT_TEAM_COLORS.red },
+    { name: teams.get(team1Id)?.name ?? 'Team 1', color: TOURNAMENT_TEAM_COLORS.blue },
+    { name: teams.get(team2Id)?.name ?? 'Team 2', color: TOURNAMENT_TEAM_COLORS.red },
   ]);
   await addRosterToMatch(ex, matchId, team1Id, blueId);
   await addRosterToMatch(ex, matchId, team2Id, redId);
   // A series pre-assigned the tournament teams to entrants: carry that onto the match teams (every round, not just the first).
-  await tagMatchTeamEntrant(ex, blueId, team1Id);
-  await tagMatchTeamEntrant(ex, redId, team2Id);
-}
-
-/** Copy `tournament_teams.series_entrant_id` onto a match_teams row (a no-op for teams that are not series entrants). */
-async function tagMatchTeamEntrant(ex: Executor, matchTeamId: string, tournamentTeamId: string): Promise<void> {
-  const [team] = await ex.select({ entrant: tournamentTeams.series_entrant_id }).from(tournamentTeams).where(eq(tournamentTeams.id, tournamentTeamId));
-  if (team?.entrant) await ex.update(matchTeams).set({ series_entrant_id: team.entrant }).where(eq(matchTeams.id, matchTeamId));
+  for (const [matchTeamId, teamId] of [[blueId, team1Id], [redId, team2Id]] as const) {
+    const entrant = teams.get(teamId)?.entrant;
+    if (entrant) await ex.update(matchTeams).set({ series_entrant_id: entrant }).where(eq(matchTeams.id, matchTeamId));
+  }
 }
 
 /** Cumulative-points: every team member joins the single match, and each participant gets a match_teams row. */
@@ -363,27 +371,29 @@ export async function saveGeneratedMatches(
   tournamentMatchInfos: TournamentMatchInfo[],
   options: SaveGeneratedOptions,
 ): Promise<void> {
-  for (const m of generated) {
-    await createTournamentMatch(ex, {
+  await createTournamentMatches(ex, generated.map((m) => ({
       id: m.id, name: m.name, description: m.description, gameId: m.game_id, modeId: m.game_mode_id, mapId: m.map_id ?? null,
       maps: m.maps ?? [], rounds: m.rounds_per_match, maxParticipants: m.max_participants, status: m.status,
       tournamentId: m.tournament_id, tournamentRound: m.tournament_round, tournamentBracketType: m.tournament_bracket_type,
       scheduledTime: m.scheduled_time ?? FAR_FUTURE, team1Name: m.team1_name, team2Name: m.team2_name, team1Id: m.team1_id, team2Id: m.team2_id,
       announcements: m.announcements, rules: m.rules, eventImageUrl: m.event_image_url, statsEnabled: m.stats_enabled, playerNotifications: m.player_notifications,
-    });
-  }
+  })));
 
-  for (const info of tournamentMatchInfos) {
-    // The team ids carried on the generated match are the ones its row was built from; fall back to the bracket record.
+  // The team ids carried on the generated match are the ones its row was built from; fall back to the bracket record.
+  const bracket = tournamentMatchInfos.map((info) => {
     const source = generated.find((m) => m.id === info.id);
-    const team1Id = source?.team1_id || info.team1_id || undefined;
-    const team2Id = source?.team2_id || info.team2_id || undefined;
-    await ex.insert(tournamentMatches).values({
+    return { info, team1Id: source?.team1_id || info.team1_id || undefined, team2Id: source?.team2_id || info.team2_id || undefined };
+  });
+  if (bracket.length > 0) {
+    await ex.insert(tournamentMatches).values(bracket.map(({ info, team1Id, team2Id }) => ({
       match_id: info.id, tournament_id: info.tournament_id, round: info.round, bracket_type: info.bracket_type,
       team1_id: team1Id ?? null, team2_id: team2Id ?? null, match_order: info.match_order,
       parent_match1_id: info.parent_match1_id ?? null, parent_match2_id: info.parent_match2_id ?? null,
-    });
-    if (!options.addAllTeams) await setupTournamentMatchTeams(ex, info.id, team1Id, team2Id);
+    })));
+  }
+  if (!options.addAllTeams) {
+    const teamInfo = await listTeamInfo(ex, bracket.flatMap(({ team1Id, team2Id }) => [team1Id, team2Id]).filter((id): id is string => !!id));
+    for (const { info, team1Id, team2Id } of bracket) await setupTournamentMatchTeams(ex, info.id, team1Id, team2Id, teamInfo);
   }
 
   for (const m of generated) {

@@ -11,7 +11,7 @@ import {
 import type { SeriesChampionDto, SeriesEventDto, SeriesEventStatus } from '../../../shared/series-types';
 import type { SeriesEventRow } from './events';
 import type { SeriesRow } from './series';
-import { getSeriesChampion } from './standings';
+import { getSeriesChampionCached } from './standings';
 
 export interface SeriesGameInfo {
   game_id: string | null;
@@ -190,7 +190,8 @@ export interface ListSeriesSummaryOptions {
 
 /**
  * Lists series with everything the dashboard/history cards need. Uses a fixed number of queries regardless of series
- * count, except the champion lookup, which runs standings for each *complete* series (or finished season playoff) in the page.
+ * count, except the champion lookup for each *complete* series (or finished season playoff) in the page, which is served
+ * from the standings cache (one fingerprint query) unless that series changed.
  */
 export async function listSeriesSummaries(ex: Executor, options: ListSeriesSummaryOptions = {}): Promise<SeriesSummary[]> {
   const statuses = (options.statuses ?? []) as SeriesRow['status'][];
@@ -232,7 +233,7 @@ export async function listSeriesSummaries(ex: Executor, options: ListSeriesSumma
 
     // Only series that can have a champion pay for the standings run: complete ones, or ones whose season playoff is over.
     const playoffDone = evs.some((e) => e.role === 'season_playoff' && e.status === 'live' && e.target_status === 'complete');
-    const champion = (r.status === 'complete' && evs.length > 0) || playoffDone ? await getSeriesChampion(ex, r.id) : null;
+    const champion = (r.status === 'complete' && evs.length > 0) || playoffDone ? await getSeriesChampionCached(ex, r.id) : null;
 
     summaries.push({
       ...row,

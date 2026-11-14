@@ -6,6 +6,7 @@ import { createMatch, seedBasicTestData } from '../../utils/pg-fixtures';
 import { games } from '../../../lib/db/schema';
 import { markSystemReady, setSystemStatus } from '../../../lib/db/system-status';
 import { setAppSetting } from '../../../src/lib/settings';
+import { enqueueDeletion, enqueueStatusUpdate } from '../../../src/lib/discord-queues';
 import { getPgTestDb } from '../../utils/pg-test-db';
 import { count } from 'drizzle-orm';
 
@@ -85,6 +86,20 @@ describe('GET /api/metrics', () => {
     expect(text).not.toContain('matchexec_database_up');
   });
 
+  it('counts statuses, participants and pending queue rows across tables', async () => {
+    const { game, mode } = await seedBasicTestData();
+    await createMatch(game.id, mode.id, { id: 'mx1', status: 'battle' });
+    await createMatch(game.id, mode.id, { id: 'mx2', status: 'complete' });
+    await createMatch(game.id, mode.id, { id: 'mx3', status: 'complete' });
+    await enqueueDeletion(getPgTestDb(), 'mx1');
+    await enqueueStatusUpdate(getPgTestDb(), 'mx1', 'battle');
+    const text = String((await appRequest('/api/metrics')).data);
+    expect(text).toMatch(/matchexec_matches_total\{status="battle"\} 1\nmatchexec_matches_total\{status="complete"\} 2\n/);
+    expect(text).toMatch(/matchexec_matches_count 3\n/);
+    expect(text).toMatch(/matchexec_tournaments_count 0\n/);
+    expect(text).toMatch(/matchexec_discord_queue_pending 2\n/);
+  });
+
   it('reports heartbeat ages', async () => {
     await setAppSetting('scheduler_last_heartbeat', new Date(Date.now() - 120_000).toISOString());
     const text = String((await appRequest('/api/metrics')).data);
@@ -94,7 +109,7 @@ describe('GET /api/metrics', () => {
   });
 
   it('falls back to process metrics plus database_up 0 when the database fails', async () => {
-    const spy = vi.spyOn(getPgTestDb(), 'select').mockImplementation(() => { throw new Error('down'); });
+    const spy = vi.spyOn(getPgTestDb(), 'execute').mockImplementation(() => { throw new Error('down'); });
     const text = String((await appRequest('/api/metrics')).data);
     spy.mockRestore();
     expect(text).toContain('matchexec_uptime_seconds');

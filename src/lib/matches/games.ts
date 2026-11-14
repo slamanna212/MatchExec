@@ -31,19 +31,23 @@ export async function initializeMatchGames(ex: Executor, matchId: string): Promi
       logger.debug('initializeMatchGames - no maps found for match');
       return;
     }
+    // The match's game rows are read once: existing round rows are kept, and a map's pre-match note entry (round <= 0)
+    // moves onto the new round row (then the entry is removed). One insert and at most one delete.
+    const current = await tx.select({ id: matchGames.id, round: matchGames.round, map_id: matchGames.map_id, notes: matchGames.notes })
+      .from(matchGames).where(eq(matchGames.match_id, matchId)).orderBy(asc(matchGames.id));
+    const existingIds = new Set(current.map((g) => g.id));
+    const noteEntries = current.filter((g) => g.round <= 0);
+    const usedNotes: string[] = [];
+    const rows: Array<typeof matchGames.$inferInsert> = [];
     for (let i = 0; i < maps.length; i++) {
-      const mapId = maps[i];
       const id = matchGameIdFor(matchId, i + 1);
-      const [existing] = await tx.select({ id: matchGames.id }).from(matchGames).where(eq(matchGames.id, id));
-      if (existing) continue;
-
-      const [noteEntry] = await tx.select({ id: matchGames.id, notes: matchGames.notes }).from(matchGames)
-        .where(and(eq(matchGames.match_id, matchId), eq(matchGames.map_id, mapId), lte(matchGames.round, 0))).limit(1);
-      await tx.insert(matchGames).values({
-        id, match_id: matchId, round: i + 1, map_id: mapId, notes: noteEntry?.notes ?? '', status: i === 0 ? 'ongoing' : 'pending',
-      }).onConflictDoNothing();
-      if (noteEntry) await tx.delete(matchGames).where(eq(matchGames.id, noteEntry.id));
+      if (existingIds.has(id)) continue;
+      const noteEntry = noteEntries.find((g) => g.map_id === maps[i] && !usedNotes.includes(g.id));
+      if (noteEntry) usedNotes.push(noteEntry.id);
+      rows.push({ id, match_id: matchId, round: i + 1, map_id: maps[i], notes: noteEntry?.notes ?? '', status: i === 0 ? 'ongoing' : 'pending' });
     }
+    if (rows.length > 0) await tx.insert(matchGames).values(rows).onConflictDoNothing();
+    if (usedNotes.length > 0) await tx.delete(matchGames).where(inArray(matchGames.id, usedNotes));
   });
 }
 
@@ -270,9 +274,3 @@ export async function listParticipantNames(ex: Executor, ids: readonly string[])
   return new Map(rows.map((r) => [r.id, r]));
 }
 
-/** How many of a match's games have had their Discord map notification queued (stats-enabled matches hold them). */
-export async function areAllMapNotificationsSent(ex: Executor, matchId: string): Promise<{ total: number; notified: number }> {
-  const rows = await ex.select({ notified: matchGames.discord_notified }).from(matchGames)
-    .where(and(eq(matchGames.match_id, matchId), gt(matchGames.round, 0)));
-  return { total: rows.length, notified: rows.filter((r) => r.notified).length };
-}

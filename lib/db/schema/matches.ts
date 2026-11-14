@@ -57,6 +57,9 @@ export const matchParticipants = pgTable('match_participants', {
 }, (t) => [
   index('idx_match_participants_team_id').on(t.team_id),
   index('idx_match_participants_user_id').on(t.user_id),
+  // Per-user lookups across every match ever played: the scheduler's avatar refresh (one UPDATE per user) and the bot's
+  // "/mine" active-signup list.
+  index('idx_match_participants_discord_user').on(t.discord_user_id).where(sql`${t.discord_user_id} IS NOT NULL`),
   unique('match_participants_match_id_user_id_unique').on(t.match_id, t.user_id),
 ]);
 

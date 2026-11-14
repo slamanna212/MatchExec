@@ -126,6 +126,7 @@ export async function runMigrations(options: RunMigrationsOptions = {}): Promise
       log(applied === 0 ? 'applying baseline schema...' : `applying ${Math.max(pending, 0)} pending migration(s)...`);
       await migrateNodePg(db, { migrationsFolder, migrationsTable: MIGRATIONS_TABLE, migrationsSchema: MIGRATIONS_SCHEMA });
 
+      await ensureStatStatements(pool);
       await setSystemStatus({ phase: 'migrating', message: 'Schema up to date', progress: 40 }, db as unknown as Db);
       if (!options.skipLegacyImport) await migrationHooks.importLegacySqlite({ db: db as unknown as Db, pool });
 
@@ -141,6 +142,25 @@ export async function runMigrations(options: RunMigrationsOptions = {}): Promise
     }
   } finally {
     lockClient.release();
+  }
+}
+
+/**
+ * When the server preloads pg_stat_statements (the embedded image and the dev compose do), make its view queryable as
+ * `monitoring.pg_stat_statements`. It lives in its own schema so backups (`pg_dump --schema=public`) and the restore's
+ * schema swap never touch it. Best effort: an external database without the library, or a role that may not create
+ * extensions, simply goes without.
+ */
+export async function ensureStatStatements(pool: Pool): Promise<boolean> {
+  try {
+    const preload = await pool.query<{ v: string }>(`SELECT current_setting('shared_preload_libraries') AS v`);
+    if (!/\bpg_stat_statements\b/.test(preload.rows[0]?.v ?? '')) return false;
+    await pool.query('CREATE SCHEMA IF NOT EXISTS monitoring');
+    await pool.query('CREATE EXTENSION IF NOT EXISTS pg_stat_statements WITH SCHEMA monitoring');
+    return true;
+  } catch (error) {
+    log(`pg_stat_statements not enabled: ${(error as Error).message}`);
+    return false;
   }
 }
 

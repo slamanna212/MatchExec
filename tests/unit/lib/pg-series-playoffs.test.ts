@@ -6,7 +6,8 @@ import { setupPgTestFile, getPgTestDb } from '../../utils/pg-test-db';
 import { insertStage } from '../../utils/pg-series-fixtures';
 import { bracketRule, createLeague, plannedPlayoff } from '../../utils/pg-playoffs-fixtures';
 import {
-  completeStage, getSeedPreview, getSeriesChampion, getSeriesEventDto, seedPlayoffEvent, transitionSeries,
+  clearStandingsCache, completeStage, getSeedPreview, getSeriesChampion, getSeriesChampionCached, getSeriesEventDto, seedPlayoffEvent,
+  standingsCacheSize, transitionSeries,
 } from '@/lib/series';
 import {
   discordSeriesUpdateQueue, matches, series, seriesEntrantMembers, seriesEvents, seriesStages, tournamentMatches, tournamentTeams,
@@ -377,5 +378,27 @@ describe('champion integration', () => {
     await pg().update(tournaments).set({ status: 'complete' }).where(eq(tournaments.id, tournament_id));
 
     expect(await getSeriesChampion(pg(), l.seriesId)).toEqual({ entrant_id: l.id.B, name: 'B', source: 'season_playoff' });
+  });
+
+  it('getSeriesChampionCached caches "no champion" too and recomputes once the playoff result lands', async () => {
+    clearStandingsCache();
+    const l = await createLeague([{ name: 'A' }, { name: 'B' }, { name: 'C' }, { name: 'D' }]);
+    await l.rankBy(['A', 'B', 'C', 'D']);
+    const eventId = await plannedPlayoff(l.seriesId, bracketRule({ top: 2 }));
+    const { tournament_id } = await seedPlayoffEvent(pg(), l.seriesId, eventId);
+    expect(await getSeriesChampionCached(pg(), l.seriesId)).toBeNull();
+    expect(standingsCacheSize()).toBe(1); // null wrapped, so it is cached
+    expect(await getSeriesChampionCached(pg(), l.seriesId)).toBeNull();
+
+    const teams = await pg().select().from(tournamentTeams).where(eq(tournamentTeams.tournament_id, tournament_id));
+    const teamA = teams.find((t) => t.series_entrant_id === l.id.A)!;
+    const [final] = await pg().select().from(tournamentMatches).where(eq(tournamentMatches.tournament_id, tournament_id));
+    await pg().update(matches).set({ status: 'complete', winner_team: teamA.id }).where(eq(matches.id, final.match_id));
+    await pg().update(tournaments).set({ status: 'complete' }).where(eq(tournaments.id, tournament_id));
+
+    const champion = { entrant_id: l.id.A, name: 'A', source: 'season_playoff' };
+    expect(await getSeriesChampionCached(pg(), l.seriesId)).toEqual(champion); // fingerprint changed: recomputed
+    expect(await getSeriesChampionCached(pg(), l.seriesId)).toEqual(champion);
+    expect(standingsCacheSize()).toBe(1);
   });
 });

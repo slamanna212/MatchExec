@@ -4,6 +4,7 @@ import type { Executor } from '../../../lib/db';
 import { games, matchParticipants, matchTeams, matches, seriesEntrantMembers, seriesEntrants } from '../../../lib/db/schema';
 import { genId } from './ids';
 import { lockMatch } from './teams';
+import { caseOf, lastWins } from '../utils/bulk';
 
 export type ParticipantRow = typeof matchParticipants.$inferSelect;
 
@@ -162,17 +163,20 @@ export async function saveSetup(
   await ex.transaction(async (tx) => {
     const match = await lockMatch(tx, matchId);
     if (match && match.status !== 'gather' && match.status !== 'assign') throw new SetupStatusError(match.status);
+    // One bulk UPDATE each (an id listed twice ends on its last position, as sequential updates would).
     if (input.gridOrder !== undefined) {
       await tx.update(matchParticipants).set({ grid_position: null }).where(eq(matchParticipants.match_id, matchId));
-      for (let i = 0; i < input.gridOrder.length; i++) {
-        await tx.update(matchParticipants).set({ grid_position: i + 1 })
-          .where(and(eq(matchParticipants.id, input.gridOrder[i]), eq(matchParticipants.match_id, matchId)));
+      const grid = lastWins(input.gridOrder.map((id, i) => [id, i + 1] as const));
+      if (grid.length > 0) {
+        await tx.update(matchParticipants).set({ grid_position: caseOf(matchParticipants.id, grid, 'integer') })
+          .where(and(eq(matchParticipants.match_id, matchId), inArray(matchParticipants.id, grid.map(([id]) => id))));
       }
     }
     if (input.qualifyingTimes !== undefined) {
-      for (const [id, ms] of Object.entries(input.qualifyingTimes)) {
-        await tx.update(matchParticipants).set({ qualifying_time_ms: ms === null ? null : Math.round(ms) })
-          .where(and(eq(matchParticipants.id, id), eq(matchParticipants.match_id, matchId)));
+      const times = Object.entries(input.qualifyingTimes).map(([id, ms]) => [id, ms === null ? null : Math.round(ms)] as const);
+      if (times.length > 0) {
+        await tx.update(matchParticipants).set({ qualifying_time_ms: caseOf(matchParticipants.id, times, 'integer') })
+          .where(and(eq(matchParticipants.match_id, matchId), inArray(matchParticipants.id, times.map(([id]) => id))));
       }
     }
   });

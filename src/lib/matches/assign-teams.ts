@@ -1,10 +1,21 @@
 /** `POST /api/matches/:matchId/assign-teams`: validate the whole body, then write all assignments atomically. */
-import { and, eq } from 'drizzle-orm';
+import { and, eq, inArray } from 'drizzle-orm';
 import { db } from '../../../lib/db';
 import { matchParticipants, matchTeams } from '../../../lib/db/schema';
 import { enqueueBotRequest } from '../discord-queues';
 import { getDiscordSettings } from '../settings';
-import { assignParticipantToTeam, createMatchTeams, lockMatch, resolveMatchTeam, setTeamVoiceChannel, TeamAssignmentError } from './teams';
+import { caseOf, lastWins } from '../utils/bulk';
+import { createMatchTeams, lockMatch, TeamAssignmentError } from './teams';
+
+type TeamRow = typeof matchTeams.$inferSelect;
+
+/** `resolveMatchTeam` against an already loaded team list ('blue' | 'red' | 'reserve' | match_teams.id). */
+function resolveLoadedTeam(teams: TeamRow[], teamRef: string): TeamRow | undefined {
+  if (teamRef === 'blue') return teams.find((t) => t.team_order === 0 && !t.is_reserve);
+  if (teamRef === 'red') return teams.find((t) => t.team_order === 1 && !t.is_reserve);
+  if (teamRef === 'reserve') return teams.find((t) => t.is_reserve);
+  return teams.find((t) => t.id === teamRef);
+}
 
 export interface AssignmentEntry {
   participantId: string;
@@ -50,7 +61,13 @@ export async function assignTeams(matchId: string, input: AssignTeamsInput): Pro
       }
       await createMatchTeams(tx, matchId); // safety net: make sure team rows exist (idempotent)
 
-      // Validate the entire body before writing anything.
+      // Validate the entire body before writing anything. The match's participants and teams are read once (the body can
+      // carry every player of the match) instead of a few queries per entry.
+      const participants = new Map((await tx
+        .select({ id: matchParticipants.id, team_id: matchParticipants.team_id, receives_map_codes: matchParticipants.receives_map_codes, discord_user_id: matchParticipants.discord_user_id })
+        .from(matchParticipants).where(eq(matchParticipants.match_id, matchId))).map((p) => [p.id, p]));
+      const teams = await tx.select().from(matchTeams).where(eq(matchTeams.match_id, matchId)).orderBy(matchTeams.is_reserve, matchTeams.team_order);
+
       const resolved: Array<{ entry: AssignmentEntry; teamId: string }> = [];
       for (const assignment of input.teamAssignments) {
         if (!assignment || typeof assignment.participantId !== 'string' || !assignment.participantId) {
@@ -61,39 +78,34 @@ export async function assignTeams(matchId: string, input: AssignTeamsInput): Pro
         if (!assignment.teamId && assignment.team && !['reserve', 'blue', 'red'].includes(assignment.team)) {
           throw new AssignTeamsError(`Invalid legacy team assignment: ${assignment.team}`, 400);
         }
-        const [participant] = await tx.select({ id: matchParticipants.id }).from(matchParticipants)
-          .where(and(eq(matchParticipants.id, assignment.participantId), eq(matchParticipants.match_id, matchId)));
-        if (!participant) throw new AssignTeamsError(`Participant ${assignment.participantId} does not belong to this match`, 400);
-        try {
-          resolved.push({ entry: assignment, teamId: (await resolveMatchTeam(tx, matchId, teamRef)).id });
-        } catch (err) {
-          if (err instanceof TeamAssignmentError) throw new AssignTeamsError(err.message, 400);
-          throw err;
-        }
+        if (!participants.has(assignment.participantId)) throw new AssignTeamsError(`Participant ${assignment.participantId} does not belong to this match`, 400);
+        const team = resolveLoadedTeam(teams, teamRef);
+        if (!team) throw new AssignTeamsError(`Team '${teamRef}' does not belong to match ${matchId}`, 400);
+        resolved.push({ entry: assignment, teamId: team.id });
       }
       for (const v of input.teamVoiceChannels ?? []) {
         if (!v || typeof v.teamId !== 'string') throw new AssignTeamsError('Invalid teamVoiceChannels entry', 400);
-        const [team] = await tx.select({ id: matchTeams.id }).from(matchTeams).where(and(eq(matchTeams.id, v.teamId), eq(matchTeams.match_id, matchId)));
-        if (!team) throw new AssignTeamsError(`Team ${v.teamId} does not belong to this match`, 400);
+        if (!teams.some((t) => t.id === v.teamId)) throw new AssignTeamsError(`Team ${v.teamId} does not belong to this match`, 400);
       }
 
-      // Snapshot the previous state so commander DMs go only to real changes.
-      const previous = new Map<string, { team_id: string | null; receives_map_codes: boolean }>();
-      for (const { entry } of resolved) {
-        const [prev] = await tx.select({ team_id: matchParticipants.team_id, receives_map_codes: matchParticipants.receives_map_codes }).from(matchParticipants)
-          .where(and(eq(matchParticipants.id, entry.participantId), eq(matchParticipants.match_id, matchId)));
-        if (prev) previous.set(entry.participantId, prev);
+      // Writes: one bulk UPDATE per column. A participant listed twice ends on its last entry, as sequential updates would.
+      const teamPairs = lastWins(resolved.map(({ entry, teamId }) => [entry.participantId, teamId] as const));
+      if (teamPairs.length > 0) {
+        await tx.update(matchParticipants).set({ team_id: caseOf(matchParticipants.id, teamPairs, 'text') })
+          .where(and(eq(matchParticipants.match_id, matchId), inArray(matchParticipants.id, teamPairs.map(([id]) => id))));
       }
-
-      for (const { entry, teamId } of resolved) {
-        await assignParticipantToTeam(tx, matchId, entry.participantId, teamId);
-        if (entry.receives_map_codes !== undefined) {
-          await tx.update(matchParticipants).set({ receives_map_codes: !!entry.receives_map_codes })
-            .where(and(eq(matchParticipants.id, entry.participantId), eq(matchParticipants.match_id, matchId)));
-        }
+      const mapCodePairs = lastWins(resolved.filter(({ entry }) => entry.receives_map_codes !== undefined)
+        .map(({ entry }) => [entry.participantId, !!entry.receives_map_codes] as const));
+      if (mapCodePairs.length > 0) {
+        await tx.update(matchParticipants).set({ receives_map_codes: caseOf(matchParticipants.id, mapCodePairs, 'boolean') })
+          .where(and(eq(matchParticipants.match_id, matchId), inArray(matchParticipants.id, mapCodePairs.map(([id]) => id))));
       }
       if (input.teamVoiceChannels) {
-        for (const v of input.teamVoiceChannels) await setTeamVoiceChannel(tx, v.teamId, v.channelId || null, matchId);
+        const voicePairs = lastWins(input.teamVoiceChannels.map((v) => [v.teamId, v.channelId || null] as const));
+        if (voicePairs.length > 0) {
+          await tx.update(matchTeams).set({ voice_channel_id: caseOf(matchTeams.id, voicePairs, 'text') })
+            .where(and(eq(matchTeams.match_id, matchId), inArray(matchTeams.id, voicePairs.map(([id]) => id))));
+        }
       } else {
         for (const [order, value] of [[0, input.blueTeamVoiceChannel], [1, input.redTeamVoiceChannel]] as const) {
           if (value === undefined) continue;
@@ -102,18 +114,23 @@ export async function assignTeams(matchId: string, input: AssignTeamsInput): Pro
         }
       }
 
+      // Commander DMs only for real changes (compared with the state read above, before the writes).
       const discord = await getDiscordSettings(tx);
       if (!discord?.commander_dm_enabled) return;
-      for (const { entry, teamId } of resolved) {
-        if (!entry.receives_map_codes) continue;
-        const prev = previous.get(entry.participantId);
-        if (prev?.receives_map_codes && prev.team_id === teamId) continue;
-        const [participant] = await tx
-          .select({ discord_user_id: matchParticipants.discord_user_id, team_name: matchTeams.team_name })
-          .from(matchParticipants).leftJoin(matchTeams, eq(matchTeams.id, matchParticipants.team_id))
-          .where(and(eq(matchParticipants.id, entry.participantId), eq(matchParticipants.match_id, matchId)));
-        if (participant?.discord_user_id) {
-          await enqueueBotRequest(tx, 'commander_dm', { matchId, discordUserId: participant.discord_user_id, team: participant.team_name ?? '' });
+      const teamName = new Map(teams.map((t) => [t.id, t.team_name]));
+      const finalTeam = new Map(teamPairs);
+      const finalMapCodes = new Map(mapCodePairs);
+      const notified = new Set<string>();
+      for (const { entry } of resolved) {
+        const id = entry.participantId;
+        if (notified.has(id)) continue;
+        notified.add(id);
+        if (!finalMapCodes.get(id)) continue;
+        const teamId = finalTeam.get(id)!;
+        const prev = participants.get(id)!;
+        if (prev.receives_map_codes && prev.team_id === teamId) continue;
+        if (prev.discord_user_id) {
+          await enqueueBotRequest(tx, 'commander_dm', { matchId, discordUserId: prev.discord_user_id, team: teamName.get(teamId) ?? '' });
         }
       }
     });

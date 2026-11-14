@@ -3,7 +3,8 @@
  * validates, flips the status with a compare-and-set, and writes every Discord queue row and match update the new
  * status causes inside the SAME transaction. Activity-feed writes run after commit.
  */
-import { and, asc, eq, notInArray } from 'drizzle-orm';
+import { and, asc, eq, inArray, notInArray } from 'drizzle-orm';
+import { caseOf } from '../utils/bulk';
 import type { Db, Executor } from '../../../lib/db';
 import { matches, tournamentParticipants, tournamentTeamMembers, tournamentTeams } from '../../../lib/db/schema';
 import { TOURNAMENT_FLOW_STEPS } from '@/shared/types';
@@ -86,14 +87,15 @@ export async function autoCreateSoloTeams(ex: Executor, tournament: Pick<Tournam
   if (!individual) return 0;
 
   logger.debug(`Auto-creating solo teams for ${participants.length} participants`);
-  for (const p of participants) {
-    const teamId = genId('team');
-    await ex.insert(tournamentTeams).values({ id: teamId, tournament_id: tournament.id, team_name: p.username });
-    await ex.insert(tournamentTeamMembers).values({
-      id: genId('member'), team_id: teamId, user_id: p.user_id, discord_user_id: p.discord_user_id, username: p.username,
-    });
-    await ex.update(tournamentParticipants).set({ team_assignment: teamId }).where(eq(tournamentParticipants.id, p.id));
-  }
+  // Three statements for the whole field (teams, members, assignments) instead of three per participant.
+  const teamIds = participants.map(() => genId('team'));
+  await ex.insert(tournamentTeams).values(participants.map((p, i) => ({ id: teamIds[i], tournament_id: tournament.id, team_name: p.username })));
+  await ex.insert(tournamentTeamMembers).values(participants.map((p, i) => ({
+    id: genId('member'), team_id: teamIds[i], user_id: p.user_id, discord_user_id: p.discord_user_id, username: p.username,
+  })));
+  await ex.update(tournamentParticipants)
+    .set({ team_assignment: caseOf(tournamentParticipants.id, participants.map((p, i) => [p.id, teamIds[i]] as const), 'text') })
+    .where(inArray(tournamentParticipants.id, participants.map((p) => p.id)));
   logger.debug(`Created ${participants.length} solo teams automatically`);
   return participants.length;
 }

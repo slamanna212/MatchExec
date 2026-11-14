@@ -59,7 +59,8 @@ WORKDIR /app
 
 # Include embedded PostgreSQL and client tools for migrations, backups and restores.
 # Bash/shadow support startup and PUID/PGID; BusyBox supplies the shell utilities.
-RUN apk add --no-cache bash shadow tzdata ffmpeg postgresql18 postgresql18-client
+# postgresql18-contrib provides pg_stat_statements (preloaded by cont-init.d/30-postgres-init)
+RUN apk add --no-cache bash shadow tzdata ffmpeg postgresql18 postgresql18-client postgresql18-contrib
 COPY --from=s6-download /overlay/ /
 
 # Set s6-overlay environment variables

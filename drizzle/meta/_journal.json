@@ -78,6 +78,13 @@
       "when": 1794630283534,
       "tag": "0010_handy_obadiah_stane",
       "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "7",
+      "when": 1794631842411,
+      "tag": "0011_minor_sleeper",
+      "breakpoints": true
     }
   ]
 }

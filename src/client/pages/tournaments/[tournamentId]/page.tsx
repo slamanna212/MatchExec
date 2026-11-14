@@ -22,6 +22,7 @@ import { showError, notificationHelper } from '@/lib/notifications';
 import { parseDbTimestamp } from '@/lib/utils/dates';
 import { usePolling } from '@/hooks/usePolling';
 import { useRefreshInterval } from '@/lib/ui-settings-client';
+import { createConditionalFetch } from '@/lib/conditional-fetch';
 
 interface TournamentWithGame extends Omit<Tournament, 'created_at' | 'updated_at' | 'start_date' | 'start_time'> {
   game_name?: string;
@@ -78,51 +79,59 @@ export default function TournamentPage() {
   const [contentLoading, setContentLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const refreshInterval = useRefreshInterval();
+  // Silent polls revalidate with If-None-Match: an unchanged tournament costs the server one fingerprint query (304).
+  const [cfetch] = useState(createConditionalFetch);
 
   const hasBracket = matches.length > 0;
 
   // Fetch matches
   const fetchMatches = useCallback(async (silent = false) => {
     if (!silent) setContentLoading(true);
+    const url = `/api/tournaments/${tournamentId}/matches`;
     try {
-      const response = await fetch(`/api/tournaments/${tournamentId}/matches`);
-      if (response.ok) {
+      const response = await cfetch(url, { conditional: silent });
+      if (response?.ok) {
         const data = await response.json();
         setMatches(data.matches || []);
       }
     } catch (err) {
       logger.error('Error fetching tournament matches:', err);
+      cfetch.forget(url);
     } finally {
       if (!silent) setContentLoading(false);
     }
-  }, [tournamentId]);
+  }, [tournamentId, cfetch]);
 
   // Fetch standings
-  const fetchStandings = useCallback(async () => {
+  const fetchStandings = useCallback(async (silent = false) => {
+    const url = `/api/tournaments/${tournamentId}/standings`;
     try {
-      const response = await fetch(`/api/tournaments/${tournamentId}/standings`);
-      if (response.ok) {
+      const response = await cfetch(url, { conditional: silent });
+      if (response?.ok) {
         const data = await response.json();
         setStandings(data.standings || []);
       }
     } catch (err) {
       logger.error('Error fetching tournament standings:', err);
+      cfetch.forget(url);
     }
-  }, [tournamentId]);
+  }, [tournamentId, cfetch]);
 
   // Fetch tournament data (includes teams)
-  const fetchTournament = useCallback(async (_silent = false) => {
+  const fetchTournament = useCallback(async (silent = false) => {
+    const url = `/api/tournaments/${tournamentId}`;
     try {
-      const response = await fetch(`/api/tournaments/${tournamentId}`);
-      if (response.ok) {
+      const response = await cfetch(url, { conditional: silent });
+      if (response?.ok) {
         const data = await response.json();
         setTournament(data);
         setTeams(data.teams || []);
       }
     } catch (err) {
       logger.error('Error fetching tournament:', err);
+      cfetch.forget(url);
     }
-  }, [tournamentId]);
+  }, [tournamentId, cfetch]);
 
 
   // Initial data fetch
@@ -171,7 +180,7 @@ export default function TournamentPage() {
     fetchTournament(true);
     fetchMatches(true);
     if (tournament?.status === 'battle') {
-      fetchStandings();
+      fetchStandings(true);
     }
   }, pollActive ? refreshInterval * 1000 : null);
 

@@ -24,7 +24,8 @@ import { VoiceChannelEmptinessMonitor } from './modules/voice-channel-emptiness-
 import { db as pgDb, closeDb, setDefaultPoolMax } from '../../lib/db';
 import { requireLeaderLock, type LeaderLock } from '../../lib/db/leader';
 import { beginJob, isPaused, startWorkerControl, type WorkerControl } from '../../lib/maintenance';
-import { nonOverlapping } from '../../src/lib/discord-queues';
+import { BOT_MAIN_QUEUES, nonOverlapping, QUEUE_NOTIFY_CHANNEL, QueueWakeup } from '../../src/lib/discord-queues';
+import { startListener, type Listener } from '../../lib/db/listen';
 import { listGames } from '../../src/lib/games';
 
 // Small pool unless PG_POOL_MAX says otherwise (interactions + queue, voice and bot-request ticks); see setDefaultPoolMax in lib/db.
@@ -52,19 +53,27 @@ class MatchExecBot {
   private voiceChannelMonitorInterval: ReturnType<typeof setInterval> | null = null;
   private leaderLock: LeaderLock | null = null;
   private workerControl: WorkerControl | null = null;
+  // LISTEN on the queue channel: an enqueue wakes the matching loop at once, and while the listener is connected the loops
+  // only poll on their slow safety interval (delayed rows: reminders, retries, scheduled posts). Disconnected, they poll
+  // on every fast tick as before.
+  private queueListener: Listener | null = null;
+  private readonly isListening = (): boolean => this.queueListener?.isListening() ?? false;
+  private readonly mainWake = new QueueWakeup(15_000, this.isListening);
+  private readonly botRequestWake = new QueueWakeup(10_000, this.isListening);
+  private readonly voiceWake = new QueueWakeup(15_000, this.isListening);
   private runQueueTick = nonOverlapping(
-    async () => { await this.queueProcessor?.processAllQueues(); },
+    async () => { if (await this.queueProcessor?.processAllQueues()) this.mainWake.wake(); }, // found work: poll again next tick
     (error) => logger.error('❌ Error processing queues:', error),
   );
   // Bot requests (voice channel creation, member search) are waited on by API calls such as starting a match, so they
   // get their own loop too and never queue behind slower work in the main tick.
   private runBotRequestTick = nonOverlapping(
-    async () => { await this.queueProcessor?.processDiscordBotRequests(); },
+    async () => { if (await this.queueProcessor?.processDiscordBotRequests()) this.botRequestWake.wake(); }, // found work: poll again next tick
     (error) => logger.error('❌ Error processing bot requests:', error),
   );
   // Voice announcements play audio (seconds to minutes each), so they get their own loop and never delay the other queues.
   private runVoiceQueueTick = nonOverlapping(
-    async () => { await this.queueProcessor?.processVoiceAnnouncementQueue(); },
+    async () => { if (await this.queueProcessor?.processVoiceAnnouncementQueue()) this.voiceWake.wake(); }, // found work: poll again next tick
     (error) => logger.error('❌ Error processing voice announcement queue:', error),
   );
 
@@ -346,7 +355,11 @@ class MatchExecBot {
       }
     }, 300000);
 
-    // Queue processing every 3 seconds (faster pickup for tournament matches)
+    this.queueListener ??= startListener(QUEUE_NOTIFY_CHANNEL, (queue) => this.onQueueNotify(queue), {
+      log: (message, error) => logger.warning(`[queue-listener] ${message}`, error ?? ''),
+    });
+
+    // Queue loops. With the listener connected most ticks are a no-op in memory (see QueueWakeup).
     setInterval(async () => {
       await this.processQueues();
     }, 3000);
@@ -368,24 +381,35 @@ class MatchExecBot {
     }
   }
 
-  // Process all queues using the QueueProcessor
-  private async processQueues() {
-    if (!this.queueProcessor || !this.isReady) return;
+  /** A queue notification (payload = queue name, `*` after the listener (re)connected): wake the loop that owns it. */
+  private onQueueNotify(queue: string) {
+    const all = queue === '*';
+    if (all || queue === 'botRequest') { this.botRequestWake.wake(); void this.processBotRequests(); }
+    if (all || queue === 'voiceAnnouncement') { this.voiceWake.wake(); void this.processVoiceQueue(); }
+    if (all || (BOT_MAIN_QUEUES as readonly string[]).includes(queue)) { this.mainWake.wake(); void this.processQueues(); }
+  }
 
-    // A tick never starts while the previous one is still running; errors never crash the bot.
-    await this.runQueueTick();
+  /** Run `tick` when `wake` allows a poll; a tick skipped because the previous one is still running keeps the wake-up. */
+  private async gatedTick(wake: QueueWakeup, tick: () => Promise<boolean>) {
+    if (!this.queueProcessor || !this.isReady) return;
+    if (!wake.take()) return;
+    if (!(await tick())) wake.retry();
+  }
+
+  // Process all queues using the QueueProcessor. A tick never starts while the previous one is still running; errors
+  // never crash the bot.
+  private async processQueues() {
+    await this.gatedTick(this.mainWake, this.runQueueTick);
   }
 
   // Bot requests run independently of processQueues (see runBotRequestTick)
   private async processBotRequests() {
-    if (!this.queueProcessor || !this.isReady) return;
-    await this.runBotRequestTick();
+    await this.gatedTick(this.botRequestWake, this.runBotRequestTick);
   }
 
   // Voice announcements run independently of processQueues (see runVoiceQueueTick)
   private async processVoiceQueue() {
-    if (!this.queueProcessor || !this.isReady) return;
-    await this.runVoiceQueueTick();
+    await this.gatedTick(this.voiceWake, this.runVoiceQueueTick);
   }
 
   private async processVoiceChannelEmptiness() {
@@ -487,6 +511,7 @@ class MatchExecBot {
       this.client.destroy();
     }
 
+    await this.queueListener?.stop();
     await this.workerControl?.stop();
     await this.leaderLock?.release();
 

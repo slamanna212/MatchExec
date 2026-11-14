@@ -9,7 +9,8 @@
  *
  * Lock order is the builder's: series -> tournament -> matches.
  */
-import { and, asc, count, eq, gte, isNotNull, lt, ne, sql } from 'drizzle-orm';
+import { and, asc, count, eq, gte, inArray, isNotNull, lt, ne, sql } from 'drizzle-orm';
+import { caseOf } from '../utils/bulk';
 import type { Db, Executor } from '../../../lib/db';
 import { seriesEntrants, seriesEventBatches, seriesEvents } from '../../../lib/db/schema';
 import type {
@@ -337,10 +338,13 @@ export async function closeRegistration(db: Db, seriesId: string, input: CloseRe
 
     if (input.divisions) {
       const own = new Set((await tx.select({ id: seriesEntrants.id }).from(seriesEntrants).where(eq(seriesEntrants.series_id, seriesId))).map((r) => r.id));
-      for (const [entrantId, division] of Object.entries(input.divisions)) {
+      const divisions = Object.entries(input.divisions).map(([entrantId, division]) => {
         if (!own.has(entrantId)) throw new SeriesError(`Entrant ${entrantId} does not belong to this series`, 400);
-        const value = typeof division === 'string' && division.trim() ? division.trim() : null;
-        await tx.update(seriesEntrants).set({ division: value }).where(eq(seriesEntrants.id, entrantId));
+        return [entrantId, typeof division === 'string' && division.trim() ? division.trim() : null] as const;
+      });
+      if (divisions.length > 0) {
+        await tx.update(seriesEntrants).set({ division: caseOf(seriesEntrants.id, divisions, 'text') })
+          .where(inArray(seriesEntrants.id, divisions.map(([id]) => id)));
       }
     }
 

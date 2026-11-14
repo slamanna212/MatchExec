@@ -3,7 +3,10 @@ import { setAppSetting } from '../../src/lib/settings';
 import { db as pgDb, setDefaultPoolMax } from '../../lib/db';
 import { waitForSystemReady } from '../../lib/db/system-status';
 import { isPaused, startWorkerControl, type WorkerControl } from '../../lib/maintenance';
-import { claimJobs, makeWorkerId, nonOverlapping, releaseJob, resetAbandonedClaims } from '../../src/lib/discord-queues';
+import {
+  claimJobs, makeWorkerId, nonOverlapping, QUEUE_HOUSEKEEPING_INTERVAL_MS, QUEUE_NOTIFY_CHANNEL, QueueWakeup, releaseJob, resetAbandonedClaims,
+} from '../../src/lib/discord-queues';
+import { startListener, type Listener } from '../../lib/db/listen';
 import { AIExtractor } from './modules/ai-extractor';
 import { StatImageGenerator } from './modules/stat-image-generator';
 
@@ -17,13 +20,20 @@ class StatsProcessor {
   private intervals: ReturnType<typeof setInterval>[] = [];
   private readonly workerId = makeWorkerId('stats-processor');
   private workerControl: WorkerControl | null = null;
+  private lastAbandonReset = 0;
+  // New jobs arrive by NOTIFY; while the listener is connected the queues are only polled every 30 s as a safety net.
+  private queueListener: Listener | null = null;
+  private readonly isListening = (): boolean => this.queueListener?.isListening() ?? false;
+  private readonly extractionWake = new QueueWakeup(30_000, this.isListening);
+  private readonly imageWake = new QueueWakeup(30_000, this.isListening);
   // A poll never starts while the previous one is still running (AI extraction can take minutes)
+  // A tick that found a job polls again on the next tick (there may be more); see QueueWakeup.
   private runExtractionTick = nonOverlapping(
-    () => this.processExtractionQueue(),
+    async () => { if (await this.processExtractionQueue()) this.extractionWake.wake(); },
     (error) => logger.error('Error in extraction queue poll:', error),
   );
   private runImageTick = nonOverlapping(
-    () => this.processImageQueue(),
+    async () => { if (await this.processImageQueue()) this.imageWake.wake(); },
     (error) => logger.error('Error in image queue poll:', error),
   );
 
@@ -54,16 +64,19 @@ class StatsProcessor {
         logger.error('Failed to send initial stats processor heartbeat:', error);
       }
 
-      // Poll extraction queue every 5 seconds
+      this.queueListener = startListener(QUEUE_NOTIFY_CHANNEL, (queue) => {
+        if (queue === '*' || queue === 'statsProcessing') { this.extractionWake.wake(); void this.gatedTick(this.extractionWake, this.runExtractionTick); }
+        if (queue === '*' || queue === 'statsImage') { this.imageWake.wake(); void this.gatedTick(this.imageWake, this.runImageTick); }
+      }, { log: (message, error) => logger.warning(`[queue-listener] ${message}`, error ?? '') });
+
+      // Check the extraction queue every 5 seconds (a DB poll only when woken, or every 30 s; every tick while not listening)
       const extractionInterval = setInterval(async () => {
-        if (!this.isRunning) return;
-        await this.runExtractionTick();
+        await this.gatedTick(this.extractionWake, this.runExtractionTick);
       }, 5000);
 
-      // Poll image queue every 5 seconds
+      // Same for the image queue
       const imageInterval = setInterval(async () => {
-        if (!this.isRunning) return;
-        await this.runImageTick();
+        await this.gatedTick(this.imageWake, this.runImageTick);
       }, 5000);
 
       // Heartbeat every 5 minutes
@@ -92,31 +105,44 @@ class StatsProcessor {
     }
   }
 
-  private async processExtractionQueue() {
-    // Claims left behind by a crashed run go back to pending (or fail once attempts are exhausted)
-    await resetAbandonedClaims(pgDb, ['statsProcessing', 'statsImage']);
+  /** Poll when `wake` allows it; a tick skipped because the previous one is still running keeps the wake-up. */
+  private async gatedTick(wake: QueueWakeup, tick: () => Promise<boolean>) {
+    if (!this.isRunning || !wake.take()) return;
+    if (!(await tick())) wake.retry();
+  }
+
+  /** Returns true when a job was claimed. */
+  private async processExtractionQueue(): Promise<boolean> {
+    // Claims left behind by a crashed run go back to pending (or fail once attempts are exhausted); timeouts are minutes long
+    if (Date.now() - this.lastAbandonReset >= QUEUE_HOUSEKEEPING_INTERVAL_MS) {
+      await resetAbandonedClaims(pgDb, ['statsProcessing', 'statsImage']);
+      this.lastAbandonReset = Date.now();
+    }
 
     const [item] = await claimJobs(pgDb, 'statsProcessing', { limit: 1, workerId: this.workerId });
-    if (!item) return;
+    if (!item) return false;
     if (!this.aiExtractor) {
       await releaseJob(pgDb, 'statsProcessing', item.id);
-      return;
+      return false;
     }
 
     logger.debug(`🤖 Processing AI extraction for submission: ${item.submission_id}`);
     await this.aiExtractor.processSubmission(item.submission_id, item.id);
+    return true;
   }
 
-  private async processImageQueue() {
+  /** Returns true when a job was claimed. */
+  private async processImageQueue(): Promise<boolean> {
     const [item] = await claimJobs(pgDb, 'statsImage', { limit: 1, workerId: this.workerId });
-    if (!item) return;
+    if (!item) return false;
     if (!this.imageGenerator) {
       await releaseJob(pgDb, 'statsImage', item.id);
-      return;
+      return false;
     }
 
     logger.debug(`🖼️ Processing image generation for match: ${item.match_id}`);
     await this.imageGenerator.generateMatchStatImages(item.id, item.match_id);
+    return true;
   }
 
   private shutdown() {
@@ -125,7 +151,7 @@ class StatsProcessor {
     for (const interval of this.intervals) {
       clearInterval(interval);
     }
-    void (this.workerControl?.stop() ?? Promise.resolve()).finally(() => process.exit(0));
+    void Promise.allSettled([this.queueListener?.stop(), this.workerControl?.stop()]).finally(() => process.exit(0));
   }
 }
 

@@ -9,7 +9,8 @@
  * Work package E (playoffs) calls `createSeriesTournamentEventTx` from its own transaction; the generators call the
  * match / tournament cores once per fixture inside the batch transaction.
  */
-import { and, eq, sql } from 'drizzle-orm';
+import { and, eq, inArray, sql } from 'drizzle-orm';
+import { caseOf, lastWins } from '../utils/bulk';
 import type { Db, Executor } from '../../../lib/db';
 import {
   matchParticipants, matchTeams, seriesEventBatches, seriesEvents, tournamentParticipants, tournamentTeamMembers, tournamentTeams,
@@ -212,14 +213,20 @@ async function tagIndividualTeams(tx: Executor, matchId: string, entrants: reado
   for (const e of entrants) for (const m of e.members) entrantOf.set(m.user_id, e);
   const rows = await tx.select({ user_id: matchParticipants.user_id, team_id: matchParticipants.team_id }).from(matchParticipants)
     .where(eq(matchParticipants.match_id, matchId));
-  for (const row of rows) {
+  const tagged = rows.flatMap((row) => {
     const entrant = entrantOf.get(row.user_id);
-    if (!entrant || !row.team_id) continue;
-    const solo = entrant.members.length === 1;
+    return entrant && row.team_id ? [{ teamId: row.team_id, entrant }] : [];
+  });
+  if (tagged.length === 0) return;
+  // Two bulk UPDATEs: every row gets its entrant; rows of solo entrants also take the entrant's name and colour.
+  await tx.update(matchTeams).set({ series_entrant_id: caseOf(matchTeams.id, lastWins(tagged.map((t) => [t.teamId, t.entrant.id] as const)), 'text') })
+    .where(inArray(matchTeams.id, tagged.map((t) => t.teamId)));
+  const solo = lastWins(tagged.filter((t) => t.entrant.members.length === 1).map((t) => [t.teamId, t.entrant] as const));
+  if (solo.length > 0) {
     await tx.update(matchTeams).set({
-      series_entrant_id: entrant.id,
-      ...(solo ? { team_name: entrant.name, team_color: entrant.color } : {}),
-    }).where(eq(matchTeams.id, row.team_id));
+      team_name: caseOf(matchTeams.id, solo.map(([id, e]) => [id, e.name] as const), 'text'),
+      team_color: caseOf(matchTeams.id, solo.map(([id, e]) => [id, e.color] as const), 'text'),
+    }).where(inArray(matchTeams.id, solo.map(([id]) => id)));
   }
 }
 
@@ -283,10 +290,9 @@ export async function createSeriesMatchEventTx(
 
   if (entrantTeams) {
     const teamIds = await createNamedMatchTeams(tx, matchId, entrants.map((e) => ({ name: e.name, color: e.color })));
-    for (const [i, entrant] of entrants.entries()) {
-      await tx.update(matchTeams).set({ series_entrant_id: entrant.id }).where(eq(matchTeams.id, teamIds[i]));
-      await addParticipantsBulk(tx, matchId, rosterAsParticipants(entrant), teamIds[i]);
-    }
+    await tx.update(matchTeams).set({ series_entrant_id: caseOf(matchTeams.id, lastWins(entrants.map((e, i) => [teamIds[i], e.id] as const)), 'text') })
+      .where(inArray(matchTeams.id, teamIds));
+    for (const [i, entrant] of entrants.entries()) await addParticipantsBulk(tx, matchId, rosterAsParticipants(entrant), teamIds[i]);
   } else {
     for (const entrant of entrants) await addParticipantsBulk(tx, matchId, rosterAsParticipants(entrant));
     await createMatchTeams(tx, matchId); // one team row per participant
@@ -324,22 +330,20 @@ export async function createSeriesMatchEvent(db: Db, seriesId: string, input: Cr
 /** Preset-team tournament: one `tournament_teams` row per entrant (tagged), its roster copied in. Returns the team ids in seed order. */
 async function createPresetTeams(tx: Executor, tournamentId: string, seeded: readonly ResolvedEntrant[]): Promise<string[]> {
   const base = Date.now(); // explicit created_at: now() is the same for the whole transaction and teams are read back in this order
-  const teamIds: string[] = [];
-  for (const [i, entrant] of seeded.entries()) {
-    const teamId = genId('team');
-    teamIds.push(teamId);
-    await tx.insert(tournamentTeams).values({
-      id: teamId, tournament_id: tournamentId, team_name: entrant.name, series_entrant_id: entrant.id, created_at: new Date(base + i),
-    });
-    for (const m of rosterAsParticipants(entrant)) {
-      const discordId = m.discord_user_id ?? m.user_id;
-      await tx.insert(tournamentParticipants).values({
-        id: genId('participant'), tournament_id: tournamentId, user_id: m.user_id, discord_user_id: discordId, username: m.username, team_assignment: teamId,
-      });
-      await tx.insert(tournamentTeamMembers).values({
-        id: genId('member'), team_id: teamId, user_id: m.user_id, discord_user_id: m.discord_user_id, username: m.username, is_captain: !!m.receives_map_codes,
-      });
-    }
+  const teamIds = seeded.map(() => genId('team'));
+  if (seeded.length === 0) return teamIds;
+  // Three inserts for the whole field (teams, participants, members) instead of a few per player.
+  await tx.insert(tournamentTeams).values(seeded.map((entrant, i) => ({
+    id: teamIds[i], tournament_id: tournamentId, team_name: entrant.name, series_entrant_id: entrant.id, created_at: new Date(base + i),
+  })));
+  const roster = seeded.flatMap((entrant, i) => rosterAsParticipants(entrant).map((m) => ({ m, teamId: teamIds[i] })));
+  if (roster.length > 0) {
+    await tx.insert(tournamentParticipants).values(roster.map(({ m, teamId }) => ({
+      id: genId('participant'), tournament_id: tournamentId, user_id: m.user_id, discord_user_id: m.discord_user_id ?? m.user_id, username: m.username, team_assignment: teamId,
+    })));
+    await tx.insert(tournamentTeamMembers).values(roster.map(({ m, teamId }) => ({
+      id: genId('member'), team_id: teamId, user_id: m.user_id, discord_user_id: m.discord_user_id, username: m.username, is_captain: !!m.receives_map_codes,
+    })));
   }
   return teamIds;
 }

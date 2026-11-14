@@ -279,7 +279,13 @@ export interface CreateTournamentMatchInput {
 
 /** Insert a bracket match for a tournament (the matches domain owns every write to `matches`). */
 export async function createTournamentMatch(ex: Executor, input: CreateTournamentMatchInput): Promise<void> {
-  await ex.insert(matches).values({
+  await createTournamentMatches(ex, [input]);
+}
+
+/** Insert many tournament matches in one statement (bracket generation). */
+export async function createTournamentMatches(ex: Executor, inputs: CreateTournamentMatchInput[]): Promise<void> {
+  if (inputs.length === 0) return;
+  await ex.insert(matches).values(inputs.map((input) => ({
     id: input.id,
     name: input.name,
     description: input.description || null,
@@ -306,7 +312,7 @@ export async function createTournamentMatch(ex: Executor, input: CreateTournamen
     event_image_url: input.eventImageUrl || null,
     stats_enabled: !!input.statsEnabled,
     player_notifications: input.playerNotifications ?? true,
-  });
+  })));
 }
 
 export interface UpdateMatchInput {

@@ -1,5 +1,5 @@
 /** Per-match aggregates (`match_player_stats`) built from approved scorecards, plus the dashboard overview counts. */
-import { and, asc, count, eq, inArray, isNotNull } from 'drizzle-orm';
+import { and, asc, count, eq, inArray, isNotNull, sql } from 'drizzle-orm';
 import type { Executor } from '../../../lib/db';
 import { matchParticipants, matchPlayerStats, matchTeams, matches, scorecardPlayerStats, scorecardSubmissions } from '../../../lib/db/schema';
 import { logger } from '../logger';
@@ -57,13 +57,14 @@ export async function aggregateMatchStats(ex: Executor, matchId: string): Promis
     }
   }
 
-  for (const [participantId, data] of perParticipant) {
-    await ex.insert(matchPlayerStats).values({
+  // One upsert for every participant (each row's new values come from EXCLUDED).
+  if (perParticipant.size > 0) {
+    await ex.insert(matchPlayerStats).values([...perParticipant].map(([participantId, data]) => ({
       id: crypto.randomUUID(), match_id: matchId, participant_id: participantId,
       total_stats_json: data.totalStats, maps_played: data.mapsPlayed.size,
-    }).onConflictDoUpdate({
+    }))).onConflictDoUpdate({
       target: [matchPlayerStats.match_id, matchPlayerStats.participant_id],
-      set: { total_stats_json: data.totalStats, maps_played: data.mapsPlayed.size, updated_at: new Date() },
+      set: { total_stats_json: sql`excluded.total_stats_json`, maps_played: sql`excluded.maps_played`, updated_at: new Date() },
     });
   }
 

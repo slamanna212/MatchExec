@@ -4,8 +4,10 @@
  *   control.maintenance  one row: state = normal | maintenance (draining) | restoring, reason, started_at
  *   control.workers      one row per running process: heartbeat_at + paused_ack
  *
- * Every process (web, bot, scheduler, stats) runs `startWorkerControl()`: once a second it records a heartbeat, reads the
- * maintenance state, and while maintenance is on it reports `paused_ack = true` as soon as it has no work in flight. Work
+ * Every process (web, bot, scheduler, stats) runs `startWorkerControl()`: once a second it reads the maintenance state, and
+ * while maintenance is on it reports `paused_ack = true` (with a fresh heartbeat) as soon as it has no work in flight. In
+ * normal operation the heartbeat row is only rewritten every few seconds (`heartbeatMs`, well under the 15 s stale cutoff),
+ * since an idle 1 s write per process was most of the database's write traffic. Work
  * is tracked in-process with `beginJob()` / `trackJob()` (`nonOverlapping` ticks do it for every queue worker and cron job;
  * the web server counts in-flight requests). The restore waits for every worker with a fresh heartbeat to acknowledge.
  *
@@ -23,6 +25,8 @@ export const RESTORE_LOCK_ID = 7_310_150_002;
 export const ROLLBACK_FAILED_REASON = 'restore-rollback-failed';
 
 const DEFAULT_TICK_MS = 1000;
+/** Heartbeat write interval in normal operation (during maintenance every tick writes). Must stay well under DEFAULT_STALE_MS. */
+const DEFAULT_HEARTBEAT_MS = 5000;
 const DEFAULT_STALE_MS = 15_000;
 
 // ─── In-process state ────────────────────────────────────────────────────────
@@ -163,6 +167,8 @@ export interface WorkerControlOptions {
   pool?: Pool;
   workerId?: string;
   intervalMs?: number;
+  /** In normal operation, rewrite the heartbeat row at most this often (default 5 s, capped at the tick interval). */
+  heartbeatMs?: number;
   /** Extra in-flight work besides `beginJob()` jobs (the web server's request counter). */
   busy?: () => number;
   /** Called when maintenance ends (the process should reload its settings). */
@@ -210,12 +216,15 @@ export function startWorkerControl(options: WorkerControlOptions): WorkerControl
   const pool = options.pool ?? getPool();
   const workerId = options.workerId ?? makeControlWorkerId(options.service);
   const intervalMs = options.intervalMs ?? Number.parseInt(process.env.MATCHEXEC_WORKER_TICK_MS ?? String(DEFAULT_TICK_MS), 10);
+  const heartbeatMs = Math.max(options.heartbeatMs ?? DEFAULT_HEARTBEAT_MS, intervalMs);
   const log = options.log ?? (() => undefined);
+  let lastWriteAt = 0;
+  let lastAck: boolean | null = null;
   let running = false;
   let stopped = false;
   let current: Promise<void> = Promise.resolve();
 
-  const runTick = async (): Promise<void> => {
+  const runTick = async (force = false): Promise<void> => {
     if (running || stopped) return;
     running = true;
     try {
@@ -230,11 +239,18 @@ export function startWorkerControl(options: WorkerControlOptions): WorkerControl
       local.state = state;
       const busy = local.jobs + (options.busy?.() ?? 0);
       const ack = state !== 'normal' && busy === 0;
-      await pool.query(
-        `INSERT INTO control.workers (worker_id, service, pid, heartbeat_at, paused_ack) VALUES ($1, $2, $3, now(), $4)
-         ON CONFLICT (worker_id) DO UPDATE SET heartbeat_at = now(), paused_ack = EXCLUDED.paused_ack, service = EXCLUDED.service, pid = EXCLUDED.pid`,
-        [workerId, options.service, process.pid, ack],
-      );
+      // During maintenance every tick writes (the restore needs an ack newer than its start); otherwise only when the ack
+      // changed or the heartbeat is getting old.
+      const due = force || state !== 'normal' || ack !== lastAck || Date.now() - lastWriteAt >= heartbeatMs;
+      if (due) {
+        await pool.query(
+          `INSERT INTO control.workers (worker_id, service, pid, heartbeat_at, paused_ack) VALUES ($1, $2, $3, now(), $4)
+           ON CONFLICT (worker_id) DO UPDATE SET heartbeat_at = now(), paused_ack = EXCLUDED.paused_ack, service = EXCLUDED.service, pid = EXCLUDED.pid`,
+          [workerId, options.service, process.pid, ack],
+        );
+        lastWriteAt = Date.now();
+        lastAck = ack;
+      }
       if (before === 'normal' && state !== 'normal') await options.onPause?.();
       if (before !== 'normal' && state === 'normal') await options.onResume?.();
     } catch (error) {
@@ -247,7 +263,7 @@ export function startWorkerControl(options: WorkerControlOptions): WorkerControl
   // The interval skips a tick while the previous one is still running; an explicit tick() waits for it and then runs a fresh one.
   const tick = async (): Promise<void> => {
     await current;
-    current = runTick();
+    current = runTick(true);
     await current;
   };
 

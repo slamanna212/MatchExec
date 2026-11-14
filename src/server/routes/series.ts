@@ -9,8 +9,8 @@ import {
   type AddSeriesEventInput, type CreateSeriesInput, type SeriesStatus, type UpdateSeriesEventInput, type UpdateSeriesInput,
 } from '@/lib/series';
 import type { SeriesLayoutInput } from '../../../shared/series-types';
-import { jsonError } from '../http';
-import { guard, readJsonObject } from './series-helpers';
+import { conditionalGet, jsonError } from '../http';
+import { guard, readJsonObject, seriesPageFingerprint } from './series-helpers';
 import { seriesBuilderRoutes } from './series-builder';
 import { seriesEntrantsRoutes } from './series-entrants';
 import { seriesPlayoffsRoutes } from './series-playoffs';
@@ -61,9 +61,13 @@ export const seriesRoutes = new Hono()
 
   // ── one series ────────────────────────────────────────────────────────────
   .get('/:seriesId', (c) => guard(c, 'Error fetching series', 'Failed to fetch series', async () => {
-    const series = await getSeriesSummary(db, c.req.param('seriesId'));
-    if (!series) return jsonError(c, 'Series not found', 404);
-    return c.json({ series });
+    const seriesId = c.req.param('seriesId');
+    // Polled by the series page: 304 from one fingerprint query when nothing changed.
+    return conditionalGet(c, await seriesPageFingerprint(seriesId), async () => {
+      const series = await getSeriesSummary(db, seriesId);
+      if (!series) return jsonError(c, 'Series not found', 404);
+      return c.json({ series });
+    });
   }))
 
   .patch('/:seriesId', (c) => guard(c, 'Error updating series', 'Failed to update series', async () => {
@@ -133,8 +137,10 @@ export const seriesRoutes = new Hono()
   // ── events ────────────────────────────────────────────────────────────────
   .get('/:seriesId/events', (c) => guard(c, 'Error listing series events', 'Failed to list series events', async () => {
     const seriesId = c.req.param('seriesId');
-    if (!(await getSeriesById(db, seriesId))) return jsonError(c, 'Series not found', 404);
-    return c.json({ events: await listSeriesEventDtos(db, seriesId) });
+    return conditionalGet(c, await seriesPageFingerprint(seriesId), async () => {
+      if (!(await getSeriesById(db, seriesId))) return jsonError(c, 'Series not found', 404);
+      return c.json({ events: await listSeriesEventDtos(db, seriesId) });
+    });
   }))
 
   .post('/:seriesId/events', (c) => guard(c, 'Error adding series event', 'Failed to add series event', async () => {

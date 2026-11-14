@@ -40,6 +40,8 @@ export const tournamentParticipants = pgTable('tournament_participants', {
 }, (t) => [
   index('idx_tournament_participants_team_assignment').on(t.team_assignment),
   index('idx_tournament_participants_user_id').on(t.user_id),
+  // The bot's "/mine" lookup of a Discord user's active tournament signups.
+  index('idx_tournament_participants_discord_user').on(t.discord_user_id),
   unique('tournament_participants_tournament_id_user_id_unique').on(t.tournament_id, t.user_id),
 ]);
 

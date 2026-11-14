@@ -1,8 +1,16 @@
 /** match_teams: team creation per scoring_type at the gather -> assign transition, team lookups and assignment. */
-import { and, asc, count, eq, isNull, notInArray, or, sql } from 'drizzle-orm';
+import { and, asc, count, eq, inArray, isNull, lt, notInArray, or, sql } from 'drizzle-orm';
 import type { Executor } from '../../../lib/db';
 import { matches, matchParticipants, matchTeams, gameModes, seriesEntrants } from '../../../lib/db/schema';
 import { genId } from './ids';
+import { caseOf } from '../utils/bulk';
+
+/** One bulk UPDATE of match_participants.team_id for many participants (participant id -> team id). */
+async function setParticipantTeams(ex: Executor, matchId: string, pairs: Array<readonly [string, string]>): Promise<void> {
+  if (pairs.length === 0) return;
+  await ex.update(matchParticipants).set({ team_id: caseOf(matchParticipants.id, pairs, 'text') })
+    .where(and(eq(matchParticipants.match_id, matchId), inArray(matchParticipants.id, pairs.map(([id]) => id))));
+}
 
 export const MAX_VOICE_CHANNELS_PER_MATCH = 8;
 export const MIN_TEAM_COUNT = 2;
@@ -107,19 +115,17 @@ export async function createNamedMatchTeams(
 ): Promise<string[]> {
   return ex.transaction(async (tx) => {
     await lockMatch(tx, matchId);
-    const ids: string[] = [];
-    for (let i = 0; i < teams.length; i++) {
-      const [existing] = await tx.select({ id: matchTeams.id }).from(matchTeams)
-        .where(and(eq(matchTeams.match_id, matchId), eq(matchTeams.team_order, i), eq(matchTeams.is_reserve, false)));
-      if (existing) {
-        ids.push(existing.id);
-        continue;
-      }
-      const [row] = await tx.insert(matchTeams)
-        .values({ id: genId('mt'), match_id: matchId, team_name: teams[i].name, team_color: teams[i].color ?? null, team_order: i, is_reserve: false })
-        .returning({ id: matchTeams.id });
-      ids.push(row.id);
+    const existing = await tx.select({ id: matchTeams.id, team_order: matchTeams.team_order }).from(matchTeams)
+      .where(and(eq(matchTeams.match_id, matchId), lt(matchTeams.team_order, teams.length), eq(matchTeams.is_reserve, false)));
+    const byOrder = new Map(existing.map((t) => [t.team_order, t.id]));
+    const missing = teams.flatMap((t, i) => (byOrder.has(i)
+      ? []
+      : [{ id: genId('mt'), match_id: matchId, team_name: t.name, team_color: t.color ?? null, team_order: i, is_reserve: false }]));
+    if (missing.length > 0) {
+      await tx.insert(matchTeams).values(missing);
+      for (const row of missing) byOrder.set(row.team_order, row.id);
     }
+    const ids = teams.map((_, i) => byOrder.get(i)!);
     await tx.update(matches).set({ team_count: (await countActiveTeams(tx, matchId)) || teams.length }).where(eq(matches.id, matchId));
     return ids;
   });
@@ -153,10 +159,7 @@ async function createTeamEnduranceTeams(ex: Executor, matchId: string, teamCount
   await ex.insert(matchTeams).values(rows).onConflictDoNothing();
   const reserveId = await ensureReserveTeam(ex, matchId);
   const capacity = teamCount * teamSize;
-  for (let i = 0; i < participants.length; i++) {
-    const teamId = i < capacity ? teamIds[i % teamCount] : reserveId;
-    await ex.update(matchParticipants).set({ team_id: teamId }).where(eq(matchParticipants.id, participants[i].id));
-  }
+  await setParticipantTeams(ex, matchId, participants.map((p, i) => [p.id, i < capacity ? teamIds[i % teamCount] : reserveId] as const));
 }
 
 async function unplacedParticipants(ex: Executor, matchId: string) {
@@ -171,18 +174,24 @@ async function placeLateEnduranceJoiners(ex: Executor, matchId: string, teamSize
   const unplaced = await unplacedParticipants(ex, matchId);
   if (unplaced.length === 0) return;
   const reserveId = await ensureReserveTeam(ex, matchId);
-  for (const p of unplaced) {
-    const [target] = await ex
-      .select({ id: matchTeams.id, cnt: count(matchParticipants.id) })
-      .from(matchTeams)
-      .leftJoin(matchParticipants, eq(matchParticipants.team_id, matchTeams.id))
-      .where(and(eq(matchTeams.match_id, matchId), eq(matchTeams.is_reserve, false)))
-      .groupBy(matchTeams.id, matchTeams.team_order)
-      .orderBy(asc(count(matchParticipants.id)), asc(matchTeams.team_order))
-      .limit(1);
-    const teamId = target && target.cnt < teamSize ? target.id : reserveId;
-    await ex.update(matchParticipants).set({ team_id: teamId }).where(eq(matchParticipants.id, p.id));
-  }
+  // Team sizes are read once and tracked in memory while placing (same choice as re-querying per player: the emptiest
+  // team, lowest team_order on a tie), then written in one statement.
+  const teams = await ex
+    .select({ id: matchTeams.id, order: matchTeams.team_order, cnt: count(matchParticipants.id) })
+    .from(matchTeams)
+    .leftJoin(matchParticipants, eq(matchParticipants.team_id, matchTeams.id))
+    .where(and(eq(matchTeams.match_id, matchId), eq(matchTeams.is_reserve, false)))
+    .groupBy(matchTeams.id, matchTeams.team_order);
+  const pairs = unplaced.map((p) => {
+    const target = teams.reduce<(typeof teams)[number] | undefined>(
+      (best, t) => (!best || t.cnt < best.cnt || (t.cnt === best.cnt && t.order < best.order) ? t : best), undefined);
+    if (target && target.cnt < teamSize) {
+      target.cnt++;
+      return [p.id, target.id] as const;
+    }
+    return [p.id, reserveId] as const;
+  });
+  await setParticipantTeams(ex, matchId, pairs);
 }
 
 /** FFA / individual Position: one team per participant; adds rows only for participants lacking one. */
@@ -191,12 +200,10 @@ async function createPerParticipantTeams(ex: Executor, matchId: string): Promise
   if (participants.length === 0) return;
   const [maxRow] = await ex.select({ max_order: sql<number | null>`max(${matchTeams.team_order})`.mapWith((v) => (v === null ? null : Number(v))) })
     .from(matchTeams).where(and(eq(matchTeams.match_id, matchId), eq(matchTeams.is_reserve, false)));
-  let nextOrder = (maxRow?.max_order ?? -1) + 1;
-  for (const p of participants) {
-    const id = genId('mt');
-    await ex.insert(matchTeams).values({ id, match_id: matchId, team_name: p.username, team_color: null, team_order: nextOrder++, is_reserve: false });
-    await ex.update(matchParticipants).set({ team_id: id }).where(eq(matchParticipants.id, p.id));
-  }
+  const firstOrder = (maxRow?.max_order ?? -1) + 1;
+  const rows = participants.map((p, i) => ({ id: genId('mt'), match_id: matchId, team_name: p.username, team_color: null, team_order: firstOrder + i, is_reserve: false }));
+  await ex.insert(matchTeams).values(rows);
+  await setParticipantTeams(ex, matchId, participants.map((p, i) => [p.id, rows[i].id] as const));
 }
 
 /**

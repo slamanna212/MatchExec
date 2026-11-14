@@ -2,6 +2,7 @@
  * HTTP primitives for the Hono server: HttpError, the shared onError handler and small response helpers.
  * The JSON error shape matches the old Next routes (`apiError`): `{ error: string }` with a status code.
  */
+import { createHash } from 'node:crypto';
 import type { Context, ErrorHandler, MiddlewareHandler, NotFoundHandler } from 'hono';
 import { HTTPException } from 'hono/http-exception';
 import type { ContentfulStatusCode } from 'hono/utils/http-status';
@@ -95,6 +96,22 @@ export function etagMatches(ifNoneMatch: string | undefined | null, etag: string
   const strip = (v: string) => v.trim().replace(/^W\//, '');
   const target = strip(etag);
   return ifNoneMatch.split(',').some((v) => v.trim() === '*' || strip(v) === target);
+}
+
+/**
+ * Conditional GET for a polled resource. `fingerprint` is a cheap change marker of everything the response is built from
+ * (null = resource unknown: just build). When the client's If-None-Match matches, answer 304 without running `build`;
+ * otherwise a 200 from `build` carries the ETag. The request path and query are hashed in, so endpoints sharing one
+ * fingerprint still get distinct ETags.
+ */
+export async function conditionalGet(c: Context, fingerprint: string | null, build: () => Promise<Response>): Promise<Response> {
+  if (fingerprint === null) return build();
+  const url = new URL(c.req.url);
+  const etag = `"${createHash('sha1').update(`${url.pathname}${url.search}|${fingerprint}`).digest('base64url')}"`;
+  if (etagMatches(c.req.header('if-none-match'), etag)) return new Response(null, { status: 304, headers: { ETag: etag } });
+  const res = await build();
+  if (res.status === 200) res.headers.set('ETag', etag);
+  return res;
 }
 
 /** API responses must never be cached (polling relies on fresh data). Endpoints may override by setting the header themselves. */

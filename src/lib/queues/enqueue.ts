@@ -4,6 +4,9 @@
  * then commits together with the state change that caused it.
  *
  * Every function returns the new row id, or `null` when a dedupe rule suppressed the insert.
+ *
+ * Each insert is followed by `notifyQueue` (pg_notify, delivered on commit) so the worker picks the row up at once instead
+ * of on its next fallback poll. Reminders skip it: they are always scheduled for later.
  */
 import { randomUUID } from 'node:crypto';
 import { and, eq, inArray, sql } from 'drizzle-orm';
@@ -15,6 +18,7 @@ import {
   discordStatusUpdateQueue, discordVoiceAnnouncementQueue, discordWinnerVoteQueue, statsImageQueue, statsProcessingQueue,
 } from '../../../lib/db/schema';
 import type { SeriesUpdateKind, SeriesUpdatePayload } from '../../../shared/series-types';
+import { notifyQueue } from './worker';
 
 const newId = (prefix: string): string => `${prefix}_${randomUUID()}`;
 
@@ -51,6 +55,7 @@ export async function enqueueAnnouncement(ex: Executor, input: EnqueueAnnounceme
   };
   if (!input.dedupe) {
     await ex.insert(t).values(values);
+    await notifyQueue(ex, 'announcement');
     return id;
   }
   const statuses = sql.join(input.dedupe.map((s) => sql`${s}`), sql`, `);
@@ -64,7 +69,9 @@ export async function enqueueAnnouncement(ex: Executor, input: EnqueueAnnounceme
         AND ${t.status} IN (${statuses}) ${sameData}
     )
     RETURNING id`);
-  return (rows as unknown as { rows: unknown[] }).rows.length > 0 ? id : null;
+  if ((rows as unknown as { rows: unknown[] }).rows.length === 0) return null;
+  await notifyQueue(ex, 'announcement');
+  return id;
 }
 
 /** Existing queued announcement for a match + type in the given statuses (reads, e.g. for "already announced"). */
@@ -115,30 +122,35 @@ export async function hasTimedAnnouncement(ex: Executor, matchId: string, data: 
 export async function enqueueStatusUpdate(ex: Executor, matchId: string, newStatus: string): Promise<string> {
   const id = newId('discord_update');
   await ex.insert(discordStatusUpdateQueue).values({ id, match_id: matchId, new_status: newStatus });
+  await notifyQueue(ex, 'statusUpdate');
   return id;
 }
 
 export async function enqueueDeletion(ex: Executor, matchId: string): Promise<string> {
   const id = newId('deletion');
   await ex.insert(discordDeletionQueue).values({ id, match_id: matchId });
+  await notifyQueue(ex, 'deletion');
   return id;
 }
 
 export async function enqueueMatchEdit(ex: Executor, matchId: string): Promise<string> {
   const id = newId('match_edit');
   await ex.insert(discordMatchEditQueue).values({ id, match_id: matchId });
+  await notifyQueue(ex, 'matchEdit');
   return id;
 }
 
 export async function enqueueMatchStart(ex: Executor, matchId: string): Promise<string> {
   const id = newId('match_start');
   await ex.insert(discordMatchStartQueue).values({ id, match_id: matchId });
+  await notifyQueue(ex, 'matchStart');
   return id;
 }
 
 export async function enqueueMapCode(ex: Executor, input: { matchId: string; mapName: string; mapCode: string; userId?: string | null }): Promise<string> {
   const id = newId('map_codes');
   await ex.insert(discordMapCodeQueue).values({ id, match_id: input.matchId, map_name: input.mapName, map_code: input.mapCode, user_id: input.userId ?? null });
+  await notifyQueue(ex, 'mapCode');
   return id;
 }
 
@@ -159,6 +171,7 @@ export async function enqueueScoreNotification(ex: Executor, input: EnqueueScore
     id, match_id: input.matchId, game_id: input.gameId, map_id: input.mapId, game_number: input.gameNumber,
     winner: input.winner, winning_team_name: input.winningTeamName, winning_players: input.winningPlayers,
   });
+  await notifyQueue(ex, 'scoreNotification');
   return id;
 }
 
@@ -182,6 +195,7 @@ export async function enqueueMatchWinner(ex: Executor, input: EnqueueMatchWinner
     winning_team_name: input.winningTeamName, winning_players: input.winningPlayers,
     team1_score: input.team1Score, team2_score: input.team2Score, total_maps: input.totalMaps,
   });
+  await notifyQueue(ex, 'matchWinner');
   return id;
 }
 
@@ -200,18 +214,21 @@ export async function enqueueVoiceAnnouncement(ex: Executor, input: EnqueueVoice
     id, match_id: input.matchId, announcement_type: input.type, blue_team_voice_channel: input.blueChannel,
     red_team_voice_channel: input.redChannel, first_team: input.firstTeam, max_attempts: 4,
   });
+  await notifyQueue(ex, 'voiceAnnouncement');
   return id;
 }
 
 export async function enqueueScorecardPrompt(ex: Executor, input: { matchId: string; matchGameId: string; mapName: string }): Promise<string> {
   const id = newId('scorecard_prompt');
   await ex.insert(discordScorecardPromptQueue).values({ id, match_id: input.matchId, match_game_id: input.matchGameId, map_name: input.mapName });
+  await notifyQueue(ex, 'scorecardPrompt');
   return id;
 }
 
 export async function enqueueWinnerVote(ex: Executor, input: { matchId: string; matchGameId: string; mapName: string }): Promise<string> {
   const id = newId('winner_vote');
   await ex.insert(discordWinnerVoteQueue).values({ id, match_id: input.matchId, match_game_id: input.matchGameId, map_name: input.mapName });
+  await notifyQueue(ex, 'winnerVote');
   return id;
 }
 
@@ -219,12 +236,15 @@ export async function enqueueWinnerVote(ex: Executor, input: { matchId: string; 
 export async function enqueueStatsReport(ex: Executor, matchId: string): Promise<string | null> {
   const id = newId('stats_report');
   const rows = await ex.insert(discordStatsReportQueue).values({ id, match_id: matchId }).onConflictDoNothing().returning({ id: discordStatsReportQueue.id });
-  return rows.length > 0 ? id : null;
+  if (rows.length === 0) return null;
+  await notifyQueue(ex, 'statsReport');
+  return id;
 }
 
 export async function enqueueStatsImage(ex: Executor, matchId: string): Promise<string> {
   const id = randomUUID();
   await ex.insert(statsImageQueue).values({ id, match_id: matchId });
+  await notifyQueue(ex, 'statsImage');
   return id;
 }
 
@@ -238,6 +258,7 @@ export async function enqueueStatsProcessing(
     id, submission_id: input.submissionId, match_id: input.matchId, match_game_id: input.matchGameId,
     max_attempts: (input.maxRetries ?? 3) + 1,
   });
+  await notifyQueue(ex, 'statsProcessing');
   return id;
 }
 
@@ -249,6 +270,7 @@ export async function findStatsProcessingBySubmission(ex: Executor, submissionId
 export async function enqueueHealthAlert(ex: Executor, input: { severity?: 'critical' | 'warning'; title: string; description?: string | null }): Promise<string> {
   const id = newId('health_alert');
   await ex.insert(discordHealthAlertQueue).values({ id, severity: input.severity ?? 'critical', title: input.title, description: input.description ?? null });
+  await notifyQueue(ex, 'healthAlert');
   return id;
 }
 
@@ -273,7 +295,9 @@ export async function enqueueSeriesUpdate(ex: Executor, input: EnqueueSeriesUpda
     .values({ id, series_id: input.seriesId, kind: input.kind, dedupe_key: input.dedupeKey ?? null, payload: input.payload ?? {} })
     .onConflictDoNothing()
     .returning({ id: discordSeriesUpdateQueue.id });
-  return rows.length > 0 ? id : null;
+  if (rows.length === 0) return null;
+  await notifyQueue(ex, 'seriesUpdate');
+  return id;
 }
 
 // ─── Reminders ───────────────────────────────────────────────────────────────
@@ -331,6 +355,7 @@ export type BotRequestType = 'voice_channel_create' | 'voice_channel_delete' | '
 export async function enqueueBotRequest(ex: Executor, type: BotRequestType, data: Record<string, unknown>): Promise<string> {
   const id = newId(type === 'voice_channel_create' ? 'voice_create' : type === 'voice_channel_delete' ? 'voice_delete' : type === 'commander_dm' ? 'cmdr_dm' : type === 'member_search' ? 'member_search' : 'voice_test');
   await ex.insert(discordBotRequests).values({ id, type, data });
+  await notifyQueue(ex, 'botRequest');
   return id;
 }
 

@@ -22,6 +22,7 @@ import { loadStandingsData } from './standings-data';
 import { eventH2hMatches, scoreH2hEvent, type H2hMatch } from './standings-h2h';
 import { scoreMatch, scoreTournament, type Contribution, type StandingsContext } from './standings-points';
 import { orderByTiebreakers, type MiniTable, type RankItem } from './standings-rank';
+import { withStandingsCache } from './standings-cache';
 
 export { competitionRanks, resolveBracketPlacings, tieAwareRanks } from './standings-rank';
 export type { SeriesStandingEventPoints, SeriesStandingRow, SeriesStandingsResponse, SeriesChampionDto } from '../../../shared/series-types';
@@ -336,4 +337,15 @@ export async function getSeriesChampion(ex: Executor, seriesId: string): Promise
     name: leaders.map((l) => l.name).join(', '),
     source: 'standings',
   };
+}
+
+/**
+ * `getSeriesChampion` behind the standings cache: it reads the same rows, so the same fingerprint guards it. The series
+ * dashboard and history list ask for the champion of every completed series on each load, and without the cache that is
+ * a full standings computation per series.
+ */
+export async function getSeriesChampionCached(ex: Executor, seriesId: string): Promise<SeriesChampionDto | null> {
+  // Wrapped: withStandingsCache never caches null, and "no champion" is a real answer worth caching.
+  const hit = await withStandingsCache(ex, seriesId, 'champion', async () => ({ champion: await getSeriesChampion(ex, seriesId) }));
+  return hit?.champion ?? null;
 }

@@ -1,0 +1,2 @@
+CREATE INDEX "idx_match_participants_discord_user" ON "match_participants" USING btree ("discord_user_id") WHERE "match_participants"."discord_user_id" IS NOT NULL;--> statement-breakpoint
+CREATE INDEX "idx_tournament_participants_discord_user" ON "tournament_participants" USING btree ("discord_user_id");

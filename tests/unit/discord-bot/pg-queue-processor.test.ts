@@ -383,6 +383,33 @@ describe('processAllQueues', () => {
   });
 });
 
+describe('processAllQueues probe and housekeeping', () => {
+  it('reports whether any queue had work, so the bot knows to poll again', async () => {
+    const { qp } = make();
+    expect(await qp.processAllQueues()).toBe(false);
+    await enqueueAnnouncement(db, { matchId: 'm1', type: 'standard' });
+    expect(await qp.processAllQueues()).toBe(true);
+    expect(await qp.processAllQueues()).toBe(false); // drained
+  });
+
+  it('resets abandoned claims at most once per housekeeping interval', async () => {
+    const { qp } = make();
+    await qp.processAllQueues(); // first tick runs the reset (nothing to reset yet)
+    const id = (await enqueueAnnouncement(db, { matchId: 'm1', type: 'standard' }))!;
+    await db.update(discordAnnouncementQueue).set({ status: 'processing', attempts: 1, claimed_at: new Date(Date.now() - 3600_000), claimed_by: 'dead' }).where(eq(discordAnnouncementQueue.id, id));
+    await qp.processAllQueues();
+    expect((await one(discordAnnouncementQueue, id)).status).toBe('processing'); // not yet: reset ran < 60 s ago
+    const now = Date.now();
+    const spy = vi.spyOn(Date, 'now').mockReturnValue(now + 61_000);
+    try {
+      await qp.processAllQueues();
+    } finally {
+      spy.mockRestore();
+    }
+    expect((await one(discordAnnouncementQueue, id)).status).toBe('completed');
+  });
+});
+
 describe('voice playback isolation', () => {
   it('skips announcements whose match is not in the phase they belong to, and plays the others', async () => {
     const statusOf = async (id: string, status: 'created' | 'battle' | 'complete' | 'cancelled') => { await db.update(matches).set({ status }).where(eq(matches.id, id)); };

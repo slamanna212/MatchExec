@@ -1,8 +1,8 @@
 // @vitest-environment node
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { Pool } from 'pg';
 import {
-  activeJobCount, beginJob, getLocalState, isPaused, resetLocalMaintenance, setLocalState, trackJob, waitForQuiesce,
+  activeJobCount, beginJob, getLocalState, isPaused, resetLocalMaintenance, setLocalState, startWorkerControl, trackJob, waitForQuiesce,
 } from '../../../lib/maintenance';
 import { nonOverlapping } from '../../../src/lib/queues/worker';
 
@@ -89,5 +89,53 @@ describe('waitForQuiesce', () => {
     const pool = poolWith(() => (++calls < 4 ? [worker('bot:h:1', false, '2026-11-02T10:00:05Z')] : [worker('bot:h:1', true, '2026-11-02T10:00:06Z')]));
     expect(await waitForQuiesce(pool, { startedAt, timeoutMs: 2000, pollMs: 10 })).toEqual({ ok: true, workers: 1 });
     expect(calls).toBeGreaterThanOrEqual(4);
+  });
+});
+
+describe('startWorkerControl heartbeat throttling', () => {
+  /** Fake pool: answers the maintenance SELECT with `state`, counts the heartbeat upserts and their ack values. */
+  function fakePool(initial: 'normal' | 'maintenance') {
+    const st = { state: initial as string, writes: [] as boolean[] };
+    const pool = {
+      query: vi.fn(async (text: string, params?: unknown[]) => {
+        if (text.startsWith('SELECT state')) return { rows: [{ state: st.state, reason: null, started_at: null }] };
+        if (text.startsWith('INSERT INTO control.workers')) st.writes.push(params?.[3] as boolean);
+        return { rows: [] };
+      }),
+    } as unknown as Pool;
+    return { pool, st };
+  }
+
+  afterEach(() => vi.useRealTimers());
+
+  it('in normal operation writes the heartbeat only every heartbeatMs, but every tick during maintenance', async () => {
+    vi.useFakeTimers();
+    const { pool, st } = fakePool('normal');
+    const control = startWorkerControl({ service: 'test', pool, intervalMs: 1000, heartbeatMs: 5000 });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(st.writes).toHaveLength(1); // first tick always writes
+    await vi.advanceTimersByTimeAsync(3000);
+    expect(st.writes).toHaveLength(1); // 3 idle ticks, no writes
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(st.writes).toHaveLength(2); // heartbeat due again
+
+    st.state = 'maintenance';
+    await vi.advanceTimersByTimeAsync(3000);
+    expect(st.writes.length).toBeGreaterThanOrEqual(5); // every tick writes, ack = true (nothing in flight)
+    expect(st.writes.at(-1)).toBe(true);
+
+    st.state = 'normal';
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(st.writes.at(-1)).toBe(false); // ack change is written at once
+    await control.stop();
+  });
+
+  it('an explicit tick() always writes', async () => {
+    const { pool, st } = fakePool('normal');
+    const control = startWorkerControl({ service: 'test', pool, intervalMs: 60_000, heartbeatMs: 60_000 });
+    await control.tick();
+    await control.tick();
+    expect(st.writes.length).toBeGreaterThanOrEqual(2);
+    await control.stop();
   });
 });
