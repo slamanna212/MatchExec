@@ -5,13 +5,14 @@ import { eq } from 'drizzle-orm';
 import { setupPgTestFile, getPgTestDb } from '../../utils/pg-test-db';
 import { createGame, createGameMode, createMatch, createTournament } from '../../utils/pg-fixtures';
 import { activityFeed } from '../../../lib/db/schema';
+import { insertSeries, linkEvent } from '../../utils/pg-series-fixtures';
 
 vi.mock('@/lib/logger', () => ({
   logger: { debug: vi.fn(), info: vi.fn(), warning: vi.fn(), error: vi.fn(), critical: vi.fn() },
 }));
 
 import {
-  MATCH_ACTION_EVENTS, deleteFeedEvents, hasFeedEvent, listFeed, logFeedEvent, purgeFeedEventsOfType, purgeFeedEventsOlderThan, removeFeedEvents,
+  MATCH_ACTION_EVENTS, deleteFeedEvents, hasFeedEvent, linkFeedEventsToSeries, listFeed, logFeedEvent, purgeFeedEventsOfType, purgeFeedEventsOlderThan, removeFeedEvents,
 } from '@/lib/feed-helpers';
 import { db } from '../../../lib/db';
 
@@ -249,5 +250,53 @@ describe('feed retention', () => {
     ]);
     expect(await purgeFeedEventsOfType(db, 'match_scoring_required', daysAgo(1))).toBe(1);
     expect((await pg().select().from(activityFeed)).map((r) => r.id).sort()).toEqual(['b', 'c']);
+  });
+});
+
+describe('series linking', () => {
+  it('resolves series_id from a match that belongs to a series', async () => {
+    const { match } = await seedMatch('m-series');
+    const s = await insertSeries();
+    await linkEvent(s.id, 'match', match.id);
+    await logFeedEvent({ eventType: 'match_started', priority: 2, title: 'In Series', matchId: match.id });
+    expect((await rowByTitle('In Series')).series_id).toBe(s.id);
+  });
+
+  it('resolves series_id for a match of a tournament that belongs to a series', async () => {
+    const { game, mode } = await seedMatch('m-other');
+    const t = await createTournament(game.id, { id: 't-series' });
+    await createMatch(game.id, mode.id, { id: 'm-bracket', tournament_id: t.id });
+    const s = await insertSeries();
+    await linkEvent(s.id, 'tournament', t.id);
+    await logFeedEvent({ eventType: 'match_completed', priority: 3, title: 'Bracket Match', matchId: 'm-bracket' });
+    await logFeedEvent({ eventType: 'tournament_started', priority: 2, title: 'Series Tournament', tournamentId: t.id });
+    expect((await rowByTitle('Bracket Match')).series_id).toBe(s.id);
+    expect((await rowByTitle('Series Tournament')).series_id).toBe(s.id);
+  });
+
+  it('leaves series_id NULL for a match outside any series, and keeps an explicit seriesId', async () => {
+    await seedMatch('m-solo');
+    const s = await insertSeries();
+    await logFeedEvent({ eventType: 'match_started', priority: 2, title: 'Solo', matchId: 'm-solo' });
+    await logFeedEvent({ eventType: 'series_started', priority: 2, title: 'Series Event', seriesId: s.id });
+    expect((await rowByTitle('Solo')).series_id).toBeNull();
+    expect((await rowByTitle('Series Event')).series_id).toBe(s.id);
+  });
+
+  it('linkFeedEventsToSeries backfills events logged before the attach', async () => {
+    const { match } = await seedMatch('m-late');
+    await logFeedEvent({ eventType: 'match_created', priority: 3, title: 'Before Attach', matchId: match.id });
+    const s = await insertSeries();
+    await linkFeedEventsToSeries(db, s.id, { matchId: match.id });
+    expect((await rowByTitle('Before Attach')).series_id).toBe(s.id);
+  });
+
+  it('listFeed filters by seriesId', async () => {
+    const s = await insertSeries();
+    await logFeedEvent({ eventType: 'series_created', priority: 3, title: 'Mine', seriesId: s.id });
+    await logFeedEvent({ eventType: 'match_created', priority: 3, title: 'Other' });
+    const page = await listFeed(db, { limit: 10, offset: 0, seriesId: s.id });
+    expect(page.total).toBe(1);
+    expect(page.events.map((e) => e.title)).toEqual(['Mine']);
   });
 });

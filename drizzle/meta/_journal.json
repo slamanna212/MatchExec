@@ -71,6 +71,13 @@
       "when": 1794543845966,
       "tag": "0009_colorful_stepford_cuckoos",
       "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "7",
+      "when": 1794630283534,
+      "tag": "0010_handy_obadiah_stane",
+      "breakpoints": true
     }
   ]
 }

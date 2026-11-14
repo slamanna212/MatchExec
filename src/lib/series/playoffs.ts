@@ -12,7 +12,8 @@ import type {
   CreateSeriesTournamentInput, ProjectedBracketResponse, SeedPreviewResponse, SeriesSeedingRule, SeriesUpdatePayload,
 } from '../../../shared/series-types';
 import { logger } from '../logger';
-import { AfterCommit } from '../matches/effects';
+import { insertFeedEvent } from '../feed-helpers';
+import { AfterCommit, bestEffort } from '../matches/effects';
 import { enqueueSeriesUpdate } from '../queues/enqueue';
 import { seedOrder } from '../tournaments/bracket-math';
 import { createSeriesTournamentEventTx, loadBuilderContext } from './builder';
@@ -265,6 +266,11 @@ export async function completeStage(db: Db, seriesId: string, stageId: string): 
     const stages = await listStages(tx, seriesId);
     const next = stages.find((s) => s.stage_order > stage.stage_order);
     if (next?.status === 'upcoming') await setStageStatus(tx, seriesId, next.id, 'active');
+    const seriesName = (await getSeriesById(tx, seriesId))?.name ?? 'the series';
+    await bestEffort(tx, `Failed to log feed event for stage ${stageId}`, (sp) => insertFeedEvent(sp, {
+      eventType: 'series_stage_completed', priority: 3, title: 'Stage Completed',
+      description: `"${stage.name}" of ${seriesName} is complete${next?.status === 'upcoming' ? `, "${next.name}" begins` : ''}`, seriesId,
+    }), undefined);
 
     // The season is decided once no stage that counts toward it is still open (the same rule `sourceBlockers` seeds by);
     // a later stage outside the season (the playoffs themselves) does not hold it up.

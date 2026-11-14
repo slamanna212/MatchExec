@@ -18,6 +18,7 @@ import type {
   SeriesLayoutInput, SeriesMatchTemplate,
 } from '../../../shared/series-types';
 import { getGame } from '../games';
+import { logFeedEvent } from '../feed-helpers';
 import { logger } from '../logger';
 import { AfterCommit } from '../matches/effects';
 import { genId } from '../matches/ids';
@@ -394,7 +395,7 @@ export async function closeRegistration(db: Db, seriesId: string, input: CloseRe
  * layout are mapped to the new stage ids; items are created in order, so their order is the series order.
  */
 export async function createSeriesWithLayout(db: Db, input: CreateSeriesInput, layout?: SeriesLayoutInput | null): Promise<string> {
-  return db.transaction(async (tx) => {
+  const id = await db.transaction(async (tx) => {
     const id = await createSeriesChecked(tx, input);
     if (!layout || (layout.stages.length === 0 && layout.items.length === 0)) return id;
     const series = (await lockSeries(tx, id))!;
@@ -430,4 +431,6 @@ export async function createSeriesWithLayout(db: Db, input: CreateSeriesInput, l
     logger.debug(`Series ${id}: created with ${layout.stages.length} stage(s) and ${layout.items.length} placeholder(s)`);
     return id;
   });
+  await logFeedEvent({ eventType: 'series_created', priority: 3, title: 'Series Created', description: `"${input.name}" was created`, seriesId: id });
+  return id;
 }

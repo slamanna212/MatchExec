@@ -512,6 +512,12 @@ export type FeedEventType =
   | 'tournament_completed'
   | 'match_cancelled'
   | 'tournament_cancelled'
+  | 'series_created'
+  | 'series_phase_changed'
+  | 'series_started'
+  | 'series_stage_completed'
+  | 'series_completed'
+  | 'series_cancelled'
   | 'ai_error'
   | 'health_alert'
   | 'update_available'
@@ -527,6 +533,7 @@ export interface FeedEvent {
   description: string | null;
   match_id: string | null;
   tournament_id: string | null;
+  series_id: string | null;
   metadata: Record<string, unknown> | null;
   created_at: string;
 }

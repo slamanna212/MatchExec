@@ -44,6 +44,9 @@ import {
   IconUsersGroup,
   IconDownload,
   IconDatabaseExport,
+  IconCalendarEvent,
+  IconFlag,
+  IconCrown,
 } from '@tabler/icons-react';
 import { logger } from '@/lib/logger/client';
 import { notificationHelper } from '@/lib/notifications';
@@ -77,6 +80,12 @@ const EVENT_ICONS: Record<string, { icon: React.ComponentType<{ size: number }>,
   tournament_completed:     { icon: IconCheck,      color: 'green'   },
   match_cancelled:          { icon: IconX,          color: 'red'     },
   tournament_cancelled:     { icon: IconX,          color: 'red'     },
+  series_created:           { icon: IconCalendarEvent, color: 'violet' },
+  series_phase_changed:     { icon: IconRefresh,    color: 'blue'    },
+  series_started:           { icon: IconPlayerPlay, color: 'green'   },
+  series_stage_completed:   { icon: IconFlag,       color: 'teal'    },
+  series_completed:         { icon: IconCrown,      color: 'green'   },
+  series_cancelled:         { icon: IconX,          color: 'red'     },
   ai_error:                 { icon: IconBrain,      color: 'orange'  },
   health_alert:             { icon: IconHeartbeat,  color: 'red'     },
   update_available:         { icon: IconDownload,   color: 'orange'  },
@@ -134,6 +143,8 @@ function FeedEventCard({ event }: { event: FeedEvent }) {
     ? `/matches/${event.match_id}`
     : event.tournament_id
     ? `/tournaments/${event.tournament_id}`
+    : event.series_id
+    ? `/series/${event.series_id}`
     : null;
 
   return (
@@ -419,6 +430,7 @@ export function FeedDashboard(): JSX.Element {
       case 'high':        return events.filter(e => e.priority <= 2);
       case 'matches':     return events.filter(e => !!e.match_id);
       case 'tournaments': return events.filter(e => !!e.tournament_id);
+      case 'series':      return events.filter(e => !!e.series_id);
       default:            return events;
     }
   }, [events, filter]);
@@ -558,6 +570,7 @@ export function FeedDashboard(): JSX.Element {
                 { value: 'high',        label: 'High Priority' },
                 { value: 'matches',     label: 'Matches'       },
                 { value: 'tournaments', label: 'Tournaments'   },
+                { value: 'series',      label: 'Series'        },
               ]}
             />
           </Group>

@@ -154,7 +154,7 @@ describe('tournament, series, feed, games, system DTOs', () => {
     const feed = (await appRequest('/api/feed')).data;
     expect(keys(feed)).toEqual(['events', 'limit', 'offset', 'total']);
     expect(feed.events.length).toBeGreaterThan(0);
-    expect(keys(feed.events[0])).toEqual(['created_at', 'description', 'event_type', 'id', 'match_id', 'metadata', 'priority', 'title', 'tournament_id']);
+    expect(keys(feed.events[0])).toEqual(['created_at', 'description', 'event_type', 'id', 'match_id', 'metadata', 'priority', 'series_id', 'title', 'tournament_id']);
     expectTypes(feed.events[0], { iso: ['created_at'], num: ['priority'], str: ['title', 'description', 'event_type'] });
 
     const gamesList = (await appRequest('/api/games')).data;

@@ -3,6 +3,7 @@ import { pgTable, text, integer, boolean, timestamp, jsonb, index, unique, check
 import { sql } from 'drizzle-orm';
 import { matches } from './matches';
 import { tournaments } from './tournaments';
+import { series } from './series';
 
 export const activityFeed = pgTable('activity_feed', {
   id: text('id').primaryKey(),
@@ -12,11 +13,14 @@ export const activityFeed = pgTable('activity_feed', {
   description: text('description'),
   match_id: text('match_id').references(() => matches.id, { onDelete: 'set null' }),
   tournament_id: text('tournament_id').references(() => tournaments.id, { onDelete: 'set null' }),
+  /** The series the event belongs to: set for series lifecycle events and resolved for matches / tournaments in a series. */
+  series_id: text('series_id').references(() => series.id, { onDelete: 'set null' }),
   metadata: jsonb('metadata').$type<Record<string, unknown>>(),
   created_at: timestamp('created_at', { withTimezone: true, mode: 'date' }).notNull().defaultNow(),
 }, (t) => [
   index('idx_activity_feed_tournament_id').on(t.tournament_id),
   index('idx_activity_feed_match_id').on(t.match_id),
+  index('idx_activity_feed_series_id').on(t.series_id),
   index('idx_activity_feed_event_type').on(t.event_type, t.created_at),
   index('idx_activity_feed_created_at').on(t.created_at.desc()),
 ]);

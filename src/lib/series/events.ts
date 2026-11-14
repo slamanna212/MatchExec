@@ -14,7 +14,8 @@ import {
   gameModes, matchTeams, matches, seriesEvents, seriesStages, tournamentTeams, tournaments,
 } from '../../../lib/db/schema';
 import type { SeriesEventRole } from '../../../shared/series-types';
-import { MATCH_ACTION_EVENTS, removeFeedEvents } from '../feed-helpers';
+import { MATCH_ACTION_EVENTS, linkFeedEventsToSeries, removeFeedEvents } from '../feed-helpers';
+import { bestEffort } from '../matches/effects';
 import { logger } from '../logger';
 import { deleteMatch } from '../matches/matches';
 import { enqueueDeletion } from '../queues/enqueue';
@@ -187,6 +188,8 @@ export async function addSeriesEvent(ex: Executor, seriesId: string, input: AddS
       if (/match|tournament/.test(constraint)) throw new SeriesError('Event is already part of this series', 409);
       throw err;
     }
+    await bestEffort(tx, `Failed to link feed events to series ${seriesId}`,
+      (sp) => linkFeedEventsToSeries(sp, seriesId, { matchId: input.match_id, tournamentId: input.tournament_id }), undefined);
     logger.debug(`Series event ${id} added to ${seriesId} at order ${eventOrder}`);
     return id;
   });

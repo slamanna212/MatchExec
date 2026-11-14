@@ -19,7 +19,7 @@ export const MAPPINGS: TableMapping[] = [
   defineMapping(schema.activityFeed, 'activity_feed', {
     columns: {
       id: SAME, event_type: SAME, priority: SAME, title: SAME, description: SAME, match_id: SAME,
-      tournament_id: SAME, metadata: SAME, created_at: SAME,
+      tournament_id: SAME, series_id: DEFAULT, metadata: SAME, created_at: SAME,
     },
   }),
   defineMapping(schema.announcementRoleSettings, 'announcement_role_settings', {

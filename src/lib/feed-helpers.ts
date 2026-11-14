@@ -5,9 +5,9 @@
  * most callers log after their transaction commits. Inside a transaction use `insertFeedEvent` in a `bestEffort` savepoint
  * (a failed statement would otherwise abort the whole transaction).
  */
-import { and, count, desc, eq, gte, inArray, isNotNull, isNull, lt, lte, not, sql, type SQL } from 'drizzle-orm';
+import { and, count, desc, eq, gte, inArray, isNotNull, isNull, lt, lte, not, or, sql, type SQL } from 'drizzle-orm';
 import { db as defaultDb, type Executor } from '../../lib/db';
-import { activityFeed, matches } from '../../lib/db/schema';
+import { activityFeed, matches, seriesEvents } from '../../lib/db/schema';
 import { logger } from '@/lib/logger';
 import type { FeedEventType, FeedPriority } from '@/shared/types';
 
@@ -23,7 +23,24 @@ export interface LogFeedEventOptions {
   description?: string;
   matchId?: string;
   tournamentId?: string;
+  /** Defaults to the series the match / tournament belongs to (resolved when the event is written). */
+  seriesId?: string;
   metadata?: Record<string, unknown>;
+}
+
+/**
+ * The series a match or tournament belongs to, as a scalar subquery: a series event that links the match, the
+ * tournament, or the tournament the match is part of. NULL when there is none.
+ */
+function seriesOf(matchId: string | undefined, tournamentId: string | undefined): SQL | null {
+  if (!matchId && !tournamentId) return null;
+  const conditions: SQL[] = [];
+  if (matchId) {
+    conditions.push(eq(seriesEvents.match_id, matchId));
+    conditions.push(sql`${seriesEvents.tournament_id} = (SELECT ${matches.tournament_id} FROM ${matches} WHERE ${matches.id} = ${matchId})`);
+  }
+  if (tournamentId) conditions.push(eq(seriesEvents.tournament_id, tournamentId));
+  return sql`(SELECT ${seriesEvents.series_id} FROM ${seriesEvents} WHERE ${or(...conditions)} LIMIT 1)`;
 }
 
 /** Insert a feed event; throws on failure (use `bestEffort` when calling inside a transaction). */
@@ -37,6 +54,7 @@ export async function insertFeedEvent(ex: Executor, options: LogFeedEventOptions
     description: options.description ?? null,
     match_id: options.matchId ?? null,
     tournament_id: options.tournamentId ?? null,
+    series_id: options.seriesId ?? seriesOf(options.matchId, options.tournamentId),
     metadata: options.metadata ?? null,
   });
 }
@@ -53,6 +71,21 @@ export async function logFeedEvent(options: LogFeedEventOptions, ex: Executor = 
     // Intentionally swallowed — feed logging is non-critical infrastructure
     logger.error('Failed to log feed event:', error);
   }
+}
+
+/**
+ * Link the existing feed events of a match / tournament to the series it was just attached to (events logged before
+ * the attach). Throws on failure (use `bestEffort` inside a transaction).
+ */
+export async function linkFeedEventsToSeries(ex: Executor, seriesId: string, target: { matchId?: string | null; tournamentId?: string | null }): Promise<void> {
+  const conditions: SQL[] = [];
+  if (target.matchId) conditions.push(eq(activityFeed.match_id, target.matchId));
+  if (target.tournamentId) {
+    conditions.push(eq(activityFeed.tournament_id, target.tournamentId));
+    conditions.push(sql`${activityFeed.match_id} IN (SELECT ${matches.id} FROM ${matches} WHERE ${matches.tournament_id} = ${target.tournamentId})`);
+  }
+  if (conditions.length === 0) return;
+  await ex.update(activityFeed).set({ series_id: seriesId }).where(and(isNull(activityFeed.series_id), or(...conditions)));
 }
 
 /** Remove feed events of the given types for a match; throws on failure (use `bestEffort` inside a transaction). */
@@ -83,6 +116,7 @@ export interface FeedQuery {
   eventType?: string;
   matchId?: string;
   tournamentId?: string;
+  seriesId?: string;
   dateFrom?: Date;
   dateTo?: Date;
 }
@@ -99,6 +133,7 @@ function feedWhere(query: Omit<FeedQuery, 'limit' | 'offset'>): SQL | undefined 
   if (query.eventType) conditions.push(eq(activityFeed.event_type, query.eventType));
   if (query.matchId) conditions.push(eq(activityFeed.match_id, query.matchId));
   if (query.tournamentId) conditions.push(eq(activityFeed.tournament_id, query.tournamentId));
+  if (query.seriesId) conditions.push(eq(activityFeed.series_id, query.seriesId));
   if (query.dateFrom) conditions.push(gte(activityFeed.created_at, query.dateFrom));
   if (query.dateTo) conditions.push(lte(activityFeed.created_at, query.dateTo));
   return and(...conditions);

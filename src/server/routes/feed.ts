@@ -30,6 +30,7 @@ export const feed = new Hono().get('/', async (c) => {
       eventType: c.req.query('event_type') || undefined,
       matchId: c.req.query('match_id') || undefined,
       tournamentId: c.req.query('tournament_id') || undefined,
+      seriesId: c.req.query('series_id') || undefined,
       dateFrom: parseDate(dateFrom),
       dateTo: parseDate(dateTo),
     };

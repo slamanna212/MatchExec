@@ -7,10 +7,13 @@ import type {
 } from '../../../shared/series-types';
 import { genId } from '../matches/ids';
 import { gameExists } from '../games';
+import { insertFeedEvent } from '../feed-helpers';
 import { logger } from '../logger';
+import { bestEffort } from '../matches/effects';
 import { enqueueSeriesUpdate } from '../queues/enqueue';
 import { onSeriesCompleted } from './playoffs';
 import { validateRosterBounds, validateSeriesStatusTransition } from './validation';
+import type { FeedEventType, FeedPriority } from '../../../shared/types';
 
 export type SeriesRow = typeof series.$inferSelect;
 export type SeriesStatus = SeriesRow['status'];
@@ -327,6 +330,24 @@ export async function afterSeriesTransition(_tx: Executor, _series: SeriesRow, _
   await enqueueRegistrationOpen(_tx, _series, _to);
   await syncStagesWithSeriesStatus(_tx, _series.id, _to);
   if (_to === 'complete') await onSeriesCompleted(_tx, _series.id);
+  await logSeriesTransition(_tx, _series, _to);
+}
+
+const SERIES_TRANSITION_FEED: Partial<Record<SeriesStatus, { eventType: FeedEventType; priority: FeedPriority; title: string; text: string }>> = {
+  registration: { eventType: 'series_phase_changed', priority: 3, title: 'Series Registration Opened', text: 'is now accepting registrations' },
+  active: { eventType: 'series_started', priority: 2, title: 'Series Started', text: 'is underway' },
+  complete: { eventType: 'series_completed', priority: 3, title: 'Series Completed', text: 'has finished' },
+  cancelled: { eventType: 'series_cancelled', priority: 3, title: 'Series Cancelled', text: 'was cancelled' },
+};
+
+/** Activity feed entry for a status change (savepoint: a failed insert must not roll the transition back). */
+async function logSeriesTransition(tx: Executor, row: SeriesRow, to: SeriesStatus): Promise<void> {
+  const entry = SERIES_TRANSITION_FEED[to];
+  if (!entry) return;
+  await bestEffort(tx, `Failed to log feed event for series ${row.id}`, (sp) => insertFeedEvent(sp, {
+    eventType: entry.eventType, priority: entry.priority, title: entry.title,
+    description: `"${row.name}" ${entry.text}`, seriesId: row.id,
+  }), undefined);
 }
 
 /**
