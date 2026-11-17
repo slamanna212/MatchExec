@@ -6,6 +6,7 @@ import { enqueueBotRequest } from '../discord-queues';
 import { getDiscordSettings } from '../settings';
 import { caseOf, lastWins } from '../utils/bulk';
 import { createMatchTeams, lockMatch, TeamAssignmentError } from './teams';
+import { DomainError } from '../../../shared/errors';
 
 type TeamRow = typeof matchTeams.$inferSelect;
 
@@ -37,10 +38,9 @@ export interface AssignTeamsInput {
   redTeamVoiceChannel?: string | null;
 }
 
-export class AssignTeamsError extends Error {
-  constructor(message: string, public status: 400 | 404 | 409) {
-    super(message);
-    this.name = 'AssignTeamsError';
+export class AssignTeamsError extends DomainError {
+  constructor(message: string, status: 400 | 404 | 409) {
+    super(message, status);
   }
 }
 

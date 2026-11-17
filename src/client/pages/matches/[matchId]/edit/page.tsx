@@ -25,6 +25,9 @@ import type { GameMode, GameMapWithMode, SelectedMapCard } from '@/components/cr
 import { MapSelector } from '@/components/create-match/MapSelector';
 import { SelectedMapsList } from '@/components/create-match/SelectedMapsList';
 import { cleanMapId, formatMapName, indexMapsWithModeVariants } from '@/lib/utils/map-utils';
+import { useStatsCapability } from '@/hooks/useStatsCapability';
+import { apiGet, apiPut, errorMessage } from '@/lib/api';
+import { fromLocalDateTimeInputs, toLocalDateTimeInputs } from '@/lib/format-date';
 
 interface MatchData {
   id: string;
@@ -99,8 +102,7 @@ export default function EditMatchPage() {
   const [livestreamLink, setLivestreamLink] = useState('');
   const [statsEnabled, setStatsEnabled] = useState(false);
   const [playerNotifications, setPlayerNotifications] = useState(true);
-  const [hasStatDefs, setHasStatDefs] = useState(false);
-  const [aiProvidersConfigured, setAiProvidersConfigured] = useState(false);
+  const { hasStatDefs, aiProvidersConfigured } = useStatsCapability(match?.game_id);
   const [saving, setSaving] = useState(false);
 
   // Map state
@@ -118,37 +120,14 @@ export default function EditMatchPage() {
 
   const loadGameData = useCallback(async (gameId: string) => {
     try {
-      const [gameRes, modesRes, statDefsRes, statsSettingsRes] = await Promise.all([
-        fetch(`/api/games/${gameId}`),
-        fetch(`/api/games/${gameId}/modes`),
-        fetch(`/api/games/${encodeURIComponent(gameId)}/stats`),
-        fetch('/api/settings/stats'),
+      const [gameInfo, modes] = await Promise.all([
+        apiGet<{ supportsAllModes?: boolean }>(`/api/games/${gameId}`).catch(() => null),
+        apiGet<GameMode[]>(`/api/games/${gameId}/modes`),
       ]);
-
-      let supportsAllModes = false;
-      if (gameRes.ok) {
-        const gameInfo = await gameRes.json();
-        supportsAllModes = gameInfo.supportsAllModes || false;
-      }
+      const supportsAllModes = Boolean(gameInfo?.supportsAllModes);
       setCurrentGameSupportsAllModes(supportsAllModes);
-
-      const statDefs = statDefsRes.ok ? await statDefsRes.json() : [];
-      const statsSettings = statsSettingsRes.ok ? await statsSettingsRes.json() : { enabled: false };
-      setHasStatDefs(Array.isArray(statDefs) && statDefs.length > 0);
-      setAiProvidersConfigured(Boolean(statsSettings.enabled));
-
-      if (modesRes.ok) {
-        const modes = await modesRes.json();
-        setAvailableModes(modes);
-
-        if (supportsAllModes) {
-          const allMapsRes = await fetch(`/api/games/${gameId}/maps`);
-          if (allMapsRes.ok) {
-            const maps = await allMapsRes.json();
-            setAllMaps(maps);
-          }
-        }
-      }
+      setAvailableModes(modes);
+      if (supportsAllModes) setAllMaps(await apiGet<GameMapWithMode[]>(`/api/games/${gameId}/maps`));
     } catch (error) {
       logger.error('Error loading game data:', error);
     }
@@ -156,9 +135,7 @@ export default function EditMatchPage() {
 
   const convertMapsToCards = useCallback(async (mapIds: string[], gameId: string, modes: GameMode[]): Promise<SelectedMapCard[]> => {
     try {
-      const allMapsRes = await fetch(`/api/games/${gameId}/maps`);
-      if (!allMapsRes.ok) return [];
-      const allMapsData: MapDetail[] = await allMapsRes.json();
+      const allMapsData = await apiGet<MapDetail[]>(`/api/games/${gameId}/maps`);
 
       // Includes the mode-specific ids the (name-deduplicated) maps endpoint does not list, e.g. `battleisland-standard`.
       const mapsById: Record<string, MapDetail> = indexMapsWithModeVariants(allMapsData, modes);
@@ -191,13 +168,12 @@ export default function EditMatchPage() {
   useEffect(() => {
     const fetchMatch = async () => {
       try {
-        const res = await fetch(`/api/matches/${matchId}`);
-        if (!res.ok) {
+        const data = await apiGet<MatchData>(`/api/matches/${matchId}`).catch(() => null);
+        if (!data) {
           showError('Match not found');
           navigate('/matches');
           return;
         }
-        const data: MatchData = await res.json();
 
         if (['battle', 'complete', 'cancelled'].includes(data.status)) {
           showError('Match cannot be edited once it has started');
@@ -219,18 +195,16 @@ export default function EditMatchPage() {
         setStatsEnabled(data.stats_enabled === true);
         setPlayerNotifications(data.player_notifications !== false);
 
-        if (data.start_date) {
-          const d = new Date(data.start_date);
-          setDate(d.toISOString().split('T')[0]);
-          setTime(d.toISOString().split('T')[1].substring(0, 5));
-        }
+        // Stored as a UTC instant; the inputs show the viewer's local wall-clock time.
+        const inputs = toLocalDateTimeInputs(data.start_date);
+        setDate(inputs.date);
+        setTime(inputs.time);
 
         // Load game data and convert maps
         await loadGameData(data.game_id);
 
         if (data.maps && data.maps.length > 0) {
-          const modesRes = await fetch(`/api/games/${data.game_id}/modes`);
-          const modes: GameMode[] = modesRes.ok ? await modesRes.json() : [];
+          const modes = await apiGet<GameMode[]>(`/api/games/${data.game_id}/modes`).catch(() => []);
           const cards = await convertMapsToCards(data.maps, data.game_id, modes);
           setSelectedMaps(cards);
         }
@@ -250,11 +224,7 @@ export default function EditMatchPage() {
     setSelectedMode(modeId);
     setLoadingMaps(true);
     try {
-      const res = await fetch(`/api/games/${match.game_id}/modes/${modeId}/maps`);
-      if (res.ok) {
-        const maps = await res.json();
-        setMapsForMode(maps);
-      }
+      setMapsForMode(await apiGet<GameMapWithMode[]>(`/api/games/${match.game_id}/modes/${modeId}/maps`));
     } catch (error) {
       logger.error('Error loading maps for mode:', error);
     } finally {
@@ -306,51 +276,29 @@ export default function EditMatchPage() {
     notificationHelper.loading({ id: notificationId, message: 'Saving changes...' });
 
     try {
-      let startDate: string | null = null;
-      if (date && time) {
-        startDate = new Date(`${date}T${time}:00`).toISOString();
-      }
+      const startDate = fromLocalDateTimeInputs(date, time);
 
       const mapIds = selectedMaps.map(m => {
         // Strip the unique timestamp suffix added during selection to get canonical map ID
         return cleanMapId(m.id);
       });
 
-      const res = await fetch(`/api/matches/${matchId}`, {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          name: name.trim(),
-          description: description || null,
-          startDate,
-          rules,
-          rounds: selectedMaps.length || null,
-          livestreamLink: livestreamLink || null,
-          maps: mapIds,
-          statsEnabled,
-          playerNotifications
-        })
-      });
-
-      if (res.ok) {
-        notificationHelper.update(notificationId, {
-          type: 'success',
-          message: 'Match updated successfully!'
-        });
-        navigate(`/matches/${matchId}`);
-      } else {
-        const err = await res.json();
-        notificationHelper.update(notificationId, {
-          type: 'error',
-          message: err.error || 'Failed to save changes'
-        });
-      }
+      await apiPut(`/api/matches/${matchId}`, {
+        name: name.trim(),
+        description: description || null,
+        startDate,
+        rules,
+        rounds: selectedMaps.length || null,
+        livestreamLink: livestreamLink || null,
+        maps: mapIds,
+        statsEnabled,
+        playerNotifications
+      }, 'Failed to save changes');
+      notificationHelper.update(notificationId, { type: 'success', message: 'Match updated successfully!' });
+      navigate(`/matches/${matchId}`);
     } catch (error) {
       logger.error('Error saving match:', error);
-      notificationHelper.update(notificationId, {
-        type: 'error',
-        message: 'An error occurred while saving'
-      });
+      notificationHelper.update(notificationId, { type: 'error', message: errorMessage(error, 'An error occurred while saving') });
     } finally {
       setSaving(false);
     }

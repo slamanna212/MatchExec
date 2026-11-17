@@ -6,6 +6,7 @@ import { db as pgDb } from '../../../lib/db';
 import { getGameDisplay, listStatDefinitions } from '../../../src/lib/games';
 import { getMatch } from '../../../src/lib/matches';
 import { getStatsSettings, listUnsentStatReportRows, markStatsDmSent } from '../../../src/lib/stats';
+import { parseHexColor, teamSideColor } from './embed-colors';
 
 interface MatchInfoRow {
   id: string;
@@ -194,23 +195,7 @@ export function buildStatsEmbed(
   matchInfo: MatchInfoRow
 ): EmbedBuilder {
   const teamSide = participant.team_assignment;
-  let color: number;
-  if (teamSide === 'blue') {
-    color = 0x5b9bd5;
-  } else if (teamSide === 'red') {
-    color = 0xe06c75;
-  } else {
-    // Parse game color or use a default
-    if (matchInfo.game_color) {
-      try {
-        color = parseInt(matchInfo.game_color.replace('#', ''), 16);
-      } catch {
-        color = 0x5865F2;
-      }
-    } else {
-      color = 0x5865F2;
-    }
-  }
+  const color = teamSide === 'blue' || teamSide === 'red' ? teamSideColor(teamSide) : parseHexColor(matchInfo.game_color);
 
   const role = getPlayerRole(participant.signup_data, matchInfo.game_id);
   const categoryPriority = getRoleCategoryPriority(matchInfo.game_id, role);
@@ -295,7 +280,7 @@ export class StatsReportHandler {
     // Check settings
     const settings = await getStatsSettings(pgDb);
     if (!settings?.enabled || !settings?.stats_report_dm_enabled) {
-      logger.debug(`📊 Stats report DMs disabled for match ${matchId}`);
+      logger.debug(`Stats report DMs disabled for match ${matchId}`);
       return;
     }
 
@@ -306,14 +291,14 @@ export class StatsReportHandler {
       ? { ...matchBase, game_name: gameInfo?.name ?? null, game_color: gameInfo?.color ?? null } as MatchInfoRow
       : undefined;
     if (!matchInfo) {
-      logger.warning(`📊 Match ${matchId} not found for stats report DMs`);
+      logger.warning(`Match ${matchId} not found for stats report DMs`);
       return;
     }
 
     // Get stat definitions for the game
     const statDefs = await listStatDefinitions(pgDb, matchInfo.game_id);
     if (!statDefs || statDefs.length === 0) {
-      logger.debug(`📊 No stat definitions for game ${matchInfo.game_id}, skipping stats report DMs`);
+      logger.debug(`No stat definitions for game ${matchInfo.game_id}, skipping stats report DMs`);
       return;
     }
 
@@ -329,11 +314,11 @@ export class StatsReportHandler {
     }));
 
     if (participants.length === 0) {
-      logger.debug(`📊 No participants to DM for match ${matchId} (all sent or no stats)`);
+      logger.debug(`No participants to DM for match ${matchId} (all sent or no stats)`);
       return;
     }
 
-    logger.info(`📊 Sending stats report DMs to ${participants.length} participant(s) for match ${matchId}`);
+    logger.info(`Sending stats report DMs to ${participants.length} participant(s) for match ${matchId}`);
 
     for (const participant of participants) {
       try {
@@ -343,9 +328,9 @@ export class StatsReportHandler {
         // Mark as sent
         await markStatsDmSent(pgDb, matchId, participant.participant_id);
 
-        logger.debug(`📊 Stats report DM sent to ${participant.username} (${participant.discord_user_id})`);
+        logger.debug(`Stats report DM sent to ${participant.username} (${participant.discord_user_id})`);
       } catch (error) {
-        logger.error(`📊 Error sending stats report DM to ${participant.username}:`, error);
+        logger.error(`Error sending stats report DM to ${participant.username}:`, error);
         // Continue to next participant — don't abort the whole batch
       }
     }

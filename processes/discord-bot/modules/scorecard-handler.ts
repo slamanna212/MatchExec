@@ -13,6 +13,7 @@ import {
   createSubmission, findScorecardDm, findSubmissionByDiscordMessage, isStatsEnabled, listScorecardDmGameIds, recordScorecardDm,
 } from '../../../src/lib/stats';
 import { extensionForMime } from '../../../src/lib/uploads';
+import { teamSideColor } from './embed-colors';
 
 interface CommanderRecord {
   id: string;
@@ -39,9 +40,7 @@ export class ScorecardHandler {
   }
 
   private getTeamColor(teamSide: 'blue' | 'red' | null): number {
-    if (teamSide === 'blue') return 0x5b9bd5;
-    if (teamSide === 'red') return 0xe06c75;
-    return 0x7289da;
+    return teamSideColor(teamSide);
   }
 
   private async sendCommanderScorecardDM(
@@ -70,7 +69,7 @@ export class ScorecardHandler {
         participantId: commander.id, teamSide,
       });
 
-      logger.debug(`📩 Scorecard prompt sent to ${commander.discord_user_id} for match ${matchId}`);
+      logger.debug(`Scorecard prompt sent to ${commander.discord_user_id} for match ${matchId}`);
       return true;
     } catch (err) {
       logger.error(`Failed to DM commander ${commander.discord_user_id}:`, err);
@@ -98,7 +97,7 @@ export class ScorecardHandler {
       const uniqueVotes = new Set(votes.map(v => v.voted_for));
       if (allVoted && uniqueVotes.size === 1) {
         const winner = votes[0].voted_for as 'blue' | 'red';
-        logger.info(`🗳️ Scorecard received — triggering held winner vote for game ${matchGameId}`);
+        logger.info(`Scorecard received — triggering held winner vote for game ${matchGameId}`);
         await this.winnerVoteHandler!.submitWinner(matchId, matchGameId, winner);
       }
     } catch (err) {
@@ -182,7 +181,7 @@ export class ScorecardHandler {
       });
 
       await message.reply('✅ Screenshot received! Processing stats...');
-      logger.debug(`📸 Scorecard screenshot received from ${message.author.id} for match ${dmRecord.match_id}`);
+      logger.debug(`Scorecard screenshot received from ${message.author.id} for match ${dmRecord.match_id}`);
 
       if (this.winnerVoteHandler) {
         await this.checkHeldWinnerVote(dmRecord.match_id, dmRecord.match_game_id);

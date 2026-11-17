@@ -4,6 +4,8 @@ import { useNavigate } from 'react-router';
 import { notificationHelper, showSuccess, showError, showWarning, showInfo } from '@/lib/notifications';
 import { logger } from '@/lib/logger/client';
 import { usePolling } from '@/hooks/usePolling';
+import { formatDate, formatTime } from '@/lib/format-date';
+import { apiFetch, apiGet, apiPost, errorMessage } from '@/lib/api';
 
 export default function DevPage() {
   const navigate = useNavigate();
@@ -17,13 +19,8 @@ export default function DevPage() {
   const handleTriggerUpdateEvent = async () => {
     setTriggerUpdateLoading(true);
     try {
-      const res = await fetch('/api/debug/trigger-update-event', { method: 'POST' });
-      if (res.ok) {
-        navigate('/feed');
-      } else {
-        // eslint-disable-next-line no-console
-        console.error('Failed to trigger update event');
-      }
+      await apiPost('/api/debug/trigger-update-event');
+      navigate('/feed');
     } catch (err) {
       logger.error('Error triggering update event:', err);
     } finally {
@@ -41,9 +38,9 @@ export default function DevPage() {
   const fetchSystemStatus = async () => {
     setSystemStatusLoading(true);
     try {
+      // /api/health/ready answers 503 with the same body when a service is down, so read the body either way.
       const res = await fetch('/api/health/ready');
-      const data = await res.json();
-      setSystemStatus(data);
+      setSystemStatus(await res.json());
     } catch {
       setSystemStatus(null);
     } finally {
@@ -73,31 +70,20 @@ export default function DevPage() {
     setVoiceTestMessage(null);
 
     try {
-      const response = await fetch('/api/debug/test-voice', {
-        method: 'POST',
-      });
-
-      if (response.ok) {
-        const result = await response.json();
-        setVoiceTestMessage({ type: 'success', text: result.message || 'Voice test completed successfully!' });
-      } else {
-        const error = await response.json();
-        setVoiceTestMessage({ type: 'error', text: error.error || 'Failed to test voice lines' });
-      }
+      const result = await apiPost<{ message?: string }>('/api/debug/test-voice', undefined, 'Failed to test voice lines');
+      setVoiceTestMessage({ type: 'success', text: result?.message || 'Voice test completed successfully!' });
     } catch (error) {
       logger.error('Error testing voice lines:', error);
-      setVoiceTestMessage({ type: 'error', text: 'Failed to test voice lines' });
+      setVoiceTestMessage({ type: 'error', text: errorMessage(error, 'Failed to test voice lines') });
     } finally {
       setVoiceTestLoading(false);
     }
   };
 
   useEffect(() => {
-    fetch('/api/debug/scoring-ai-test')
-      .then(r => r.ok ? r.json() : [])
-      .then((data: { id: string; name: string }[]) => setAiTestGames(Array.isArray(data) ? data : []))
-      // eslint-disable-next-line no-console
-      .catch((err) => console.error('Failed to load AI test games:', err));
+    apiGet<{ id: string; name: string }[]>('/api/debug/scoring-ai-test')
+      .then((data) => setAiTestGames(Array.isArray(data) ? data : []))
+      .catch((err) => logger.error('Failed to load AI test games:', err));
   }, []);
 
   const handleAiTest = async (file: File) => {
@@ -109,13 +95,11 @@ export default function DevPage() {
       const formData = new FormData();
       formData.append('game', aiTestGame);
       formData.append('image', file);
-      const response = await fetch('/api/debug/scoring-ai-test', { method: 'POST', body: formData });
-      const data = await response.json();
-      if (!response.ok) setAiTestError(data.error || 'Request failed');
-      else setAiTestResults(data.results || []);
+      const data = await apiFetch<{ results?: typeof aiTestResults }>('/api/debug/scoring-ai-test', { method: 'POST', body: formData });
+      setAiTestResults(data.results || []);
     } catch (err) {
       logger.error('AI test error:', err);
-      setAiTestError('Failed to run AI test');
+      setAiTestError(errorMessage(err, 'Failed to run AI test'));
     } finally {
       setAiTestLoading(false);
     }
@@ -156,7 +140,7 @@ export default function DevPage() {
                   </Group>
                   {svc.lastHeartbeat && (
                     <Text size="xs" c="dimmed">
-                      Last seen: {new Date(svc.lastHeartbeat).toLocaleTimeString()}
+                      Last seen: {formatTime(svc.lastHeartbeat)}
                     </Text>
                   )}
                 </Grid.Col>
@@ -167,7 +151,7 @@ export default function DevPage() {
             <Text size="sm" c="dimmed">Loading status...</Text>
           )}
           {systemStatus?.timestamp && (
-            <Text size="xs" c="dimmed" mt="sm">Updated: {new Date(systemStatus.timestamp).toLocaleTimeString()}</Text>
+            <Text size="xs" c="dimmed" mt="sm">Updated: {formatTime(systemStatus.timestamp)}</Text>
           )}
         </Card>
 
@@ -238,7 +222,7 @@ export default function DevPage() {
                     <div>
                       <Text fw={500} size="sm" c="dark">TestPlayer</Text>
                       <Text size="xs" c="gray.7">
-                        Joined: {new Date().toLocaleDateString('en-US')}
+                        Joined: {formatDate(new Date())}
                       </Text>
                     </div>
                   </Group>
@@ -300,7 +284,7 @@ export default function DevPage() {
                       <div>
                         <Text fw={500} size="sm" c="dark">TestPlayer</Text>
                         <Text size="xs" c="gray.7">
-                          Joined: {new Date().toLocaleDateString('en-US')}
+                          Joined: {formatDate(new Date())}
                         </Text>
                       </div>
                     </Group>

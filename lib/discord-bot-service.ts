@@ -26,7 +26,7 @@ export class DiscordBotService {
     const existingRequest = await findActiveVoiceTest(this.ex, userId);
 
     if (existingRequest) {
-      logger.debug(`⏭️ Voice test already pending for user ${userId}, returning existing request`);
+      logger.debug(`Voice test already pending for user ${userId}, returning existing request`);
       return existingRequest.id;
     }
 

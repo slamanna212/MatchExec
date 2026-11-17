@@ -47,6 +47,7 @@ import {
 import { sendDM, buildSignupWelcomeEmbed } from './dm-builder';
 import { SeriesRegistrationHandler } from './series-registration-handler';
 import { isUnscheduled } from '../../../shared/schedule';
+import { EMBED_COLORS } from './embed-colors';
 
 interface EventData {
   max_signups: number;
@@ -233,7 +234,7 @@ export class InteractionHandler {
       );
 
     } catch (error) {
-      logger.error('❌ Error registering slash commands:', error);
+      logger.error('Error registering slash commands:', error);
     }
   }
 
@@ -264,7 +265,7 @@ export class InteractionHandler {
           });
       }
     } catch (error) {
-      logger.error('❌ Error handling slash command:', error);
+      logger.error('Error handling slash command:', error);
       
       const errorMessage = '❌ An error occurred while processing your command.';
       
@@ -334,7 +335,7 @@ export class InteractionHandler {
 
     const embed = new EmbedBuilder()
       .setTitle('📋 Upcoming Matches')
-      .setColor(0x5865F2)
+      .setColor(EMBED_COLORS.brand)
       .setDescription('🟢 Signups Open · 🔵 Teams Assigned · ⚔️ In Progress')
       .setFooter({ text: 'Showing up to 5 active matches' });
 
@@ -349,7 +350,7 @@ export class InteractionHandler {
   private async handleHelpCommand(interaction: ChatInputCommandInteraction) {
     const embed = new EmbedBuilder()
       .setTitle('📚 MatchExec Documentation')
-      .setColor(0x5865F2)
+      .setColor(EMBED_COLORS.brand)
       .setURL('https://docs.matchexec.com')
       .setDescription('Find guides and references for MatchExec at [docs.matchexec.com](https://docs.matchexec.com).')
       .addFields(
@@ -371,7 +372,7 @@ export class InteractionHandler {
 
     const embed = new EmbedBuilder()
       .setTitle('🏆 Upcoming Tournaments')
-      .setColor(0x5865F2)
+      .setColor(EMBED_COLORS.brand)
       .setDescription('🟢 Signups Open · 🔵 Teams Assigned · ⚔️ In Progress')
       .setFooter({ text: 'Showing up to 5 active tournaments' });
 
@@ -404,7 +405,7 @@ export class InteractionHandler {
 
     const embed = new EmbedBuilder()
       .setTitle('📋 Your Signups')
-      .setColor(0x5865F2);
+      .setColor(EMBED_COLORS.brand);
 
     if (matches.length) {
       if (showLabels) embed.addFields({ name: 'Matches', value: '​', inline: false });
@@ -465,7 +466,7 @@ export class InteractionHandler {
       await showSignupModal(interaction, eventId, eventData.game_id);
 
     } catch (error) {
-      logger.error('❌ Error handling signup button:', error);
+      logger.error('Error handling signup button:', error);
       await interaction.reply({ content: '❌ An error occurred. Please try again.', flags: MessageFlags.Ephemeral });
     }
   }
@@ -502,7 +503,7 @@ export class InteractionHandler {
       );
       await interaction.showModal(modal);
     } catch (error) {
-      logger.error('❌ Error handling create team button:', error);
+      logger.error('Error handling create team button:', error);
       await interaction.reply({ content: '❌ An error occurred. Please try again.', flags: MessageFlags.Ephemeral }).catch(() => undefined);
     }
   }
@@ -611,7 +612,7 @@ export class InteractionHandler {
       }
 
     } catch (error) {
-      logger.error('❌ Error processing signup:', error);
+      logger.error('Error processing signup:', error);
 
       if (error instanceof DuplicateSignupError || (error instanceof Error && error.message?.includes('UNIQUE constraint failed'))) {
         await interaction.reply({
@@ -677,7 +678,7 @@ export class InteractionHandler {
         await interaction.showModal(modal);
       }
     } catch (error) {
-      logger.error('❌ Error handling team selection:', error);
+      logger.error('Error handling team selection:', error);
       await interaction.reply({
         content: '❌ An error occurred. Please try again.',
         flags: MessageFlags.Ephemeral

@@ -369,6 +369,6 @@ describe('GET /api/settings (aggregate)', () => {
     const res = await appRequest('/api/settings');
     spy.mockRestore();
     expect(res.status).toBe(500);
-    expect(res.data).toEqual({ error: 'Failed to fetch settings' });
+    expect(res.data).toEqual({ error: 'Internal server error' });
   });
 });

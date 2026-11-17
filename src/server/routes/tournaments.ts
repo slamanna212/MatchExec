@@ -1,5 +1,5 @@
 /** `/api/tournaments/**` (tournaments, teams, participants, bracket generation / progression, standings). Thin handlers over `src/lib/tournaments`. */
-import { Hono, type Context } from 'hono';
+import { Hono } from 'hono';
 import { and, eq } from 'drizzle-orm';
 import { db } from '../../../lib/db';
 import { tournamentTeams } from '../../../lib/db/schema';
@@ -17,27 +17,11 @@ import {
   type UpdateTournamentInput,
 } from '@/lib/tournaments';
 import { deleteBlob, deleteBlobsFor } from '../../../lib/storage';
-import { conditionalGet, etagMatches, jsonError } from '../http';
+import { HttpError, assertValid, conditionalGet, etagMatches, idParam, optionalDate, readJsonObject, readOptionalJsonObject, uploadPathOrNull } from '../http';
 import { getTournamentDetailFingerprint } from '@/lib/tournaments/fingerprint';
 
 const RULESET_VALUES = ['casual', 'competitive'] as const;
 const FORMATS = ['single-elimination', 'double-elimination', 'cumulative-points'] as const;
-
-function validId(id: string | undefined): id is string {
-  return typeof id === 'string' && id.length > 0 && id.length <= 100;
-}
-
-/** Run a handler; domain errors keep their status, malformed JSON is a 400, everything else is logged and answered with `failure`. */
-async function guard(c: Context, label: string, failure: string, fn: () => Promise<Response>): Promise<Response> {
-  try {
-    return await fn();
-  } catch (error) {
-    if (error instanceof TournamentError) return jsonError(c, error.message, error.status);
-    if (error instanceof SyntaxError) return jsonError(c, 'Invalid JSON body', 400);
-    logger.error(`${label}:`, error);
-    return jsonError(c, failure);
-  }
-}
 
 /** `positionScoringOverride` arrives as a JSON string (old contract) or an object. */
 function overrideToString(raw: unknown): unknown {
@@ -46,13 +30,6 @@ function overrideToString(raw: unknown): unknown {
 function parseOverride(raw: unknown): PositionScoringConfig | null {
   const s = overrideToString(raw);
   return typeof s === 'string' && s !== '' ? (JSON.parse(s) as PositionScoringConfig) : null;
-}
-
-function parseDate(value: unknown, field: string): Date | null {
-  if (!value) return null;
-  const d = new Date(value as string);
-  if (Number.isNaN(d.getTime())) throw new TournamentError(`${field} must be a valid date`, 400);
-  return d;
 }
 
 interface TournamentBody {
@@ -118,7 +95,7 @@ async function validateFormatMatchesScoringType(gameId: string, gameModeId: stri
 
 export const tournaments = new Hono()
   // ── list / create ─────────────────────────────────────────────────────────
-  .get('/', (c) => guard(c, 'Error fetching tournaments', 'Failed to fetch tournaments', async () => {
+  .get('/', async (c) => {
     const limitParam = c.req.query('limit');
     const limit = limitParam ? Number.parseInt(limitParam, 10) : null;
     const offset = Number.parseInt(c.req.query('offset') ?? '0', 10) || 0;
@@ -138,16 +115,16 @@ export const tournaments = new Hono()
     const seriesLinks = rows.reduce((sum, t) => sum + t.series.length, 0);
     c.header('ETag', `"${rows.length}:${maxUpdatedAt}:${seriesLinks}"`);
     return c.json(rows);
-  }))
-  .post('/', (c) => guard(c, 'Error creating tournament', 'Failed to create tournament', async () => {
-    const body = (await c.req.json()) as TournamentBody;
+  })
+  .post('/', async (c) => {
+    const body = (await readJsonObject(c)) as TournamentBody;
     const validationError = validateTournamentBody(body);
-    if (validationError) return jsonError(c, validationError, 400);
+    if (validationError) throw HttpError.badRequest(validationError);
 
     const gameModeError = await validateGameModeId(body.gameId, body.gameModeId);
-    if (gameModeError) return jsonError(c, gameModeError, 400);
+    if (gameModeError) throw HttpError.badRequest(gameModeError);
     const formatError = await validateFormatMatchesScoringType(body.gameId, body.gameModeId, body.format);
-    if (formatError) return jsonError(c, formatError, 400);
+    if (formatError) throw HttpError.badRequest(formatError);
 
     const created = await createTournament(db, {
       name: body.name,
@@ -158,8 +135,8 @@ export const tournaments = new Hono()
       roundsPerMatch: Number(body.roundsPerMatch),
       ruleset: body.ruleset,
       maxParticipants: body.maxParticipants ? Number(body.maxParticipants) : null,
-      startDate: parseDate(body.startDate, 'startDate'),
-      startTime: parseDate(body.startTime, 'startTime'),
+      startDate: optionalDate(body.startDate, 'startDate'),
+      startTime: optionalDate(body.startTime, 'startTime'),
       eventImageUrl: body.eventImageUrl,
       allowPlayerTeamSelection: body.allowPlayerTeamSelection,
       allowDiscordTeamCreation: body.allowDiscordTeamCreation,
@@ -176,66 +153,61 @@ export const tournaments = new Hono()
       tournamentId: created.id, metadata: { format: body.format },
     });
     return c.json(created, 201);
-  }))
+  })
 
   // ── one tournament ────────────────────────────────────────────────────────
-  .get('/:tournamentId', (c) => guard(c, 'Error fetching tournament', 'Failed to fetch tournament', async () => {
-    const id = c.req.param('tournamentId');
-    if (!validId(id)) return jsonError(c, 'Invalid ID', 400);
+  .get('/:tournamentId', async (c) => {
+    const id = idParam(c, 'tournamentId');
     // Polled by the tournament page: 304 from one fingerprint query when nothing changed.
     return conditionalGet(c, await getTournamentDetailFingerprint(db, id), async () => {
       const tournament = await getTournamentDetail(db, id);
-      if (!tournament) return jsonError(c, 'Tournament not found', 404);
+      if (!tournament) throw HttpError.notFound('Tournament not found');
       const teams = await listTeamsWithMembers(db, id, { withAvatars: true });
       // What the "next round" action would do right now (null unless the tournament is running).
       const progress_hint = await getProgressHint(db, { id, status: tournament.status, format: tournament.format });
       return c.json({ ...tournament, teams, progress_hint });
     });
-  }))
-  .put('/:tournamentId', (c) => guard(c, 'Error updating tournament', 'Failed to update tournament', async () => {
-    const id = c.req.param('tournamentId');
-    if (!validId(id)) return jsonError(c, 'Invalid ID', 400);
+  })
+  .put('/:tournamentId', async (c) => {
+    const id = idParam(c, 'tournamentId');
     const existing = await getTournament(db, id);
-    if (!existing) return jsonError(c, 'Tournament not found', 404);
+    if (!existing) throw HttpError.notFound('Tournament not found');
     // Same rule as matches: once it is over, a tournament's details are fixed.
     if (existing.status === 'complete' || existing.status === 'cancelled') {
-      return jsonError(c, `A ${existing.status} tournament cannot be edited`, 403);
+      throw HttpError.forbidden(`A ${existing.status} tournament cannot be edited`);
     }
 
-    const body = await c.req.json();
-    for (const check of [
+    const body = await readJsonObject<Record<string, any>>(c);
+    assertValid(
       validateMaxLength(body.name, 255, 'name'),
       validateMaxLength(body.description, 1000, 'description'),
       validateMaxLength(body.livestreamLink, 500, 'livestreamLink'),
-    ]) {
-      if (!check.valid) return jsonError(c, check.error ?? 'Invalid request', 400);
-    }
+    );
     if (body.positionScoringOverride !== undefined) {
       const overrideError = validatePositionScoringOverrideJson(overrideToString(body.positionScoringOverride));
-      if (overrideError) return jsonError(c, overrideError, 400);
+      if (overrideError) throw HttpError.badRequest(overrideError);
     }
 
     const patch: UpdateTournamentInput = {};
     if (body.name !== undefined) patch.name = body.name;
     if (body.description !== undefined) patch.description = body.description;
-    if (body.startDate !== undefined) patch.startDate = parseDate(body.startDate, 'startDate');
-    if (body.startTime !== undefined) patch.startTime = parseDate(body.startTime, 'startTime');
+    if (body.startDate !== undefined) patch.startDate = optionalDate(body.startDate, 'startDate');
+    if (body.startTime !== undefined) patch.startTime = optionalDate(body.startTime, 'startTime');
     if (body.eventImageUrl !== undefined) patch.eventImageUrl = body.eventImageUrl;
     if (body.livestreamLink !== undefined) patch.livestreamLink = body.livestreamLink;
     if (body.announcements !== undefined) patch.announcements = body.announcements;
     if (body.playerNotifications !== undefined) patch.playerNotifications = body.playerNotifications !== false;
     if (body.allowMatchEditing !== undefined) patch.allowMatchEditing = body.allowMatchEditing !== false;
     if (body.positionScoringOverride !== undefined) patch.positionScoringOverride = parseOverride(body.positionScoringOverride);
-    if (Object.keys(patch).length === 0) return jsonError(c, 'No valid fields to update', 400);
+    if (Object.keys(patch).length === 0) throw HttpError.badRequest('No valid fields to update');
 
-    if (!(await updateTournamentDetails(db, id, patch))) return jsonError(c, 'Tournament not found', 404);
+    if (!(await updateTournamentDetails(db, id, patch))) throw HttpError.notFound('Tournament not found');
     return c.json(await getTournamentWithGame(db, id));
-  }))
-  .delete('/:tournamentId', (c) => guard(c, 'Error deleting tournament', 'Failed to delete tournament', async () => {
-    const id = c.req.param('tournamentId');
-    if (!validId(id)) return jsonError(c, 'Invalid ID', 400);
+  })
+  .delete('/:tournamentId', async (c) => {
+    const id = idParam(c, 'tournamentId');
     const existing = await getTournamentEventImage(db, id);
-    if (!existing) return jsonError(c, 'Tournament not found', 404);
+    if (!existing) throw HttpError.notFound('Tournament not found');
 
     // One transaction: Discord message deletions are queued together with the delete (the bot reads the message rows
     // after the rows are gone). Everything below the tournament cascades.
@@ -256,111 +228,107 @@ export const tournaments = new Hono()
 
     logger.debug(`Tournament deleted: ${id}`);
     return c.json({ success: true });
-  }))
+  })
 
   // ── transition / bracket ──────────────────────────────────────────────────
-  .post('/:tournamentId/transition', (c) => guard(c, 'Error transitioning tournament status', 'Failed to transition tournament status', async () => {
-    const id = c.req.param('tournamentId');
-    if (!validId(id)) return jsonError(c, 'Invalid ID', 400);
-    const { newStatus } = await c.req.json();
-    return c.json(await transitionTournament(db, id, newStatus));
-  }))
-  .post('/:tournamentId/bracket-assignments', (c) => guard(c, 'Error saving bracket assignments', 'Failed to save bracket assignments', async () => {
-    const id = c.req.param('tournamentId');
-    const { assignments }: { assignments: BracketAssignment[] } = await c.req.json();
-    if (!assignments || !Array.isArray(assignments)) return jsonError(c, 'Invalid assignments data', 400);
+  .post('/:tournamentId/transition', async (c) => {
+    const id = idParam(c, 'tournamentId');
+    const { newStatus } = await readJsonObject<{ newStatus: string }>(c);
+    return c.json(await transitionTournament(db, id, newStatus ?? ''));
+  })
+  .post('/:tournamentId/bracket-assignments', async (c) => {
+    const id = idParam(c, 'tournamentId');
+    const { assignments } = await readJsonObject<{ assignments: BracketAssignment[] }>(c);
+    if (!assignments || !Array.isArray(assignments)) throw HttpError.badRequest('Invalid assignments data');
 
     const tournament = await getTournament(db, id);
-    if (!tournament || tournament.status !== 'assign') return jsonError(c, 'Tournament not found or not in assignment phase', 404);
+    if (!tournament || tournament.status !== 'assign') throw HttpError.notFound('Tournament not found or not in assignment phase');
 
     // The assignments themselves are applied by generate-matches; this validates the teams.
     for (const assignment of assignments) {
       const [team] = await db.select({ id: tournamentTeams.id }).from(tournamentTeams)
         .where(and(eq(tournamentTeams.id, String(assignment.teamId)), eq(tournamentTeams.tournament_id, id)));
-      if (!team) return jsonError(c, `Team ${assignment.teamId} not found in tournament`, 400);
+      if (!team) throw HttpError.badRequest(`Team ${assignment.teamId} not found in tournament`);
     }
     return c.json({ message: 'Bracket assignments saved successfully', assignments });
-  }))
-  .post('/:tournamentId/generate-matches', (c) => guard(c, 'Error generating tournament matches', 'Failed to generate tournament matches', async () => {
-    const id = c.req.param('tournamentId');
-    const body = await c.req.json().catch(() => ({}));
-    return c.json(await generateTournamentMatches(db, id, body?.assignments));
-  }))
-  .post('/:tournamentId/progress', (c) => guard(c, 'Error progressing tournament', 'Failed to progress tournament', async () => {
-    return c.json(await progressTournament(db, c.req.param('tournamentId')));
-  }))
-  .get('/:tournamentId/matches', (c) => guard(c, 'Error fetching tournament matches', 'Failed to fetch tournament matches', async () => {
-    const id = c.req.param('tournamentId');
+  })
+  .post('/:tournamentId/generate-matches', async (c) => {
+    const id = idParam(c, 'tournamentId');
+    const body = await readOptionalJsonObject<{ assignments: BracketAssignment[] }>(c);
+    return c.json(await generateTournamentMatches(db, id, body.assignments));
+  })
+  .post('/:tournamentId/progress', async (c) => {
+    return c.json(await progressTournament(db, idParam(c, 'tournamentId')));
+  })
+  .get('/:tournamentId/matches', async (c) => {
+    const id = idParam(c, 'tournamentId');
     return conditionalGet(c, await getTournamentDetailFingerprint(db, id), async () => {
       const list = await listBracketMatches(db, id);
       return c.json({ matches: list, count: list.length });
     });
-  }))
-  .get('/:tournamentId/standings', (c) => guard(c, 'Error fetching tournament standings', 'Failed to fetch tournament standings', async () => {
-    const id = c.req.param('tournamentId');
+  })
+  .get('/:tournamentId/standings', async (c) => {
+    const id = idParam(c, 'tournamentId');
     return conditionalGet(c, await getTournamentDetailFingerprint(db, id), async () => {
       const tournament = await getTournament(db, id);
-      if (!tournament) return jsonError(c, 'Tournament not found', 404);
+      if (!tournament) throw HttpError.notFound('Tournament not found');
       if (tournament.format === 'cumulative-points') return c.json({ standings: await getCumulativeStandings(db, id) });
       return c.json({ standings: await getBracketStandings(db, id) });
     });
-  }))
-  .get('/:tournamentId/leaderboard', (c) => guard(c, 'Error fetching tournament leaderboard', 'Failed to fetch tournament leaderboard', async () => {
-    const id = c.req.param('tournamentId');
+  })
+  .get('/:tournamentId/leaderboard', async (c) => {
+    const id = idParam(c, 'tournamentId');
     const tournament = await getTournament(db, id);
-    if (!tournament) return jsonError(c, 'Tournament not found', 404);
-    if (tournament.format !== 'cumulative-points') return jsonError(c, 'Leaderboard is only available for cumulative-points tournaments', 400);
+    if (!tournament) throw HttpError.notFound('Tournament not found');
+    if (tournament.format !== 'cumulative-points') throw HttpError.badRequest('Leaderboard is only available for cumulative-points tournaments');
 
     const leaderboard = (await getCumulativeStandings(db, id)).map((r) => ({
       rank: r.rank, participant_id: r.participant_id, player_key: r.player_key, username: r.username,
       total_points: r.total_points, matches_played: r.matches_played,
     }));
     return c.json({ tournament_id: id, tournament_name: tournament.name, leaderboard, match_breakdown: await getLeaderboardBreakdown(db, id) });
-  }))
+  })
 
   // ── teams / participants ──────────────────────────────────────────────────
-  .get('/:tournamentId/participants', (c) => guard(c, 'Error fetching tournament participants', 'Failed to fetch tournament participants', async () => {
-    const id = c.req.param('tournamentId');
+  .get('/:tournamentId/participants', async (c) => {
+    const id = idParam(c, 'tournamentId');
     const participants = (await listParticipants(db, id)).map((p) => ({
       id: p.id, user_id: p.user_id, discord_user_id: p.discord_user_id, username: p.username, joined_at: p.joined_at,
       team_assignment: p.team_assignment, signup_data: p.signup_data ?? null,
     }));
     // TODO(Stage 3): signup form configs were never stored in Postgres (no `signup_configs` table); the old route fell through to null as well.
     return c.json({ participants, signupConfig: null });
-  }))
-  .get('/:tournamentId/teams', (c) => guard(c, 'Error fetching tournament teams', 'Failed to fetch teams', async () => {
-    const id = c.req.param('tournamentId');
-    if (!(await getTournament(db, id))) return jsonError(c, 'Tournament not found', 404);
+  })
+  .get('/:tournamentId/teams', async (c) => {
+    const id = idParam(c, 'tournamentId');
+    if (!(await getTournament(db, id))) throw HttpError.notFound('Tournament not found');
     return c.json(await listTeamsWithMembers(db, id));
-  }))
-  .post('/:tournamentId/teams', (c) => guard(c, 'Error creating team', 'Failed to create team', async () => {
-    const id = c.req.param('tournamentId');
-    const { teamName } = await c.req.json();
-    if (typeof teamName !== 'string' || teamName.trim().length === 0) return jsonError(c, 'Team name is required', 400);
-    if (teamName.length > 100) return jsonError(c, 'teamName must be 100 characters or fewer', 400);
+  })
+  .post('/:tournamentId/teams', async (c) => {
+    const id = idParam(c, 'tournamentId');
+    const { teamName } = await readJsonObject<{ teamName: unknown }>(c);
+    if (typeof teamName !== 'string' || teamName.trim().length === 0) throw HttpError.badRequest('Team name is required');
+    if (teamName.length > 100) throw HttpError.badRequest('teamName must be 100 characters or fewer');
     const team = await createTeam(db, id, teamName.trim());
     return c.json({ ...team, members: [] }, 201);
-  }))
-  .put('/:tournamentId/teams', (c) => guard(c, 'Error updating team assignments', 'Failed to update team assignments', async () => {
-    const id = c.req.param('tournamentId');
-    const { teams } = await c.req.json();
-    if (!teams || !Array.isArray(teams)) return jsonError(c, 'Invalid team assignments data', 400);
+  })
+  .put('/:tournamentId/teams', async (c) => {
+    const id = idParam(c, 'tournamentId');
+    const { teams } = await readJsonObject<{ teams: unknown }>(c);
+    if (!teams || !Array.isArray(teams)) throw HttpError.badRequest('Invalid team assignments data');
     await assignTeamMembers(db, id, teams as TeamAssignmentInput[]);
     return c.json({ success: true });
-  }))
-  .put('/:tournamentId/teams/:teamId/logo', (c) => guard(c, 'Error updating team logo', 'Failed to update team logo', async () => {
-    const { tournamentId, teamId } = c.req.param();
-    if (!validId(tournamentId) || !validId(teamId)) return jsonError(c, 'Invalid ID', 400);
-    const { logo_url } = await c.req.json();
-    if (logo_url !== null && (typeof logo_url !== 'string' || !logo_url.startsWith('/uploads/') || logo_url.length > 500)) {
-      return jsonError(c, 'logo_url must be an uploaded image path or null', 400);
-    }
-    if (!(await setTeamLogo(db, tournamentId, teamId, logo_url))) return jsonError(c, 'Team not found', 404);
+  })
+  .put('/:tournamentId/teams/:teamId/logo', async (c) => {
+    const tournamentId = idParam(c, 'tournamentId');
+    const teamId = idParam(c, 'teamId');
+    const { logo_url } = await readJsonObject<{ logo_url: unknown }>(c);
+    if (!(await setTeamLogo(db, tournamentId, teamId, uploadPathOrNull(logo_url)))) throw HttpError.notFound('Team not found');
     return c.json({ success: true });
-  }))
-  .delete('/:tournamentId/teams', (c) => guard(c, 'Error deleting team', 'Failed to delete team', async () => {
+  })
+  .delete('/:tournamentId/teams', async (c) => {
     const teamId = c.req.query('teamId');
-    if (!teamId) return jsonError(c, 'Team ID is required', 400);
-    await deleteTeam(db, c.req.param('tournamentId'), teamId);
+    if (!teamId) throw HttpError.badRequest('Team ID is required');
+    await deleteTeam(db, idParam(c, 'tournamentId'), teamId);
     return c.json({ success: true });
-  }));
+  });

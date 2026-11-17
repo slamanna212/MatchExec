@@ -5,6 +5,7 @@ import { IconArrowRight, IconExternalLink } from '@tabler/icons-react';
 import { useState } from 'react';
 import { logger } from '@/lib/logger/client';
 import { discordIdError } from '@/shared/discord-ids';
+import { apiPut, errorMessage } from '@/lib/api';
 
 interface DiscordSettings {
   application_id: string;
@@ -121,43 +122,25 @@ export default function DiscordSetupPage() {
     setError(null);
 
     try {
-      const response = await fetch('/api/settings/discord', {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          ...values,
-          bot_token: values.bot_token?.trim(),
-          application_id: values.application_id?.trim(),
-          guild_id: values.guild_id?.trim(),
-          announcement_role_id: values.announcement_role_id?.trim(),
-        }),
-      });
-
-      if (response.ok) {
-        await fetch('/api/welcome-flow/screen', {
-          method: 'PUT',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ screen: 3 }),
-        });
-        navigate('/welcome/channels-setup');
-      } else {
-        const body = await response.json().catch(() => ({} as { error?: string }));
-        setError(body.error || 'Failed to save Discord settings. Please check your values and try again.');
-      }
+      await apiPut('/api/settings/discord', {
+        ...values,
+        bot_token: values.bot_token?.trim(),
+        application_id: values.application_id?.trim(),
+        guild_id: values.guild_id?.trim(),
+        announcement_role_id: values.announcement_role_id?.trim(),
+      }, 'Failed to save Discord settings. Please check your values and try again.');
+      await apiPut('/api/welcome-flow/screen', { screen: 3 }).catch((err: unknown) => logger.warning('Could not record the welcome screen:', err));
+      navigate('/welcome/channels-setup');
     } catch (err) {
       logger.error('Error saving Discord settings:', err);
-      setError('An error occurred while saving settings.');
+      setError(errorMessage(err, 'An error occurred while saving settings.'));
     } finally {
       setLoading(false);
     }
   };
 
   const handleSkip = async () => {
-    await fetch('/api/welcome-flow/screen', {
-      method: 'PUT',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ screen: 3 }),
-    });
+    await apiPut('/api/welcome-flow/screen', { screen: 3 }).catch((err: unknown) => logger.warning('Could not record the welcome screen:', err));
     navigate('/welcome/channels-setup');
   };
 

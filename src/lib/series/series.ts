@@ -14,15 +14,16 @@ import { enqueueSeriesUpdate } from '../queues/enqueue';
 import { onSeriesCompleted } from './playoffs';
 import { validateRosterBounds, validateSeriesStatusTransition } from './validation';
 import type { FeedEventType, FeedPriority } from '../../../shared/types';
+import { DomainError } from '../../../shared/errors';
 
 export type SeriesRow = typeof series.$inferSelect;
 export type SeriesStatus = SeriesRow['status'];
 
 /** Domain error carrying the HTTP status the API should answer with. */
-export class SeriesError extends Error {
-  constructor(message: string, public status: 400 | 404 | 409 = 400) {
-    super(message);
-    this.name = 'SeriesError';
+export class SeriesError extends DomainError {
+  declare readonly status: 400 | 404 | 409;
+  constructor(message: string, status: 400 | 404 | 409 = 400) {
+    super(message, status);
   }
 }
 

@@ -124,13 +124,13 @@ describe('dm-builder', () => {
     it('uses blue color for blue team side', () => {
       const embed = buildCommanderAssignedEmbed('Match X', 'OW2', null, 'blue');
        
-      expect((embed as any).data.color).toBe(0x3498db);
+      expect((embed as any).data.color).toBe(0x5b9bd5);
     });
 
     it('uses red color for red team side', () => {
       const embed = buildCommanderAssignedEmbed('Match X', 'OW2', null, 'red');
        
-      expect((embed as any).data.color).toBe(0xe74c3c);
+      expect((embed as any).data.color).toBe(0xe06c75);
     });
 
     it('uses game color for unknown team side', () => {

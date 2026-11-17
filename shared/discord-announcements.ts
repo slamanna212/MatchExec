@@ -11,6 +11,9 @@ export interface EventAnnouncementData {
   maps?: string[];
   max_participants: number;
   guild_id: string;
+  livestream_link?: string;
+  event_image_url?: string;
+  start_date?: string;
 }
 
 // Queue an announcement request that the Discord bot will process
@@ -24,14 +27,14 @@ export async function postEventAnnouncement(eventData: EventAnnouncementData): P
     });
 
     if (!queued) {
-      logger.debug('📢 Discord announcement already queued for:', eventData.name);
+      logger.debug('Discord announcement already queued for:', eventData.name);
       return true;
     }
 
-    logger.debug('📢 Discord announcement queued for:', eventData.name);
+    logger.debug('Discord announcement queued for:', eventData.name);
     return true;
   } catch (error) {
-    logger.error('❌ Error queuing Discord announcement:', error);
+    logger.error('Error queuing Discord announcement:', error);
     return false;
   }
 }

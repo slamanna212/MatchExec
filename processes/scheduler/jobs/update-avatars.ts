@@ -34,9 +34,9 @@ export class AvatarUpdateJob {
 
       // Login to Discord
       await this.discordClient.login(settings.bot_token);
-      logger.info('🖼️  Discord client initialized for avatar updates');
+      logger.info(' Discord client initialized for avatar updates');
     } catch (error) {
-      logger.error('❌ Failed to initialize Discord client for avatar updates:', error);
+      logger.error('Failed to initialize Discord client for avatar updates:', error);
       throw error;
     }
   }
@@ -45,14 +45,14 @@ export class AvatarUpdateJob {
    * Update all participant avatars from Discord
    */
   async updateAvatars(): Promise<void> {
-    logger.info('🖼️  Starting avatar update job');
+    logger.info(' Starting avatar update job');
 
     try {
       // Ensure Discord client is ready
       await this.initializeDiscordClient();
 
       if (!this.discordClient) {
-        logger.error('❌ Discord client not available, skipping avatar update');
+        logger.error('Discord client not available, skipping avatar update');
         return;
       }
 
@@ -63,11 +63,11 @@ export class AvatarUpdateJob {
       const skipped = { count: await countAvatarUsersSkipped(this.db) };
 
       if (skipped && skipped.count > 0) {
-        logger.debug(`🖼️  Skipping ${skipped.count} users with 3+ failed avatar checks`);
+        logger.debug(` Skipping ${skipped.count} users with 3+ failed avatar checks`);
       }
 
       if (!participants || participants.length === 0) {
-        logger.info('ℹ️  No participants found, skipping avatar update');
+        logger.info(' No participants found, skipping avatar update');
         return;
       }
 
@@ -97,7 +97,7 @@ export class AvatarUpdateJob {
       // Only increment failed_avatar_checks when at least one user succeeded
       // (proving connectivity works). If ALL failed, it's likely a connectivity issue.
       if (updated === 0 && failed > 0) {
-        logger.warning(`⚠️  All ${failed} avatar fetches failed — likely a connectivity or API issue. Not incrementing failure counts.`);
+        logger.warning(` All ${failed} avatar fetches failed — likely a connectivity or API issue. Not incrementing failure counts.`);
       } else if (failedUserIds.length > 0) {
         // At least one succeeded, so increment failure counts for those that failed
         for (const userId of failedUserIds) {
@@ -105,9 +105,9 @@ export class AvatarUpdateJob {
         }
       }
 
-      logger.info(`✅ Avatar update complete: ${updated} updated, ${failed} failed`);
+      logger.info(`Avatar update complete: ${updated} updated, ${failed} failed`);
     } catch (error) {
-      logger.error('❌ Avatar update job failed:', error);
+      logger.error('Avatar update job failed:', error);
     }
   }
 
@@ -118,7 +118,7 @@ export class AvatarUpdateJob {
     if (this.discordClient) {
       this.discordClient.destroy();
       this.discordClient = null;
-      logger.info('🖼️  Discord client cleaned up');
+      logger.info(' Discord client cleaned up');
     }
   }
 }

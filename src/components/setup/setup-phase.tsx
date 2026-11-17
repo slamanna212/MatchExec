@@ -5,6 +5,7 @@ import { IconAlertCircle } from '@tabler/icons-react';
 import { ConfirmParticipants } from './confirm-participants';
 import { GridOrder } from './grid-order';
 import { Qualifying, type QualifyingTime } from './qualifying';
+import { apiGet } from '@/lib/api';
 
 interface Participant {
   id: string;
@@ -46,14 +47,13 @@ export function SetupPhase({ matchId, setupComponents: forcedComponents, onSetup
     const load = async () => {
       try {
         setLoading(true);
-        const [participantsRes, matchRes] = await Promise.all([
+        const [data, match] = await Promise.all([
           // Includes saved grid_position / qualifying_time_ms, ordered by saved grid
-          fetch(`/api/matches/${matchId}/setup`),
-          fetch(`/api/matches/${matchId}`),
+          apiGet<{ participants?: Participant[] }>(`/api/matches/${matchId}/setup`).catch(() => null),
+          apiGet<{ scoring_type?: string; setup_components?: string[] | null }>(`/api/matches/${matchId}`).catch(() => null),
         ]);
 
-        if (participantsRes.ok) {
-          const data = await participantsRes.json();
+        if (data) {
           const loaded: Participant[] = data.participants ?? [];
           setParticipants(loaded);
           onSetupChangeRef.current?.({
@@ -62,8 +62,7 @@ export function SetupPhase({ matchId, setupComponents: forcedComponents, onSetup
           });
         }
 
-        if (!forcedComponents && matchRes.ok) {
-          const match = await matchRes.json();
+        if (!forcedComponents && match) {
           // Determine setup components from scoring type when not forced
           const scoringType: string = match.scoring_type ?? 'Normal';
           const defaultComponents: Record<string, string[]> = {

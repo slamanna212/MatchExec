@@ -1,80 +1,43 @@
 import { useState, useEffect, useCallback, useMemo, memo } from 'react';
-import type { JSX } from 'react';
+import type { JSX, ReactNode } from 'react';
 import { useNavigate } from 'react-router';
-import { motion } from 'framer-motion';
-import {
-  Card, Text, Button, Group, Stack, Grid, TextInput, Skeleton, Avatar, Divider, Image,
-  ThemeIcon, useMantineColorScheme,
-} from '@mantine/core';
+import { Card, Text, Button, Group, TextInput, Avatar, ThemeIcon } from '@mantine/core';
 import { IconTimeline, IconSearch } from '@tabler/icons-react';
 import { EmptyState } from '@/components/EmptyState';
 import { PageLayout } from '@/components/PageLayout';
 import { PageHeader } from '@/components/PageHeader';
 import { StageRing } from '@/components/StageRing';
+import { EventCard, EventCardButton, EventCardSkeletonGrid, EventGrid, EventGridItem, EventStats } from '@/components/shared/EventCard';
 import { logger } from '@/lib/logger/client';
 import { notificationHelper, showError } from '@/lib/notifications';
-import {
-  SERIES_FALLBACK_COLOR, seriesIdentity, seriesProgress, formatShortDateTime,
-} from './series-shared';
+import { apiGet, apiPost, errorMessage } from '@/lib/api';
+import { formatShortDateTime } from '@/lib/format-date';
+import { transitionColor } from '@/lib/status-meta';
+import { SERIES_FALLBACK_COLOR, seriesIdentity, seriesProgress } from './series-shared';
 import type { SeriesSummary } from './series-shared';
 
-const NEXT_STATUS: Partial<Record<SeriesSummary['status'], { status: string; label: string; color: string; done: string }>> = {
-  created: { status: 'active', label: 'Activate', color: 'green', done: 'Series activated!' },
-  registration: { status: 'active', label: 'Start season', color: 'green', done: 'Season started!' },
-  active: { status: 'complete', label: 'Complete', color: 'blue', done: 'Series completed!' },
+const NEXT_STATUS: Partial<Record<SeriesSummary['status'], { status: string; label: string; color: string; loading: string; done: string }>> = {
+  created: { status: 'active', label: 'Activate', color: transitionColor('battle'), loading: 'Activating series...', done: 'Series activated!' },
+  registration: { status: 'active', label: 'Start season', color: transitionColor('battle'), loading: 'Starting season...', done: 'Season started!' },
+  active: { status: 'complete', label: 'Complete', color: transitionColor('complete'), loading: 'Completing series...', done: 'Series completed!' },
 };
 
-const containerVariants = {
-  hidden: { opacity: 0 },
-  visible: { opacity: 1, transition: { staggerChildren: 0.1 } },
-};
-
-const itemVariants = {
-  hidden: { opacity: 0, y: 20 },
-  visible: { opacity: 1, y: 0, transition: { duration: 0.4 } },
-};
-
-export function SeriesCover({
-  imageUrl,
-  alt,
-  dimmed,
-  grayscale,
-}: {
-  imageUrl: string | null;
-  alt: string;
-  /** Show the "no events" violet gradient + timeline icon instead of an image. */
-  dimmed?: boolean;
-  grayscale?: boolean;
-}): JSX.Element {
-  if (dimmed) {
-    return (
-      <div
-        style={{
-          height: 140,
-          background: `linear-gradient(135deg, ${SERIES_FALLBACK_COLOR}cc, #4c1d95ee)`,
-          display: 'flex', alignItems: 'center', justifyContent: 'center',
-        }}
-      >
-        <IconTimeline size={56} color="rgba(255,255,255,0.85)" />
-      </div>
-    );
-  }
+/**
+ * Series card cover: the event image / game cover, or (for a series without events) the violet gradient with the
+ * timeline icon. Returns a URL (EventCard renders it with the shared hover zoom) or the gradient element.
+ */
+export function seriesCover(imageUrl: string | null, dimmed?: boolean): string | null | ReactNode {
+  if (!dimmed) return imageUrl;
   return (
-    <Image
-      src={imageUrl || '/assets/placeholder-cover.png'}
-      alt={alt}
-      h={140}
-      w="100%"
-      fit="cover"
-      loading="lazy"
+    <div
       style={{
-        objectFit: 'cover',
-        transition: 'transform 0.3s ease',
-        filter: grayscale ? 'grayscale(1) brightness(.7)' : undefined,
+        height: 140,
+        background: `linear-gradient(135deg, ${SERIES_FALLBACK_COLOR}cc, #4c1d95ee)`,
+        display: 'flex', alignItems: 'center', justifyContent: 'center',
       }}
-      onMouseOver={(e) => { (e.currentTarget as HTMLImageElement).style.transform = 'scale(1.04)'; }}
-      onMouseOut={(e) => { (e.currentTarget as HTMLImageElement).style.transform = 'scale(1)'; }}
-    />
+    >
+      <IconTimeline size={56} color="rgba(255,255,255,0.85)" />
+    </div>
   );
 }
 
@@ -100,123 +63,44 @@ interface SeriesCardProps {
 }
 
 const SeriesCard = memo(({ series, onViewDetails, onAdvance, isTransitioning }: SeriesCardProps) => {
-  const { colorScheme } = useMantineColorScheme();
   const identity = seriesIdentity(series);
   const accent = identity?.game_color || SERIES_FALLBACK_COLOR;
   const next = NEXT_STATUS[series.status];
-  const nextDate = formatShortDateTime(series.next_event?.start_date);
   const cover = series.event_image_url || identity?.game_cover || null;
 
   return (
-    <Card
-      shadow="sm"
-      padding={0}
-      radius="md"
-      withBorder
-      bg={colorScheme === 'light' ? 'white' : undefined}
-      style={{
-        cursor: 'pointer',
-        transition: 'all 0.25s ease',
-        borderColor: colorScheme === 'light' ? 'var(--mantine-color-gray-3)' : `${accent}33`,
-      }}
-      onMouseOver={(e) => {
-        e.currentTarget.style.transform = 'translateY(-3px)';
-        e.currentTarget.style.boxShadow = `0 12px 32px ${accent}44`;
-      }}
-      onMouseOut={(e) => {
-        e.currentTarget.style.transform = 'translateY(0)';
-        e.currentTarget.style.boxShadow = colorScheme === 'light' ? '0 1px 3px rgba(0,0,0,0.12)' : '0 1px 3px rgba(0,0,0,0.24)';
-      }}
+    <EventCard
+      title={series.name}
+      subtitle={identity?.game_name}
+      meta={<Text size="xs" c="violet" fw={500} lineClamp={1}>{upNextLabel(series)}</Text>}
+      avatar={<SeriesAvatar icon={identity?.game_icon} name={identity?.game_name} />}
+      ring={<StageRing value={seriesProgress(series)} gameColor={accent} />}
+      cover={seriesCover(cover, series.event_count === 0 && !series.event_image_url)}
+      coverAlt={`${series.name} cover`}
+      description={series.description}
+      accentColor={accent}
       onClick={() => onViewDetails(series)}
-    >
-      <Card.Section style={{ height: 140, overflow: 'hidden' }}>
-        <SeriesCover
-          imageUrl={cover}
-          alt={`${series.name} cover`}
-          dimmed={series.event_count === 0 && !series.event_image_url}
-        />
-      </Card.Section>
-
-      <Group mb="md" p="lg" pb={0} wrap="nowrap" align="flex-start">
-        <SeriesAvatar icon={identity?.game_icon} name={identity?.game_name} />
-        <Stack gap={4} style={{ flex: 1, minWidth: 0 }}>
-          <Text fw={600} truncate>{series.name}</Text>
-          {identity?.game_name && <Text size="sm" c="dimmed">{identity.game_name}</Text>}
-          <Text size="xs" c="violet" fw={500} lineClamp={1}>{upNextLabel(series)}</Text>
-        </Stack>
-        <StageRing value={seriesProgress(series)} gameColor={accent} />
-      </Group>
-
-      <Stack gap="xs" px="lg">
-        {series.description && <Text size="sm" c="dimmed" lineClamp={2}>{series.description}</Text>}
-        <Divider mb="xs" />
-        <Group gap="xl" justify="center">
-          <Stack gap={2} align="center">
-            <Text size="xs" c="dimmed">Events</Text>
-            <Text size="sm" fw={500}>{series.completed_event_count}/{series.event_count}</Text>
-          </Stack>
-          {series.entrant_type === 'team' && series.entrant_count > 0 && (
-            <Stack gap={2} align="center">
-              <Text size="xs" c="dimmed">Teams</Text>
-              <Text size="sm" fw={500}>{series.entrant_count}</Text>
-            </Stack>
+      actions={(
+        <>
+          <EventCardButton color={accent} onClick={() => onViewDetails(series)}>Details</EventCardButton>
+          {next && (
+            <EventCardButton color={next.color} loading={isTransitioning} onClick={() => onAdvance(series)}>
+              {next.label}
+            </EventCardButton>
           )}
-          <Stack gap={2} align="center">
-            <Text size="xs" c="dimmed">Players</Text>
-            <Text size="sm" fw={500}>{series.participant_count}</Text>
-          </Stack>
-          <Stack gap={2} align="center">
-            <Text size="xs" c="dimmed">Next Event</Text>
-            <Text size="sm" fw={500}>{nextDate ?? '—'}</Text>
-          </Stack>
-        </Group>
-      </Stack>
-
-      <Group mt="md" px="lg" pb="lg" grow>
-        <Button
-          size="sm"
-          color={accent}
-          onClick={(e) => { e.stopPropagation(); onViewDetails(series); }}
-        >
-          Details
-        </Button>
-        {next && (
-          <Button
-            size="sm"
-            color={next.color}
-            loading={isTransitioning}
-            onClick={(e) => { e.stopPropagation(); onAdvance(series); }}
-          >
-            {next.label}
-          </Button>
-        )}
-      </Group>
-    </Card>
+        </>
+      )}
+    >
+      <EventStats items={[
+        { label: 'Events', value: `${series.completed_event_count}/${series.event_count}` },
+        series.entrant_type === 'team' && series.entrant_count > 0 && { label: 'Teams', value: series.entrant_count },
+        { label: 'Players', value: series.participant_count },
+        { label: 'Next Event', value: formatShortDateTime(series.next_event?.start_date, '—') },
+      ]} />
+    </EventCard>
   );
 });
 SeriesCard.displayName = 'SeriesCard';
-
-export function SeriesSkeletonCard(): JSX.Element {
-  return (
-    <Card shadow="sm" padding={0} radius="md" withBorder>
-      <Card.Section><Skeleton height={140} /></Card.Section>
-      <Stack p="lg" gap="xs">
-        <Group>
-          <Skeleton height={40} width={40} radius="md" />
-          <Stack gap={4} style={{ flex: 1 }}>
-            <Skeleton height={16} width="70%" />
-            <Skeleton height={12} width="40%" />
-          </Stack>
-        </Group>
-        <Skeleton height={12} width="60%" />
-        <Group grow mt="sm">
-          <Skeleton height={32} radius="sm" />
-          <Skeleton height={32} radius="sm" />
-        </Group>
-      </Stack>
-    </Card>
-  );
-}
 
 export function SeriesDashboard(): JSX.Element {
   const navigate = useNavigate();
@@ -227,9 +111,8 @@ export function SeriesDashboard(): JSX.Element {
 
   const fetchSeries = useCallback(async () => {
     try {
-      const res = await fetch('/api/series?status=created,registration,active');
-      if (res.ok) setSeries((await res.json()).series ?? []);
-      else showError('Failed to load series. Please refresh the page.');
+      const data = await apiGet<{ series?: SeriesSummary[] }>('/api/series?status=created,registration,active', 'Failed to load series');
+      setSeries(data.series ?? []);
     } catch (error) {
       logger.error('Error fetching series:', error);
       showError('Failed to load series. Please refresh the page.');
@@ -247,23 +130,14 @@ export function SeriesDashboard(): JSX.Element {
     if (!next) return;
     setTransitioning(prev => new Set(prev).add(s.id));
     const nid = `series-transition-${s.id}`;
-    notificationHelper.loading({ id: nid, message: next.status === 'active' ? (s.status === 'registration' ? 'Starting season...' : 'Activating series...') : 'Completing series...' });
+    notificationHelper.loading({ id: nid, message: next.loading });
     try {
-      const res = await fetch(`/api/series/${s.id}/transition`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ status: next.status }),
-      });
-      if (!res.ok) {
-        const data = await res.json().catch(() => ({}));
-        notificationHelper.update(nid, { type: 'error', message: data.error ?? 'Failed to update series status' });
-        return;
-      }
+      await apiPost(`/api/series/${s.id}/transition`, { status: next.status }, 'Failed to update series status');
       notificationHelper.update(nid, { type: 'success', message: next.done });
       await fetchSeries();
     } catch (error) {
       logger.error('Error updating series status:', error);
-      notificationHelper.update(nid, { type: 'error', message: 'An error occurred while updating the series' });
+      notificationHelper.update(nid, { type: 'error', message: errorMessage(error, 'An error occurred while updating the series') });
     } finally {
       setTransitioning(prev => {
         const n = new Set(prev);
@@ -309,36 +183,25 @@ export function SeriesDashboard(): JSX.Element {
       );
     }
     return (
-      <motion.div variants={containerVariants} initial="hidden" animate="visible">
-        <Grid>
-          {filtered.map((s, index) => (
-            <Grid.Col key={s.id} span={{ base: 12, md: 6, lg: 4 }}>
-              <motion.div variants={itemVariants} initial="hidden" animate="visible" custom={index}>
-                <SeriesCard
-                  series={s}
-                  onViewDetails={handleViewDetails}
-                  onAdvance={handleAdvance}
-                  isTransitioning={transitioning.has(s.id)}
-                />
-              </motion.div>
-            </Grid.Col>
-          ))}
-        </Grid>
-      </motion.div>
+      <EventGrid>
+        {filtered.map((s) => (
+          <EventGridItem key={s.id}>
+            <SeriesCard
+              series={s}
+              onViewDetails={handleViewDetails}
+              onAdvance={handleAdvance}
+              isTransitioning={transitioning.has(s.id)}
+            />
+          </EventGridItem>
+        ))}
+      </EventGrid>
     );
   };
-
 
   if (loading) {
     return (
       <PageLayout>
-        <Grid>
-          {Array.from({ length: 6 }).map((_, i) => (
-            <Grid.Col key={i} span={{ base: 12, md: 6, lg: 4 }}>
-              <SeriesSkeletonCard />
-            </Grid.Col>
-          ))}
-        </Grid>
+        <EventCardSkeletonGrid />
       </PageLayout>
     );
   }

@@ -8,6 +8,7 @@ import { logger } from '@/lib/logger/client';
 import { PageLayout } from '@/components/PageLayout';
 import { PageHeader } from '@/components/PageHeader';
 import { DEFAULT_CHANNEL_REFRESH_CRON, DEFAULT_MATCH_CHECK_CRON } from '@/shared/scheduler';
+import { apiGet, apiPut, errorMessage } from '@/lib/api';
 
 interface SchedulerSettings {
   match_check_cron: string;
@@ -26,14 +27,10 @@ export default function SchedulerSettingsPage() {
     async function fetchSettings() {
       setLoading(true);
       try {
-        const response = await fetch('/api/settings');
+        const data = await apiGet<{ scheduler: SchedulerSettings }>('/api/settings');
         
-        if (response.ok) {
-          const data = await response.json();
-          
-          // Set Scheduler settings
-          setSchedulerSettings(data.scheduler);
-        }
+        // Set Scheduler settings
+        setSchedulerSettings(data.scheduler);
       } catch (error) {
         logger.error('Error fetching settings:', error);
       } finally {
@@ -48,29 +45,16 @@ export default function SchedulerSettingsPage() {
     setSaving(true);
 
     try {
-      const response = await fetch('/api/settings/scheduler', {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(values),
+      await apiPut('/api/settings/scheduler', values, 'Failed to save scheduler settings.');
+      notificationHelper.success({
+        title: 'Settings Saved',
+        message: 'Scheduler settings saved successfully!'
       });
-
-      if (response.ok) {
-        notificationHelper.success({
-          title: 'Settings Saved',
-          message: 'Scheduler settings saved successfully!'
-        });
-      } else {
-        const errorData = await response.json();
-        notificationHelper.error({
-          title: 'Save Failed',
-          message: errorData.error || 'Failed to save scheduler settings.'
-        });
-      }
     } catch (error) {
       logger.error('Error saving scheduler settings:', error);
       notificationHelper.error({
-        title: 'Connection Error',
-        message: 'An error occurred while saving scheduler settings.'
+        title: 'Save Failed',
+        message: errorMessage(error, 'An error occurred while saving scheduler settings.')
       });
     } finally {
       setSaving(false);

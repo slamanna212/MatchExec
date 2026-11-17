@@ -20,6 +20,7 @@ import { validateRosterInputs } from './series-setup';
 import type { GameCatalog } from './series-setup';
 import type { SeriesFormData } from './series-form';
 import { formatShortDate, formatPoints, describeSeriesFormat } from './series-shared';
+import { apiPost, errorMessage } from '@/lib/api';
 
 const STEPS = [
   { label: 'Details', icon: IconInfoCircle },
@@ -96,39 +97,32 @@ export function CreateSeriesPage(): JSX.Element {
     notificationHelper.loading({ id: nid, message: 'Creating series...' });
 
     try {
-      const res = await fetch('/api/series', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
+      let id: string;
+      try {
+        ({ id } = await apiPost<{ id: string }>('/api/series', {
           ...buildSeriesPayload(form),
           ...(isLayoutEmpty(form.layout) ? {} : { layout: toLayoutInput(form.layout) }),
-        }),
-      });
-      if (!res.ok) {
-        const err = await res.json().catch(() => ({}));
-        notificationHelper.update(nid, { type: 'error', message: err.error ?? 'Failed to create series' });
+        }, 'Failed to create series'));
+      } catch (err) {
+        notificationHelper.update(nid, { type: 'error', message: errorMessage(err, 'Failed to create series') });
         return;
       }
-      const { id } = await res.json() as { id: string };
 
       // Seed the entrants from the previous season. The series exists already, so problems are reported, not fatal.
       let copyWarning: string | null = null;
       if (form.previous_series_id) {
         try {
-          const copyRes = await fetch(`/api/series/${id}/entrants/copy`, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ from_series_id: form.previous_series_id, include_members: form.copy_include_members }),
-          });
-          const copyData = await copyRes.json().catch(() => ({})) as { error?: string; skipped?: Array<{ name: string; reason: string }> };
-          if (!copyRes.ok) {
-            copyWarning = `Entrants were not copied: ${copyData.error ?? 'unknown error'}`;
-          } else if (copyData.skipped && copyData.skipped.length > 0) {
+          const copyData = await apiPost<{ skipped?: Array<{ name: string; reason: string }> }>(
+            `/api/series/${id}/entrants/copy`,
+            { from_series_id: form.previous_series_id, include_members: form.copy_include_members },
+            'unknown error',
+          );
+          if (copyData.skipped && copyData.skipped.length > 0) {
             copyWarning = `Skipped: ${copyData.skipped.map((x) => x.name).join(', ')}`;
           }
         } catch (err) {
           logger.error('Error copying series entrants:', err);
-          copyWarning = 'Entrants were not copied';
+          copyWarning = `Entrants were not copied: ${errorMessage(err, 'unknown error')}`;
         }
       }
 

@@ -15,6 +15,9 @@ import { TournamentFormatStep } from './create-tournament/TournamentFormatStep';
 import { TournamentTeamSettingsStep } from './create-tournament/TournamentTeamSettingsStep';
 import { TournamentReviewStep } from './create-tournament/TournamentReviewStep';
 import { AnnouncementsStep } from './create-match/AnnouncementsStep';
+import { useStatsCapability } from '@/hooks/useStatsCapability';
+import { useImageUpload } from '@/hooks/useImageUpload';
+import { apiGet, apiPost, errorMessage } from '@/lib/api';
 
 export function CreateTournamentPage(): JSX.Element {
   const navigate = useNavigate();
@@ -32,20 +35,14 @@ export function CreateTournamentPage(): JSX.Element {
   } = useTournamentForm();
 
   const [games, setGames] = useState<GameWithIcon[]>([]);
-  const [uploadingImage, setUploadingImage] = useState(false);
   const [newTeamName, setNewTeamName] = useState('');
-  const [hasStatDefs, setHasStatDefs] = useState(false);
-  const [aiProvidersConfigured, setAiProvidersConfigured] = useState(false);
+  const { hasStatDefs, aiProvidersConfigured } = useStatsCapability(formData.gameId);
 
   // Load games on mount
   useEffect(() => {
     const fetchGames = async () => {
       try {
-        const response = await fetch('/api/games');
-        if (response.ok) {
-          const gamesData = await response.json();
-          setGames(gamesData);
-        }
+        setGames(await apiGet<GameWithIcon[]>('/api/games'));
       } catch (error) {
         logger.error('Error fetching games:', error);
       }
@@ -73,21 +70,8 @@ export function CreateTournamentPage(): JSX.Element {
     }
   };
 
-  const handleGameSelect = async (gameId: string) => {
+  const handleGameSelect = (gameId: string) => {
     updateFormData('gameId', gameId);
-    try {
-      const [statDefsRes, statsSettingsRes] = await Promise.all([
-        fetch(`/api/games/${encodeURIComponent(gameId)}/stats`),
-        fetch('/api/settings/stats'),
-      ]);
-      const statDefs = statDefsRes.ok ? await statDefsRes.json() : [];
-      const statsSettings = statsSettingsRes.ok ? await statsSettingsRes.json() : { enabled: false };
-      setHasStatDefs(Array.isArray(statDefs) && statDefs.length > 0);
-      setAiProvidersConfigured(Boolean(statsSettings.enabled));
-    } catch {
-      setHasStatDefs(false);
-      setAiProvidersConfigured(false);
-    }
   };
 
   /**
@@ -110,71 +94,19 @@ export function CreateTournamentPage(): JSX.Element {
     setNewTeamName('');
   };
 
-  const handleImageUpload = async (file: File | null) => {
-    if (!file) return;
-
-    if (file.size > 5 * 1024 * 1024) {
-      showError('File size must be less than 5MB');
-      return;
-    }
-
-    setUploadingImage(true);
-    try {
-      const formDataUpload = new FormData();
-      formDataUpload.append('image', file);
-
-      const response = await fetch('/api/upload/event-image', {
-        method: 'POST',
-        body: formDataUpload,
-      });
-
-      if (response.ok) {
-        const result = await response.json();
-        updateFormData('eventImageUrl', result.imageUrl);
-        setImagePreview(result.imageUrl);
-      } else {
-        const error = await response.json();
-        showError(error.error || 'Failed to upload image');
-      }
-    } catch (error) {
-      logger.error('Error uploading image:', error);
-      showError('Failed to upload image');
-    } finally {
-      setUploadingImage(false);
-    }
-  };
-
-  const handleRemoveImage = async () => {
-    if (formData.eventImageUrl) {
-      try {
-        await fetch(`/api/upload/event-image?imageUrl=${encodeURIComponent(formData.eventImageUrl)}`, {
-          method: 'DELETE',
-        });
-      } catch (error) {
-        logger.error('Error deleting image:', error);
-      }
-    }
-    updateFormData('eventImageUrl', undefined);
-    setImagePreview(null);
-  };
+  const eventImage = useImageUpload(formData.eventImageUrl, (url) => {
+    updateFormData('eventImageUrl', url ?? undefined);
+    setImagePreview(url);
+  });
+  const uploadingImage = eventImage.uploading;
+  const handleImageUpload = eventImage.upload;
+  const handleRemoveImage = eventImage.remove;
 
   const handleCreateTournament = async (shouldStartSignups: boolean) => {
     try {
       const tournamentData = buildTournamentPayload(formData);
 
-      const response = await fetch('/api/tournaments', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(tournamentData),
-      });
-
-      if (!response.ok) {
-        const error = await response.json();
-        showError(error.error || 'Failed to create tournament');
-        return;
-      }
-
-      const tournament = await response.json();
+      const tournament = await apiPost<{ id: string }>('/api/tournaments', tournamentData, 'Failed to create tournament');
 
       await createPreDefinedTeams(tournament.id, formData.preCreatedTeams || []);
 
@@ -188,7 +120,7 @@ export function CreateTournamentPage(): JSX.Element {
 
     } catch (error) {
       logger.error('Error creating tournament:', error);
-      showError('Failed to create tournament');
+      showError(errorMessage(error, 'Failed to create tournament'));
     }
   };
 

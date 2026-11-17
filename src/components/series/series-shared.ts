@@ -1,5 +1,4 @@
-import { parseDbTimestamp } from '@/lib/utils/dates';
-import { isUnscheduled, UNSCHEDULED_LABEL } from '@/shared/schedule';
+import { formatDate, formatDateTime, formatShortDateTime as formatShortDateTimeShared } from '@/lib/format-date';
 import type {
   SeriesChampionDto, SeriesDiscordConfig, SeriesEntrantType, SeriesEventDto, SeriesEventRole, SeriesMatchDefaults, SeriesScoringConfig,
   SeriesScoringType, SeriesStatus,
@@ -112,24 +111,10 @@ export function isEventFinished(status: string | null | undefined): boolean {
   return !status || status === 'complete' || status === 'cancelled';
 }
 
-export function formatShortDate(ts: string | null | undefined): string | null {
-  if (isUnscheduled(ts)) return UNSCHEDULED_LABEL;
-  return parseDbTimestamp(ts)?.toLocaleDateString('en-US') ?? null;
-}
-
-export function formatShortDateTime(ts: string | null | undefined): string | null {
-  if (isUnscheduled(ts)) return UNSCHEDULED_LABEL;
-  return parseDbTimestamp(ts)?.toLocaleString('en-US', {
-    month: 'numeric', day: 'numeric', hour: 'numeric', minute: '2-digit', hour12: true,
-  }) ?? null;
-}
-
-export function formatFullDateTime(ts: string | null | undefined): string | null {
-  if (isUnscheduled(ts)) return UNSCHEDULED_LABEL;
-  return parseDbTimestamp(ts)?.toLocaleString('en-US', {
-    year: 'numeric', month: 'numeric', day: 'numeric', hour: 'numeric', minute: '2-digit', hour12: true,
-  }) ?? null;
-}
+/** Series date helpers, kept as names for the series components; they return null when there is no date. */
+export const formatShortDate = (ts: string | null | undefined): string | null => formatDate(ts, null);
+export const formatShortDateTime = (ts: string | null | undefined): string | null => formatShortDateTimeShared(ts, null);
+export const formatFullDateTime = (ts: string | null | undefined): string | null => formatDateTime(ts, null);
 
 export function formatMultiplier(m: number): string {
   return `×${Number.isInteger(m) ? m : Number(m.toFixed(2))}`;

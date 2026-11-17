@@ -250,6 +250,21 @@ export interface MatchWithGameDetails extends Omit<Match, 'created_at' | 'update
   end_date?: string;
 }
 
+/** A series a match / tournament belongs to (the "part of series" links on cards). */
+export interface SeriesRef {
+  id: string;
+  name: string;
+}
+
+/** A row of `GET /api/matches` as the dashboards render it. */
+export interface MatchListItem extends MatchWithGameDetails {
+  tournament_name?: string;
+  tournament_round?: number;
+  tournament_bracket_type?: string;
+  series?: SeriesRef[];
+  participant_count?: number;
+}
+
 // Tournament with joined game data (used in detail/info panel views)
 export interface TournamentWithGameDetails extends Omit<Tournament, 'created_at' | 'updated_at' | 'start_date' | 'start_time'> {
   game_name?: string;
@@ -262,6 +277,48 @@ export interface TournamentWithGameDetails extends Omit<Tournament, 'created_at'
   start_time?: string;
   /** Present while the tournament is running: what the "next round" action would do right now. */
   progress_hint?: TournamentProgressHint | null;
+}
+
+/** A row of `GET /api/tournaments` as the dashboards render it. */
+export interface TournamentListItem extends TournamentWithGameDetails {
+  series?: SeriesRef[];
+  has_bracket?: boolean;
+}
+
+/** A tournament team with its roster (`GET /api/tournaments/:id/teams`, the `teams` of the detail response). */
+export interface TournamentTeamWithMembers extends TournamentTeam {
+  members: TournamentTeamMember[];
+}
+
+/** A tournament match shaped for the bracket view (`GET /api/tournaments/:id/matches`). */
+export interface BracketMatch {
+  id: string;
+  round: number;
+  bracket_type: 'winners' | 'losers' | 'final';
+  team1?: { id: string; name: string };
+  team2?: { id: string; name: string };
+  winner?: string;
+  /** Maps won by each side so far (set once the match is in battle or complete). */
+  team1_score?: number;
+  team2_score?: number;
+  status: 'pending' | 'ongoing' | 'complete';
+  rawStatus: string;
+  match_order: number;
+}
+
+/** A team placed into a first-round bracket slot. */
+export interface BracketAssignment {
+  position: number;
+  teamId: string;
+}
+
+/** A row of the bracket standings (`GET /api/tournaments/:id/standings` for bracket formats). */
+export interface TeamStanding {
+  team_id: string;
+  team_name: string;
+  matches_played: number;
+  wins: number;
+  losses: number;
 }
 
 /** Mirrors `ProgressHint` from `src/lib/tournaments/progress.ts`. */
@@ -357,16 +414,6 @@ export interface PositionResult {
 }
 
 // Signup field types
-export interface SignupField {
-  id: string;
-  label: string;
-  type: string;
-}
-
-export interface SignupConfig {
-  fields: SignupField[];
-}
-
 // Reminder types
 export interface ReminderData {
   id: string;

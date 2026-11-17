@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import type { JSX } from 'react';
 import { Alert, Container, Loader, Progress, Text, Stack } from '@mantine/core';
 import { logger } from '@/lib/logger/client';
+import { apiGet } from '@/lib/api';
 
 /** `/api/db-status` body. The optional fields are filled while a legacy SQLite database is imported (plan 5.4). */
 export interface DatabaseStatus {
@@ -40,15 +41,9 @@ export function DatabaseLoadingScreen(): JSX.Element | null {
   useEffect(() => {
     const checkStatus = async () => {
       try {
-        const response = await fetch('/api/db-status');
-        if (response.ok) {
-          const data: DatabaseStatus = await response.json();
-          setStatus(data);
-
-          if (data.ready) {
-            setIsReady(true);
-          }
-        }
+        const data = await apiGet<DatabaseStatus>('/api/db-status');
+        setStatus(data);
+        if (data.ready) setIsReady(true);
       } catch (error) {
         logger.error('Failed to check database status:', error);
       }

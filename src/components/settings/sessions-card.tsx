@@ -2,6 +2,7 @@ import { useEffect, useState, type JSX } from 'react';
 import { Button, Card, Stack, Text } from '@mantine/core';
 import { notificationHelper } from '@/lib/notifications';
 import { logger } from '@/lib/logger/client';
+import { apiGet, apiPost } from '@/lib/api';
 
 /** "Log out other sessions" (revokes every session cookie, keeps this browser signed in). Only shown when login is enabled. */
 export function SessionsCard(): JSX.Element | null {
@@ -9,9 +10,8 @@ export function SessionsCard(): JSX.Element | null {
   const [busy, setBusy] = useState(false);
 
   useEffect(() => {
-    fetch('/api/auth/status')
-      .then((res) => (res.ok ? res.json() : null))
-      .then((data: { enabled?: boolean } | null) => setEnabled(!!data?.enabled))
+    apiGet<{ enabled?: boolean }>('/api/auth/status')
+      .then((data) => setEnabled(!!data?.enabled))
       .catch(() => setEnabled(false));
   }, []);
 
@@ -20,8 +20,7 @@ export function SessionsCard(): JSX.Element | null {
   const logoutOthers = async () => {
     setBusy(true);
     try {
-      const res = await fetch('/api/auth/logout-all', { method: 'POST' });
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      await apiPost('/api/auth/logout-all');
       notificationHelper.success({ title: 'Sessions Revoked', message: 'Every other browser and device has been logged out.' });
     } catch (error) {
       logger.error('Error revoking sessions:', error);

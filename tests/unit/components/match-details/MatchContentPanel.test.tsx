@@ -58,7 +58,6 @@ function makeMatch(overrides: Partial<MatchWithGameDetails> = {}): MatchWithGame
   } as MatchWithGameDetails;
 }
 
-const parseTs = () => new Date('2024-01-01T00:00:00Z');
 
 function defaultPanel(overrides: Partial<React.ComponentProps<typeof MatchContentPanel>> = {}) {
   return (
@@ -69,7 +68,6 @@ function defaultPanel(overrides: Partial<React.ComponentProps<typeof MatchConten
       mapDetails={{}}
       mapNotes={{}}
       signupConfig={null}
-      parseDbTimestamp={parseTs}
       formatMapName={id => id}
       {...overrides}
     />

@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { cleanMapId, getMapImageUrl, formatMapName, getStatusColor } from '../../../../src/lib/utils/map-utils';
+import { cleanMapId, getMapImageUrl, formatMapName } from '../../../../src/lib/utils/map-utils';
 
 describe('cleanMapId — edge cases', () => {
   it('empty string stays empty', () => {
@@ -73,17 +73,3 @@ describe('formatMapName — edge cases', () => {
   });
 });
 
-describe('getStatusColor — edge cases', () => {
-  it('returns gray for null-ish coerced value', () => {
-    expect(getStatusColor('null')).toBe('gray');
-  });
-
-  it('returns gray for whitespace string', () => {
-    expect(getStatusColor(' ')).toBe('gray');
-  });
-
-  it('case-sensitive: uppercase status returns gray', () => {
-    expect(getStatusColor('COMPLETED')).toBe('gray');
-    expect(getStatusColor('Battle')).toBe('gray');
-  });
-});

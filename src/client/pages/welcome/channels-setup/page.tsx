@@ -11,6 +11,7 @@ import {
 import { logger } from '@/lib/logger/client';
 import { showSuccess, showError } from '@/lib/notifications';
 import { discordIdError } from '@/shared/discord-ids';
+import { apiDelete, apiGet, apiPost, apiPut, errorMessage } from '@/lib/api';
 
 interface DiscordChannel {
   id: string;
@@ -112,8 +113,7 @@ export default function ChannelsSetupPage() {
 
   const fetchChannels = useCallback(async () => {
     try {
-      const res = await fetch('/api/channels');
-      if (res.ok) setChannels(await res.json());
+      setChannels(await apiGet<DiscordChannel[]>('/api/channels'));
     } catch (err) {
       logger.error('Error fetching channels:', err);
     }
@@ -121,11 +121,8 @@ export default function ChannelsSetupPage() {
 
   const fetchVoiceCategoryId = useCallback(async () => {
     try {
-      const res = await fetch('/api/settings/discord');
-      if (res.ok) {
-        const data = await res.json();
-        setVoiceCategoryId(data.voice_channel_category_id || '');
-      }
+      const data = await apiGet<{ voice_channel_category_id?: string }>('/api/settings/discord');
+      setVoiceCategoryId(data.voice_channel_category_id || '');
     } catch (err) {
       logger.error('Error fetching voice category ID:', err);
     }
@@ -144,16 +141,11 @@ export default function ChannelsSetupPage() {
     }
     setSavingCategory(true);
     try {
-      const res = await fetch('/api/settings/discord', {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ voice_channel_category_id: voiceCategoryId }),
-      });
-      if (res.ok) showSuccess('Voice channel category saved!');
-      else showError((await res.json().catch(() => ({} as { error?: string }))).error || 'Failed to save voice channel category');
+      await apiPut('/api/settings/discord', { voice_channel_category_id: voiceCategoryId }, 'Failed to save voice channel category');
+      showSuccess('Voice channel category saved!');
     } catch (err) {
       logger.error('Error saving voice category ID:', err);
-      showError('An error occurred while saving');
+      showError(errorMessage(err, 'An error occurred while saving'));
     } finally {
       setSavingCategory(false);
     }
@@ -162,14 +154,8 @@ export default function ChannelsSetupPage() {
   const handleFinish = async () => {
     fireConfetti();
     try {
-      const res = await fetch('/api/welcome-flow', {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ setupType: 'get_started' }),
-      });
-      if (res.ok) {
-        setTimeout(() => { window.location.href = '/'; }, 800);
-      }
+      await apiPut('/api/welcome-flow', { setupType: 'get_started' });
+      setTimeout(() => { window.location.href = '/'; }, 800);
     } catch (err) {
       logger.error('Error completing welcome flow:', err);
     }
@@ -186,23 +172,14 @@ export default function ChannelsSetupPage() {
     }
     setCreateLoading(true);
     try {
-      const res = await fetch('/api/channels', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ ...createForm.values, channel_type: 'text' }),
-      });
-      if (res.ok) {
-        showSuccess('Channel added!');
-        setShowCreateForm(false);
-        createForm.reset();
-        await fetchChannels();
-      } else {
-        const err = await res.json();
-        showError(err.error || 'Failed to create channel');
-      }
+      await apiPost('/api/channels', { ...createForm.values, channel_type: 'text' }, 'Failed to create channel');
+      showSuccess('Channel added!');
+      setShowCreateForm(false);
+      createForm.reset();
+      await fetchChannels();
     } catch (err) {
       logger.error('Error creating channel:', err);
-      showError('An error occurred while creating the channel');
+      showError(errorMessage(err, 'An error occurred while creating the channel'));
     } finally {
       setCreateLoading(false);
     }
@@ -224,22 +201,14 @@ export default function ChannelsSetupPage() {
   const handleSaveNotifications = async () => {
     if (!selectedChannel) return;
     try {
-      const res = await fetch(`/api/channels/${selectedChannel.id}`, {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(editData),
-      });
-      if (res.ok) {
-        showSuccess('Notification settings updated!');
-        setEditModalOpened(false);
-        setSelectedChannel(null);
-        await fetchChannels();
-      } else {
-        showError('Failed to update notification settings');
-      }
+      await apiPut(`/api/channels/${selectedChannel.id}`, editData, 'Failed to update notification settings');
+      showSuccess('Notification settings updated!');
+      setEditModalOpened(false);
+      setSelectedChannel(null);
+      await fetchChannels();
     } catch (err) {
       logger.error('Error updating notifications:', err);
-      showError('An error occurred while updating settings');
+      showError(errorMessage(err, 'An error occurred while updating settings'));
     }
   };
 
@@ -251,12 +220,12 @@ export default function ChannelsSetupPage() {
       confirmProps: { color: 'red' },
       onConfirm: async () => {
         try {
-          const res = await fetch(`/api/channels/${channelId}`, { method: 'DELETE' });
-          if (res.ok) { showSuccess('Channel deleted!'); await fetchChannels(); }
-          else showError('Failed to delete channel');
+          await apiDelete(`/api/channels/${channelId}`, undefined, 'Failed to delete channel');
+          showSuccess('Channel deleted!');
+          await fetchChannels();
         } catch (err) {
           logger.error('Error deleting channel:', err);
-          showError('An error occurred while deleting the channel');
+          showError(errorMessage(err, 'An error occurred while deleting the channel'));
         }
       },
     });

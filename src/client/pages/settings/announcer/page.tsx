@@ -8,6 +8,7 @@ import { logger } from '@/lib/logger/client';
 import { PageLayout } from '@/components/PageLayout';
 import { PageHeader } from '@/components/PageHeader';
 import { DEFAULT_ANNOUNCER_VOICE, DEFAULT_MATCH_START_DELAY_SECONDS } from '@/shared/announcer';
+import { apiGet, apiPut, errorMessage } from '@/lib/api';
 
 interface AnnouncerSettings {
   announcer_voice?: string;
@@ -81,16 +82,12 @@ export default function AnnouncerSettingsPage() {
     async function fetchSettings() {
       setLoading(true);
       try {
-        const response = await fetch('/api/settings');
-
-        if (response.ok) {
-          const data = await response.json();
-          setAvailableVoices(data.voices.map((voice: {id: string; name: string}) => ({
-            id: voice.id,
-            name: voice.name
-          })));
-          form.setValues(data.announcer);
-        }
+        const data = await apiGet<{ voices: Array<{ id: string; name: string }>; announcer: AnnouncerSettings }>('/api/settings');
+        setAvailableVoices(data.voices.map((voice: {id: string; name: string}) => ({
+          id: voice.id,
+          name: voice.name
+        })));
+        form.setValues(data.announcer);
       } catch (error) {
         logger.error('Error fetching settings:', error);
       } finally {
@@ -105,34 +102,17 @@ export default function AnnouncerSettingsPage() {
     setSaving(true);
 
     try {
-      const response = await fetch('/api/settings/announcer', {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(values),
+      await apiPut('/api/settings/announcer', values, 'Failed to save announcer settings.');
+      notificationHelper.success({
+        title: 'Settings Saved',
+        message: 'Announcer settings saved successfully!'
       });
-
-      if (response.ok) {
-        notificationHelper.success({
-          title: 'Settings Saved',
-          message: 'Announcer settings saved successfully!'
-        });
-        const refreshResponse = await fetch('/api/settings/announcer');
-        if (refreshResponse.ok) {
-          const refreshedData = await refreshResponse.json();
-          form.setValues(refreshedData);
-        }
-      } else {
-        const errorData = await response.json();
-        notificationHelper.error({
-          title: 'Save Failed',
-          message: errorData.error || 'Failed to save announcer settings.'
-        });
-      }
+      form.setValues(await apiGet<AnnouncerSettings>('/api/settings/announcer'));
     } catch (error) {
       logger.error('Error saving announcer settings:', error);
       notificationHelper.error({
-        title: 'Connection Error',
-        message: 'An error occurred while saving announcer settings.'
+        title: 'Save Failed',
+        message: errorMessage(error, 'An error occurred while saving announcer settings.')
       });
     } finally {
       setSaving(false);

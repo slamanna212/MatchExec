@@ -27,7 +27,7 @@ export class HealthMonitor {
    * Start all health monitoring tasks
    */
   async start(): Promise<void> {
-    logger.info('🏥 Starting health monitoring...');
+    logger.info('Starting health monitoring...');
 
     // Monitor scheduler and stats-processor heartbeats every 2 minutes
     const schedulerInterval = setInterval(() => {
@@ -36,14 +36,14 @@ export class HealthMonitor {
     }, this.SCHEDULER_CHECK_INTERVAL);
     this.monitoringIntervals.push(schedulerInterval);
 
-    logger.info('✅ Health monitoring started');
+    logger.info('Health monitoring started');
   }
 
   /**
    * Stop all health monitoring tasks
    */
   stop(): void {
-    logger.info('🛑 Stopping health monitoring...');
+    logger.info('Stopping health monitoring...');
     this.monitoringIntervals.forEach(interval => clearInterval(interval));
     this.monitoringIntervals = [];
   }

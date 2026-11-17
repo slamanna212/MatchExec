@@ -6,6 +6,7 @@ import {
   castVote, findVoteByMessage, isScorecardRequiredButMissing, listVoteCommanders, listVotesForGame, recordVotePrompt,
   submitVoteWinner, type VoteRow,
 } from '../../../src/lib/matches';
+import { EMBED_COLORS, teamSideColor } from './embed-colors';
 
 type VoteRecord = VoteRow;
 
@@ -37,7 +38,7 @@ export class WinnerVoteHandler {
               `🔴 = Red Team wins\n\n` +
               `You are on: **${teamLabel}**`
             )
-            .setColor(teamSide === 'blue' ? 0x5b9bd5 : teamSide === 'red' ? 0xe06c75 : 0x7289da)
+            .setColor(teamSideColor(teamSide))
             .setFooter({ text: 'MatchExec Scoring' });
 
           const user = await this.client.users.fetch(commander.discord_user_id);
@@ -53,7 +54,7 @@ export class WinnerVoteHandler {
           });
 
           dmsSent++;
-          logger.debug(`🗳️ Winner vote prompt sent to ${commander.discord_user_id} for match ${matchId}`);
+          logger.debug(`Winner vote prompt sent to ${commander.discord_user_id} for match ${matchId}`);
         } catch (err) {
           logger.error(`Failed to send winner vote DM to commander ${commander.discord_user_id}:`, err);
         }
@@ -86,7 +87,7 @@ export class WinnerVoteHandler {
       // Atomic: only the first vote counts even if the reaction event is delivered twice.
       if (!(await castVote(db, record.id, votedFor))) return;
 
-      logger.debug(`🗳️ Commander ${discordUserId} voted ${votedFor} for game ${record.match_game_id}`);
+      logger.debug(`Commander ${discordUserId} voted ${votedFor} for game ${record.match_game_id}`);
 
       await this.evaluateVotes(record.match_id, record.match_game_id);
     } catch (error) {
@@ -120,7 +121,7 @@ export class WinnerVoteHandler {
         await this.submitWinner(matchId, matchGameId, winner);
       } else {
         // Conflict — notify commanders
-        logger.warning(`⚠️ Winner vote conflict for game ${matchGameId} — commanders disagree`);
+        logger.warning(`Winner vote conflict for game ${matchGameId} — commanders disagree`);
         await this.notifyConflict(allVotes);
       }
     }
@@ -140,7 +141,7 @@ export class WinnerVoteHandler {
         'Vote recorded ✅ — a scorecard is also required for this match.\n\n' +
         'Submit your screenshot via DM and the result will confirm automatically.'
       )
-      .setColor(0xffa500);
+      .setColor(EMBED_COLORS.tie);
 
     for (const vote of votes) {
       try {
@@ -169,7 +170,7 @@ export class WinnerVoteHandler {
         'The commanders have submitted conflicting results.\n\n' +
         'Please report the correct winner using the web interface.'
       )
-      .setColor(0xffa500);
+      .setColor(EMBED_COLORS.tie);
 
     for (const vote of votes) {
       try {

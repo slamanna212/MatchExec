@@ -7,53 +7,42 @@
  */
 import { Hono } from 'hono';
 import { db } from '../../../lib/db';
-import { BlobTooLargeError, UPLOADS_PREFIX, blobEtag, deleteBlob, getBlob, getBlobMeta, isValidBlobPath, putBlob } from '../../../lib/storage';
+import { UPLOADS_PREFIX, blobEtag, deleteBlob, getBlob, getBlobMeta, isValidBlobPath, putBlob } from '../../../lib/storage';
 import { logger } from '@/lib/logger';
 import { extensionForMime, isAllowedImageType, isValidImageBuffer, sanitizeFilename, splitName, uniqueFileStem } from '@/lib/uploads';
-import { etagMatches, jsonError } from '../http';
+import { HttpError, etagMatches } from '../http';
 
 const EVENT_IMAGE_MAX_BYTES = 5 * 1024 * 1024;
 const EVENT_IMAGE_PREFIX = `${UPLOADS_PREFIX}events/`;
 
 export const uploadApi = new Hono()
   .post('/event-image', async (c) => {
-    try {
-      const form = await c.req.formData();
-      const file = form.get('image');
-      if (!file || typeof file === 'string') return jsonError(c, 'No image file provided', 400);
+    const form = await c.req.formData();
+    const file = form.get('image');
+    if (!file || typeof file === 'string') throw HttpError.badRequest('No image file provided');
 
-      if (!isAllowedImageType(file.type)) return jsonError(c, 'Invalid file type. Only JPEG, PNG, WebP, and GIF are allowed.', 400);
-      if (file.size > EVENT_IMAGE_MAX_BYTES) return jsonError(c, 'File too large. Maximum size is 5MB.', 400);
+    if (!isAllowedImageType(file.type)) throw HttpError.badRequest('Invalid file type. Only JPEG, PNG, WebP, and GIF are allowed.');
+    if (file.size > EVENT_IMAGE_MAX_BYTES) throw HttpError.badRequest('File too large. Maximum size is 5MB.');
 
-      const buffer = Buffer.from(await file.arrayBuffer());
-      if (!isValidImageBuffer(buffer)) return jsonError(c, 'Invalid image file. File content does not match image format.', 400);
+    const buffer = Buffer.from(await file.arrayBuffer());
+    if (!isValidImageBuffer(buffer)) throw HttpError.badRequest('Invalid image file. File content does not match image format.');
 
-      // The original base name is kept for readability; the extension always follows the verified image type.
-      const { base } = splitName(file.name);
-      const filename = `${uniqueFileStem()}_${sanitizeFilename(base)}${extensionForMime(file.type)}`;
-      const imageUrl = `${EVENT_IMAGE_PREFIX}${filename}`;
-      await putBlob(db, { path: imageUrl, kind: 'event-image', contentType: file.type, data: buffer, filename });
+    // The original base name is kept for readability; the extension always follows the verified image type.
+    const { base } = splitName(file.name);
+    const filename = `${uniqueFileStem()}_${sanitizeFilename(base)}${extensionForMime(file.type)}`;
+    const imageUrl = `${EVENT_IMAGE_PREFIX}${filename}`;
+    await putBlob(db, { path: imageUrl, kind: 'event-image', contentType: file.type, data: buffer, filename });
 
-      return c.json({ success: true, imageUrl, filename });
-    } catch (error) {
-      if (error instanceof BlobTooLargeError) return jsonError(c, error.message, 400);
-      logger.error('Error uploading event image:', error);
-      return jsonError(c, 'Failed to upload image');
-    }
+    return c.json({ success: true, imageUrl, filename }); // putBlob's BlobTooLargeError renders as a 400
   })
   .delete('/event-image', async (c) => {
-    try {
-      const imageUrl = c.req.query('imageUrl');
-      if (!imageUrl) return jsonError(c, 'No image URL provided', 400);
-      // Only event images can be removed through this endpoint
-      if (!imageUrl.startsWith(EVENT_IMAGE_PREFIX) || !isValidBlobPath(imageUrl)) return jsonError(c, 'Invalid image URL', 400);
+    const imageUrl = c.req.query('imageUrl');
+    if (!imageUrl) throw HttpError.badRequest('No image URL provided');
+    // Only event images can be removed through this endpoint
+    if (!imageUrl.startsWith(EVENT_IMAGE_PREFIX) || !isValidBlobPath(imageUrl)) throw HttpError.badRequest('Invalid image URL');
 
-      if (await deleteBlob(db, imageUrl)) logger.debug(`Deleted event image: ${imageUrl}`);
-      return c.json({ success: true });
-    } catch (error) {
-      logger.error('Error deleting event image:', error);
-      return jsonError(c, 'Failed to delete image');
-    }
+    if (await deleteBlob(db, imageUrl)) logger.debug(`Deleted event image: ${imageUrl}`);
+    return c.json({ success: true });
   });
 
 function decodePath(pathname: string): string | null {

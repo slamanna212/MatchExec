@@ -8,6 +8,7 @@ import { logger } from '@/lib/logger/client';
 import { PageLayout } from '@/components/PageLayout';
 import { PageHeader } from '@/components/PageHeader';
 import { invalidateUiSettings } from '@/lib/ui-settings-client';
+import { apiGet, apiPut, errorMessage } from '@/lib/api';
 
 interface UISettings {
   auto_refresh_interval_seconds: number;
@@ -27,12 +28,8 @@ export default function UISettingsPage() {
     async function fetchSettings() {
       setLoading(true);
       try {
-        const response = await fetch('/api/settings');
-
-        if (response.ok) {
-          const data = await response.json();
-          form.setValues(data.ui);
-        }
+        const data = await apiGet<{ ui: UISettings }>('/api/settings');
+        form.setValues(data.ui);
       } catch (error) {
         logger.error('Error fetching settings:', error);
       } finally {
@@ -47,30 +44,17 @@ export default function UISettingsPage() {
     setSaving(true);
 
     try {
-      const response = await fetch('/api/settings/ui', {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(values),
+      await apiPut('/api/settings/ui', values, 'Failed to save UI settings.');
+      invalidateUiSettings();
+      notificationHelper.success({
+        title: 'Settings Saved',
+        message: 'UI settings saved successfully!'
       });
-
-      if (response.ok) {
-        invalidateUiSettings();
-        notificationHelper.success({
-          title: 'Settings Saved',
-          message: 'UI settings saved successfully!'
-        });
-      } else {
-        const errorData = await response.json();
-        notificationHelper.error({
-          title: 'Save Failed',
-          message: errorData.error || 'Failed to save UI settings.'
-        });
-      }
     } catch (error) {
       logger.error('Error saving UI settings:', error);
       notificationHelper.error({
-        title: 'Connection Error',
-        message: 'An error occurred while saving UI settings.'
+        title: 'Save Failed',
+        message: errorMessage(error, 'An error occurred while saving UI settings.')
       });
     } finally {
       setSaving(false);

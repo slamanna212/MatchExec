@@ -8,6 +8,8 @@ import { app } from './app';
 import { isDegraded } from './middleware/degraded';
 import { inflightRequests } from './middleware/maintenance';
 
+process.env.MATCHEXEC_LOG_SERVICE ??= 'web'; // tags this process's log lines
+
 export function resolvePort(env: Record<string, string | undefined> = process.env): number {
   const n = Number.parseInt(env.PORT ?? '', 10);
   if (Number.isFinite(n) && n > 0) return n;

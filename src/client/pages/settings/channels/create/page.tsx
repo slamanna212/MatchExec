@@ -17,6 +17,7 @@ import { PageHeader } from '@/components/PageHeader';
 import { logger } from '@/lib/logger/client';
 import { showSuccess, showError } from '@/lib/notifications';
 import { discordIdError } from '@/shared/discord-ids';
+import { apiPost, errorMessage } from '@/lib/api';
 
 interface CreateChannelForm {
   discord_channel_id: string;
@@ -97,25 +98,12 @@ export default function CreateChannelPage() {
     setLoading(true);
 
     try {
-      const response = await fetch('/api/channels', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          ...form.values,
-          channel_type: 'text'
-        }),
-      });
-
-      if (response.ok) {
-        showSuccess('Channel created successfully!');
-        navigate('/settings/discord');
-      } else {
-        const errorData = await response.json();
-        showError(errorData.error || 'Failed to create channel');
-      }
+      await apiPost('/api/channels', { ...form.values, channel_type: 'text' }, 'Failed to create channel');
+      showSuccess('Channel created successfully!');
+      navigate('/settings/discord');
     } catch (error) {
       logger.error('Error creating channel:', error);
-      showError('An error occurred while creating the channel');
+      showError(errorMessage(error, 'An error occurred while creating the channel'));
     } finally {
       setLoading(false);
     }

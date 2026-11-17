@@ -2,6 +2,7 @@ import type { Client } from 'discord.js';
 import { EmbedBuilder } from 'discord.js';
 import { logger } from '../../../src/lib/logger/server';
 import { isUnscheduled } from '../../../shared/schedule';
+import { parseHexColor, teamSideColor } from './embed-colors';
 
 /**
  * Sends a DM to a Discord user. Swallows errors silently if the user has DMs disabled.
@@ -11,16 +12,7 @@ export async function sendDM(client: Client, userId: string, embed: EmbedBuilder
     const user = await client.users.fetch(userId);
     await user.send({ embeds: [embed] });
   } catch {
-    logger.debug(`📵 Could not DM user ${userId} (DMs may be disabled)`);
-  }
-}
-
-function parseGameColor(gameColor: string | null | undefined): number {
-  if (!gameColor) return 0x5865F2;
-  try {
-    return parseInt(gameColor.replace('#', ''), 16);
-  } catch {
-    return 0x5865F2;
+    logger.debug(`Could not DM user ${userId} (DMs may be disabled)`);
   }
 }
 
@@ -36,7 +28,7 @@ export function buildSignupWelcomeEmbed(
   playerReminderMinutes: number | null | undefined,
   announcementUrl?: string | null
 ): EmbedBuilder {
-  const color = parseGameColor(gameColor);
+  const color = parseHexColor(gameColor);
   const eventType = isTournament ? 'Tournament' : 'Match';
 
   const eventDetailsLines = [
@@ -84,10 +76,7 @@ export function buildCommanderAssignedEmbed(
 ): EmbedBuilder {
   const isBlue = teamSide === 'blue';
   const isRed = teamSide === 'red';
-  let color: number;
-  if (isBlue) { color = 0x3498db; }
-  else if (isRed) { color = 0xe74c3c; }
-  else { color = parseGameColor(gameColor); }
+  const color = isBlue || isRed ? teamSideColor(teamSide) : parseHexColor(gameColor);
   let teamLabel: string;
   if (isBlue) { teamLabel = 'Blue'; }
   else if (isRed) { teamLabel = 'Red'; }

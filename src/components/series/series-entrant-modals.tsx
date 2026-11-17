@@ -16,6 +16,8 @@ import {
 } from './series-entrants-shared';
 import { MEMBER_ROLE_LABEL } from './series-entrants-shared';
 import type { SeriesSummary } from './series-shared';
+import { uploadImage } from '@/hooks/useImageUpload';
+import { apiGet } from '@/lib/api';
 
 const errorMessage = (err: unknown, fallback: string): string => (err instanceof Error ? err.message : fallback);
 
@@ -208,15 +210,10 @@ export function EntrantFormModal({
     setUploadingLogo(true);
     setError(null);
     try {
-      const body = new FormData();
-      body.append('image', file);
-      const res = await fetch('/api/upload/event-image', { method: 'POST', body });
-      const result = await res.json().catch(() => ({}));
-      if (!res.ok || !result.imageUrl) throw new Error(result.error || 'Failed to upload logo');
-      setLogoUrl(result.imageUrl);
+      setLogoUrl(await uploadImage(file));
     } catch (err) {
       logger.error('Error uploading entrant logo:', err);
-      setError(errorMessage(err, 'Failed to upload logo'));
+      setError(err instanceof Error && err.message ? err.message : 'Failed to upload logo');
     } finally {
       setUploadingLogo(false);
     }
@@ -507,8 +504,8 @@ export function CopyEntrantsModal({ opened, onClose, seriesId, entrantType, onCo
     const load = async () => {
       setLoading(true);
       try {
-        const res = await fetch('/api/series');
-        if (res.ok && !cancelled) setSources(((await res.json()) as { series?: SeriesSummary[] }).series ?? []);
+        const data = await apiGet<{ series?: SeriesSummary[] }>('/api/series');
+        if (!cancelled) setSources(data.series ?? []);
       } catch (err) {
         logger.error('Error loading series to copy from:', err);
       } finally {

@@ -29,15 +29,15 @@ import {
   enterMaintenance, exitMaintenance, pruneDeadWorkers, RESTORE_LOCK_ID, ROLLBACK_FAILED_REASON,
   setLocalState, setMaintenanceState, waitForQuiesce,
 } from './maintenance';
+import { DomainError } from '../shared/errors';
 
 export type RestoreStatusCode = 400 | 409 | 500;
 
-export class RestoreError extends Error {
+export class RestoreError extends DomainError {
   readonly rollbackFailed: boolean;
-  constructor(message: string, readonly status: RestoreStatusCode = 500, options?: { cause?: unknown; rollbackFailed?: boolean }) {
-    super(message, options?.cause === undefined ? undefined : { cause: options.cause });
+  constructor(message: string, status: RestoreStatusCode = 500, options?: { cause?: unknown; rollbackFailed?: boolean }) {
+    super(message, status, { cause: options?.cause });
     this.rollbackFailed = options?.rollbackFailed ?? false;
-    this.name = 'RestoreError';
   }
 }
 

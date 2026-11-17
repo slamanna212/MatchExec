@@ -14,6 +14,8 @@ import { modals } from '@mantine/modals';
 import type { TournamentWithGameDetails } from '@/shared/types';
 import { StageRing } from '../StageRing';
 import { SeriesMembershipRow } from '../series/SeriesMembershipRow';
+import { nextTransition, transitionColor } from '@/lib/status-meta';
+import { formatDateTime } from '@/lib/format-date';
 
 // Use shared type as local alias
 type TournamentWithGame = TournamentWithGameDetails;
@@ -21,7 +23,6 @@ type TournamentWithGame = TournamentWithGameDetails;
 interface TournamentInfoPanelProps {
   tournament: TournamentWithGame;
   hasBracket: boolean;
-  parseDbTimestamp: (timestamp: string | null | undefined) => Date | null;
   onAssignTeams: () => void;
   onDelete: () => void;
   onEdit: () => void;
@@ -33,7 +34,6 @@ interface TournamentInfoPanelProps {
 export function TournamentInfoPanel({
   tournament,
   hasBracket,
-  parseDbTimestamp,
   onAssignTeams,
   onDelete,
   onEdit,
@@ -52,7 +52,7 @@ export function TournamentInfoPanel({
         </Text>
       ),
       labels: { confirm: 'Close Signups', cancel: 'Cancel' },
-      confirmProps: { color: 'orange' },
+      confirmProps: { color: transitionColor('assign') },
       onConfirm: () => onStatusTransition('assign'),
     });
   };
@@ -72,7 +72,7 @@ export function TournamentInfoPanel({
         </Text>
       ),
       labels: { confirm: advanceLabel, cancel: 'Cancel' },
-      confirmProps: { color: 'green' },
+      confirmProps: { color: transitionColor('battle') },
       onConfirm: () => { void onProgressTournament(); },
     });
   };
@@ -86,27 +86,29 @@ export function TournamentInfoPanel({
         </Text>
       ),
       labels: { confirm: 'End Tournament', cancel: 'Cancel' },
-      confirmProps: { color: 'red' },
+      confirmProps: { color: transitionColor('complete') },
       onConfirm: () => onStatusTransition('complete'),
     });
   };
 
-  /** Primary (filled, full-width) next-step action for the current status. */
-  const getPrimaryAction = (): { label: string; onClick: () => void; disabled?: boolean; title?: string } | null => {
+  /** Primary (filled, full-width) next-step action for the current status (labels and colours from status-meta). */
+  const getPrimaryAction = (): { label: string; color: string; onClick: () => void; disabled?: boolean; title?: string } | null => {
+    const next = nextTransition('tournament', tournament.status);
+    if (!next) return null;
     switch (tournament.status) {
-      case 'created': return { label: 'Open Signups', onClick: () => onStatusTransition('gather') };
-      case 'gather': return { label: 'Close Signups', onClick: confirmCloseSignups };
+      case 'gather': return { label: next.label, color: next.color, onClick: confirmCloseSignups };
       case 'assign': return hasBracket
-        ? { label: 'Start Tournament', onClick: () => onStatusTransition('battle') }
-        : { label: 'Generate Bracket', onClick: () => { void onGenerateBracket(); } };
+        ? { label: next.label, color: next.color, onClick: () => onStatusTransition('battle') }
+        : { label: 'Generate Bracket', color: transitionColor('gather'), onClick: () => { void onGenerateBracket(); } };
       case 'battle': return {
         label: advanceLabel,
+        color: transitionColor('battle'),
         onClick: confirmNextRound,
         // Only disable when the server explicitly says it cannot advance; with no hint (older server) stay clickable.
         disabled: hint ? !hint.canAdvance : false,
         title: hint && !hint.canAdvance ? (hint.reason ?? undefined) : undefined,
       };
-      default: return null;
+      default: return { label: next.label, color: next.color, onClick: () => onStatusTransition(next.status) };
     }
   };
 
@@ -190,14 +192,7 @@ export function TournamentInfoPanel({
               <Group justify="space-between">
                 <Text size="sm" fw={500} c="dimmed">Start Date:</Text>
                 <Text size="sm">
-                  {parseDbTimestamp(tournament.start_time)?.toLocaleString('en-US', {
-                    year: 'numeric',
-                    month: 'numeric',
-                    day: 'numeric',
-                    hour: 'numeric',
-                    minute: '2-digit',
-                    hour12: true
-                  }) || 'N/A'}
+                  {formatDateTime(tournament.start_time)}
                 </Text>
               </Group>
             )}
@@ -205,14 +200,7 @@ export function TournamentInfoPanel({
             <Group justify="space-between">
               <Text size="sm" fw={500} c="dimmed">Created:</Text>
               <Text size="sm">
-                {parseDbTimestamp(tournament.created_at)?.toLocaleString('en-US', {
-                  year: 'numeric',
-                  month: 'numeric',
-                  day: 'numeric',
-                  hour: 'numeric',
-                  minute: '2-digit',
-                  hour12: true
-                }) || 'N/A'}
+                {formatDateTime(tournament.created_at)}
               </Text>
             </Group>
 
@@ -220,14 +208,7 @@ export function TournamentInfoPanel({
               <Group justify="space-between">
                 <Text size="sm" fw={500} c="dimmed">Completed:</Text>
                 <Text size="sm">
-                  {parseDbTimestamp(tournament.updated_at)?.toLocaleString('en-US', {
-                    year: 'numeric',
-                    month: 'numeric',
-                    day: 'numeric',
-                    hour: 'numeric',
-                    minute: '2-digit',
-                    hour12: true
-                  }) || 'N/A'}
+                  {formatDateTime(tournament.updated_at)}
                 </Text>
               </Group>
             )}
@@ -247,7 +228,7 @@ export function TournamentInfoPanel({
             <Stack gap="xs">
               {primary && (
                 <>
-                  <Button variant="filled" color="violet" fullWidth onClick={primary.onClick} disabled={primary.disabled}>
+                  <Button variant="filled" color={primary.color} fullWidth onClick={primary.onClick} disabled={primary.disabled}>
                     {primary.label}
                   </Button>
                   {primary.disabled && primary.title && <Text size="xs" c="dimmed" ta="center">{primary.title}</Text>}

@@ -3,10 +3,9 @@ import { Link } from 'react-router';
 import { Anchor, Group, Text } from '@mantine/core';
 import { IconTrophy } from '@tabler/icons-react';
 
-export interface SeriesRef {
-  id: string;
-  name: string;
-}
+import type { SeriesRef } from '@/shared/types';
+
+export type { SeriesRef };
 
 /**
  * Compact "part of series" line for match/tournament cards. Each series name

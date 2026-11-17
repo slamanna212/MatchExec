@@ -1,4 +1,4 @@
-import { Card, Text, Stack, Group, Button, useMantineColorScheme, SimpleGrid, Table, Badge, Avatar, Skeleton } from '@mantine/core';
+import { Card, Text, Stack, Group, Button, useMantineColorScheme, SimpleGrid, Table, Avatar, Skeleton } from '@mantine/core';
 import { useNavigate } from 'react-router';
 import { useEffect, useState, useMemo } from 'react';
 import type { JSX } from 'react';
@@ -10,7 +10,9 @@ import { logger } from '@/lib/logger/client';
 import { StageRing } from './StageRing';
 import { PageLayout } from './PageLayout';
 import { PageHeader } from './PageHeader';
-import { isUnscheduled, UNSCHEDULED_LABEL } from '@/shared/schedule';
+import { StatusBadge } from './shared/StatusBadge';
+import { formatMonthDayTime } from '@/lib/format-date';
+import { apiGet } from '@/lib/api';
 import { buildMissionControlRows, type MatchItem, type SeriesItem, type TournamentItem } from './mission-control-rows';
 
 interface Stats {
@@ -26,37 +28,6 @@ interface StatItem {
   color: string;
 }
 
-function getStatusBadge(status: string) {
-  switch (status) {
-    case 'battle':
-      return (
-        <Badge color="orange" variant="filled" size="sm" style={{ overflow: 'visible' }}>
-          <span className="live-pulse-dot" style={{ color: 'white' }} />
-          Battle
-        </Badge>
-      );
-    case 'gather':
-      return <Badge color="green" variant="filled" size="sm">Signups Open</Badge>;
-    case 'assign':
-      return <Badge color="yellow" variant="filled" size="sm">Assigning</Badge>;
-    case 'created':
-      return <Badge color="gray" variant="filled" size="sm">Created</Badge>;
-    case 'registration':
-      return <Badge color="green" variant="filled" size="sm">Registration</Badge>;
-    case 'active':
-      return <Badge color="violet" variant="filled" size="sm">Active</Badge>;
-    default:
-      return <Badge color="gray" variant="light" size="sm">{status}</Badge>;
-  }
-}
-
-function formatDate(dateStr?: string) {
-  if (!dateStr) return '—';
-  if (isUnscheduled(dateStr)) return UNSCHEDULED_LABEL;
-  const date = new Date(dateStr);
-  return date.toLocaleDateString(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
-}
-
 export function HomePage(): JSX.Element {
   const navigate = useNavigate();
   const { colorScheme } = useMantineColorScheme();
@@ -68,11 +39,11 @@ export function HomePage(): JSX.Element {
 
   useEffect(() => {
     Promise.all([
-      fetch('/api/stats').then(res => res.json()),
-      fetch('/api/matches').then(res => res.json()),
-      fetch('/api/tournaments').then(res => res.json()),
+      apiGet<Stats>('/api/stats'),
+      apiGet<MatchItem[]>('/api/matches'),
+      apiGet<TournamentItem[]>('/api/tournaments'),
       // A failed series request only drops the series rows; matches and tournaments still show.
-      fetch('/api/series?status=created,registration,active').then(res => res.json()).catch((err: unknown) => {
+      apiGet<{ series?: SeriesItem[] }>('/api/series?status=created,registration,active').catch((err: unknown) => {
         logger.error('Failed to load series for homepage:', err);
         return { series: [] };
       }),
@@ -213,13 +184,13 @@ export function HomePage(): JSX.Element {
                           <StageRing status={row.status} gameColor={row.game_color} type={row.type} size={28} thickness={3} />
                         )}
                       </Table.Td>
-                      <Table.Td className="hidden md:table-cell">{getStatusBadge(row.status)}</Table.Td>
+                      <Table.Td className="hidden md:table-cell"><StatusBadge status={row.status} variant="filled" live={row.status === 'battle' || row.status === 'active'} /></Table.Td>
                       <Table.Td className="hidden md:table-cell" style={{ textAlign: 'center' }}>
                         <Text size="sm" c="dimmed">
                           {row.participant_count ?? 0}{row.max_participants ? `/${row.max_participants}` : ''}
                         </Text>
                       </Table.Td>
-                      <Table.Td className="hidden md:table-cell"><Text size="sm" c="dimmed">{formatDate(row.start_time)}</Text></Table.Td>
+                      <Table.Td className="hidden md:table-cell"><Text size="sm" c="dimmed">{formatMonthDayTime(row.start_time, '—')}</Text></Table.Td>
                     </Table.Tr>
                   ))
                 ) : null}

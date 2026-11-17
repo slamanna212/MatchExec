@@ -130,7 +130,9 @@ describe('POST /api/matches', () => {
 
   it('still accepts an empty JSON body where routes treat it as {}', async () => {
     const res = await appRequest('/api/matches/anything/transition', { method: 'POST', body: '', headers: { 'content-type': 'application/json' } });
-    expect(res.status).not.toBe(400);
+    // The body reaches the route as {} and fails the route's own validation, not the JSON parse.
+    expect(res.status).toBe(400);
+    expect(res.data).toEqual({ error: 'Invalid status provided' });
   });
 });
 

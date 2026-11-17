@@ -5,6 +5,7 @@
  */
 import { useEffect, useState } from 'react';
 import { logger } from '@/lib/logger/client';
+import { apiGet } from './api';
 
 export interface UiSettingsResponse {
   auto_refresh_interval_seconds?: number;
@@ -17,11 +18,7 @@ let pending: Promise<UiSettingsResponse> | null = null;
 
 /** The UI settings (fetched once, then shared). Resolves to `{}` when the request fails; a failure is not cached. */
 export function getUiSettings(): Promise<UiSettingsResponse> {
-  pending ??= fetch('/api/settings/ui')
-    .then(async (res) => {
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      return (await res.json()) as UiSettingsResponse;
-    })
+  pending ??= apiGet<UiSettingsResponse>('/api/settings/ui')
     .catch((error: unknown) => {
       logger.error('Error fetching UI settings:', error);
       pending = null;

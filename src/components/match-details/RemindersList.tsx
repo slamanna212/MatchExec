@@ -19,7 +19,6 @@ interface RemindersListProps {
   reminders: ReminderData[];
   loading: boolean;
   matchStatus?: string;
-  parseDbTimestamp: (timestamp: string | null | undefined) => Date | null;
   showDescription?: boolean;
 }
 
@@ -27,7 +26,6 @@ export function RemindersList({
   reminders,
   loading,
   matchStatus,
-  parseDbTimestamp,
   showDescription = true
 }: RemindersListProps): JSX.Element {
   if (loading) {
@@ -62,7 +60,6 @@ export function RemindersList({
         <ReminderCard
           key={reminder.id}
           reminder={reminder}
-          parseDbTimestamp={parseDbTimestamp}
           showDescription={showDescription}
         />
       ))}

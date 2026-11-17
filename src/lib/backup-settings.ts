@@ -3,7 +3,7 @@
  * the SQLite importer needs no new mapping):
  *
  *   backup_auto_enabled          'true' | 'false'   (absent: on for the embedded database, off for an external DATABASE_URL)
- *   backup_schedule              cron expression    (default `0 4 * * *`, evaluated in the container's TZ)
+ *   backup_schedule              cron expression    (default `0 4 * * *`, evaluated in UTC like every scheduler job)
  *   backup_retention_daily       integer            (default 14)
  *   backup_retention_weekly      integer            (default 4)
  *   backup_last_run_at / _status / _size / _file / _error   written after every automatic or "Back up now" run
@@ -12,6 +12,7 @@ import * as cron from 'node-cron';
 import { DEFAULT_RETENTION, isEmbeddedDatabase } from '../../lib/backup';
 import { db as defaultDb, type Executor } from '../../lib/db';
 import { getAppSettings, setAppSetting } from './settings';
+import { DomainError } from '../../shared/errors';
 
 export const DEFAULT_BACKUP_CRON = '0 4 * * *';
 
@@ -88,7 +89,11 @@ export interface BackupSettingsPatch {
   retention?: { daily?: number; weekly?: number };
 }
 
-export class BackupSettingsError extends Error {}
+export class BackupSettingsError extends DomainError {
+  constructor(message: string) {
+    super(message, 400);
+  }
+}
 
 export async function updateBackupSettings(patch: BackupSettingsPatch, ex: Executor = defaultDb): Promise<void> {
   if (patch.schedule !== undefined) {

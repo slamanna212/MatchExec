@@ -9,10 +9,7 @@ import {
 import type { SeriesEventView } from './series-shared';
 import { versusLine } from './series-schedule-helpers';
 import classes from './series-event-row.module.css';
-
-const TARGET_STATUS_COLOR: Record<string, string> = {
-  created: 'gray', gather: 'blue', assign: 'orange', battle: 'green', complete: 'teal', cancelled: 'red',
-};
+import { StatusBadge } from '@/components/shared/StatusBadge';
 
 function EntrantsLine({ event }: { event: SeriesEventView }): JSX.Element | null {
   const versus = versusLine(event);
@@ -109,9 +106,7 @@ export function SeriesEventRow({ event, isNext, ready, actions }: SeriesEventRow
         ) : (
           <>
             {event.target_status && (
-              <Badge size="sm" variant="light" color={TARGET_STATUS_COLOR[event.target_status] ?? 'gray'} visibleFrom="xs" style={{ flexShrink: 0 }}>
-                {event.target_status}
-              </Badge>
+              <StatusBadge status={event.target_status} visibleFrom="xs" style={{ flexShrink: 0 }} />
             )}
             <Box visibleFrom="sm" style={{ flexShrink: 0 }}>
               <StageRing status={event.target_status ?? undefined} type={event.event_type} gameColor={color} size={40} thickness={4} />

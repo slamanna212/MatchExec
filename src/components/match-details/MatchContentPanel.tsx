@@ -15,6 +15,7 @@ import { ParticipantsList } from './ParticipantsList';
 import { RemindersList } from './RemindersList';
 import { MapResultsSection } from './MapResultsSection';
 import { StatsVisualization } from '@/components/stats/StatsVisualization';
+import { apiGet } from '@/lib/api';
 
 function MapsTabContent({
   maps,
@@ -196,7 +197,6 @@ interface MatchContentPanelProps {
   mapDetails: {[key: string]: {name: string, imageUrl?: string, modeName?: string, location?: string, note?: string}};
   mapNotes: {[key: string]: string};
   signupConfig: SignupConfig | null;
-  parseDbTimestamp: (timestamp: string | null | undefined) => Date | null;
   formatMapName: (mapId: string) => string;
 
   // Match games
@@ -223,7 +223,6 @@ export function MatchContentPanel({
   mapDetails,
   mapNotes,
   signupConfig,
-  parseDbTimestamp,
   formatMapName,
   matchGames,
   gamesLoading: _gamesLoading = false,
@@ -244,9 +243,8 @@ export function MatchContentPanel({
   const [statsEnabled, setStatsEnabled] = useState(false);
 
   useEffect(() => {
-    fetch('/api/settings/stats')
-      .then(r => r.json())
-      .then((data: { enabled?: boolean }) => setStatsEnabled(data.enabled ?? false))
+    apiGet<{ enabled?: boolean }>('/api/settings/stats')
+      .then((data) => setStatsEnabled(data.enabled ?? false))
       .catch(() => setStatsEnabled(false));
   }, []);
 
@@ -305,7 +303,6 @@ export function MatchContentPanel({
             matchStatus={match.status}
             scoringType={match.scoring_type ?? 'Normal'}
             signupConfig={signupConfig}
-            parseDbTimestamp={parseDbTimestamp}
           />
         )}
 
@@ -328,7 +325,6 @@ export function MatchContentPanel({
             reminders={reminders}
             loading={remindersLoading}
             matchStatus={match.status}
-            parseDbTimestamp={parseDbTimestamp}
             showDescription={true}
           />
         )}

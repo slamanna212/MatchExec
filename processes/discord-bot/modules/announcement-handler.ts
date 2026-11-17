@@ -30,15 +30,28 @@ import {
   DISCORD_MAX_FIELDS
 } from './announcement-helpers';
 import type { WinnerKind } from './announcement-helpers';
-import { safePublicPath, capTitle } from './utils';
+import { safePublicPath, capTitle, embedMessage, getChannelsForNotificationType, sendToChannels, type EmbedMessage } from './utils';
+import { EMBED_COLORS, parseHexColor } from './embed-colors';
 import { loadImage, imageExtension } from '../utils/image-source';
 import { cleanMapId } from '../../../src/lib/utils/map-utils';
 import { db as pgDb } from '../../../lib/db';
 import { findMapByIdOrName, findMapByIdPattern, getGameDisplay, getMode } from '../../../src/lib/games';
-import { listChannelsForNotification } from '../../../src/lib/discord-channels';
 import { getAnnouncementMessage } from '../../../src/lib/discord-messages';
 import { getMapNotes, getMatch, listMatchGameStatuses } from '../../../src/lib/matches';
 import { findSeriesForMatch } from '../../../src/lib/series';
+import type { EventAnnouncementData } from '../../../shared/discord-announcements';
+
+/** A timed reminder post (`_timingInfo` is how long before the start it goes out). */
+export interface TimedReminderData {
+  id: string;
+  name: string;
+  description: string;
+  game_id: string;
+  game_name?: string;
+  start_date: string;
+  event_image_url?: string;
+  _timingInfo: { value: number; unit: 'minutes' | 'hours' | 'days' };
+}
 
 export class AnnouncementHandler {
   constructor(
@@ -80,20 +93,8 @@ export class AnnouncementHandler {
     row: ActionRowBuilder<ButtonBuilder>,
     attachment: AttachmentBuilder | undefined,
     mentionText: string
-  ): {
-    content: string;
-    embeds: EmbedBuilder[];
-    components: ActionRowBuilder<ButtonBuilder>[];
-    files?: AttachmentBuilder[];
-  } {
-    const messageOptions = {
-      content: mentionText,
-      embeds: [embed],
-      components: [row],
-      ...(attachment ? { files: [attachment] } : {})
-    };
-
-    return messageOptions;
+  ): EmbedMessage {
+    return embedMessage(embed, { content: mentionText, components: [row], attachment });
   }
 
   /**
@@ -101,59 +102,22 @@ export class AnnouncementHandler {
    */
   private async sendAnnouncementToChannels(
     announcementChannels: DiscordChannel[],
-    messageOptions: {
-      content: string;
-      embeds: EmbedBuilder[];
-      components: ActionRowBuilder<ButtonBuilder>[];
-      files?: AttachmentBuilder[];
-    }
+    messageOptions: EmbedMessage
   ): Promise<{ successCount: number; mainMessage: Message | null }> {
-    let successCount = 0;
-    let mainMessage: Message | null = null;
-
-    for (const channelConfig of announcementChannels) {
-      try {
-        const announcementChannel = await this.client.channels.fetch(channelConfig.discord_channel_id);
-
-        if (announcementChannel?.isTextBased() && 'send' in announcementChannel) {
-          const message = await announcementChannel.send(messageOptions);
-
-          if (!mainMessage) {
-            mainMessage = message;
-          }
-
-          successCount++;
-        }
-      } catch (error) {
-        logger.error(`❌ Failed to send announcement to channel ${channelConfig.discord_channel_id}:`, error);
-      }
-    }
-
-    return { successCount, mainMessage };
+    const { successCount, messages } = await sendToChannels(this.client, announcementChannels, messageOptions, 'announcement');
+    return { successCount, mainMessage: messages[0] ?? null };
   }
 
-  async postEventAnnouncement(eventData: {
-    id: string;
-    name: string;
-    description: string;
-    game_id: string;
-    type: 'competitive' | 'casual';
-    maps?: string[];
-    max_participants: number;
-    guild_id: string;
-    livestream_link?: string;
-    event_image_url?: string;
-    start_date?: string;
-  }) {
+  async postEventAnnouncement(eventData: EventAnnouncementData) {
     if (!this.client.isReady()) {
-      logger.warning('⚠️ Bot not ready');
+      logger.warning('Bot not ready');
       return false;
     }
 
-    const announcementChannels = await this.getChannelsForNotificationType('announcements');
+    const announcementChannels = await getChannelsForNotificationType('announcements');
 
     if (announcementChannels.length === 0) {
-      logger.warning('⚠️ No channels configured for announcements');
+      logger.warning('No channels configured for announcements');
       return false;
     }
 
@@ -181,15 +145,10 @@ export class AnnouncementHandler {
 
       // Only add signup button for matches with open signups (not tournament or series matches)
       const mentionText = this.getMentionText();
-      let messageOptions;
+      let messageOptions: EmbedMessage;
       if (isTournamentMatch || isSeriesMatch) {
         // No signup button: participants are assigned from the bracket / series roster
-        messageOptions = {
-          content: mentionText,
-          embeds: [embed],
-          components: [],
-          ...(attachment ? { files: [attachment] } : {})
-        };
+        messageOptions = embedMessage(embed, { content: mentionText, components: [], attachment });
       } else {
         const row = this.createSignupButton(eventData.id);
         messageOptions = this.prepareAnnouncementMessageOptions(embed, row, attachment, mentionText);
@@ -198,14 +157,14 @@ export class AnnouncementHandler {
       const { successCount, mainMessage } = await this.sendAnnouncementToChannels(announcementChannels, messageOptions);
 
       if (successCount === 0) {
-        logger.error('❌ Failed to send announcement to any channels');
+        logger.error('Failed to send announcement to any channels');
         return false;
       }
 
       return { success: true, mainMessage, successCount };
 
     } catch (error) {
-      logger.error('❌ Error posting event announcement:', error);
+      logger.error('Error posting event announcement:', error);
       return false;
     }
   }
@@ -247,20 +206,13 @@ export class AnnouncementHandler {
         
         const mapEmbedData = await this.createMapEmbed(gameId, mapIdentifier, mapNumber, mapNote);
         if (mapEmbedData) {
-          const messageOptions: {
-            embeds: EmbedBuilder[];
-            files?: AttachmentBuilder[];
-          } = { embeds: [mapEmbedData.embed] };
-          if (mapEmbedData.attachment) {
-            messageOptions.files = [mapEmbedData.attachment];
-          }
-          await thread.send(messageOptions);
+          await thread.send(embedMessage(mapEmbedData.embed, { attachment: mapEmbedData.attachment }));
         }
       }
 
       return thread;
     } catch (error) {
-      logger.error('❌ Error creating maps thread:', error);
+      logger.error('Error creating maps thread:', error);
       return null;
     }
   }
@@ -307,17 +259,14 @@ export class AnnouncementHandler {
     type: string
   ): Promise<{ gameName: string; gameColor: number }> {
     let gameName = gameId;
-    let gameColor = type === 'competitive' ? 0xff6b35 : 0x4caf50;
+    let gameColor: number = type === 'competitive' ? EMBED_COLORS.competitive : EMBED_COLORS.casual;
 
     try {
       const gameData = await getGameDisplay(pgDb, gameId);
 
       if (gameData) {
         gameName = gameData.name;
-        if (gameData.color) {
-          const colorHex = gameData.color.replace('#', '');
-          gameColor = parseInt(colorHex, 16);
-        }
+        gameColor = parseHexColor(gameData.color, gameColor);
       }
     } catch (error) {
       logger.error('Error fetching game data:', error);
@@ -416,12 +365,12 @@ export class AnnouncementHandler {
         const attachment = new AttachmentBuilder(image.buffer, { name: fileName });
         embed.setImage(`attachment://${fileName}`);
 
-        logger.debug(`✅ Created image attachment: ${fileName} (${image.buffer.length} bytes)`);
+        logger.debug(`Created image attachment: ${fileName} (${image.buffer.length} bytes)`);
         return attachment;
       }
-      logger.warning(`⚠️ Event image not found: ${eventImageUrl}`);
+      logger.warning(`Event image not found: ${eventImageUrl}`);
     } catch (error) {
-      logger.error(`❌ Error handling event image ${eventImageUrl}:`, error);
+      logger.error(`Error handling event image ${eventImageUrl}:`, error);
     }
 
     return undefined;
@@ -473,7 +422,7 @@ export class AnnouncementHandler {
       embed: new EmbedBuilder()
         .setTitle(capTitle(title))
         .setDescription('Map details not available')
-        .setColor(0x95a5a6)
+        .setColor(EMBED_COLORS.muted)
     };
   }
 
@@ -496,13 +445,11 @@ export class AnnouncementHandler {
   private async fetchGameColor(gameId: string): Promise<number> {
     try {
       const gameData = await getGameDisplay(pgDb, gameId);
-      if (gameData?.color) {
-        return parseInt(gameData.color.replace('#', ''), 16);
-      }
+      return parseHexColor(gameData?.color, EMBED_COLORS.muted);
     } catch (error) {
       logger.error('Error fetching game color for map embed:', error);
     }
-    return 0x95a5a6; // default gray
+    return EMBED_COLORS.muted;
   }
 
   /**
@@ -542,7 +489,7 @@ export class AnnouncementHandler {
     try {
       const imagePath = safePublicPath(imageUrl);
       if (!imagePath) {
-        logger.error(`❌ Invalid image path rejected: ${imageUrl}`);
+        logger.error(`Invalid image path rejected: ${imageUrl}`);
         return null;
       }
 
@@ -551,7 +498,7 @@ export class AnnouncementHandler {
         const imageBuffer = await fs.promises.readFile(imagePath);
 
         if (!imageBuffer || imageBuffer.length === 0) {
-          logger.error(`❌ Map image buffer is empty for ${mapName}`);
+          logger.error(`Map image buffer is empty for ${mapName}`);
           return null;
         }
 
@@ -594,52 +541,18 @@ export class AnnouncementHandler {
     }
   }
 
-  private async getChannelsForNotificationType(notificationType: 'announcements' | 'reminders' | 'match_start' | 'signup_updates' | 'health_alerts'): Promise<DiscordChannel[]> {
-    try {
-      const channels = await listChannelsForNotification(pgDb, notificationType);
 
-      return channels.map(channel => ({
-        id: channel.id,
-        discord_channel_id: channel.discord_channel_id,
-        channel_name: channel.channel_name ?? undefined,
-        channel_type: channel.channel_type as 'text' | 'voice',
-        send_announcements: channel.send_announcements,
-        send_reminders: channel.send_reminders,
-        send_match_start: channel.send_match_start,
-        send_signup_updates: channel.send_signup_updates,
-        send_health_alerts: channel.send_health_alerts,
-        send_series_updates: channel.send_series_updates,
-        last_name_refresh: channel.last_name_refresh?.toISOString(),
-        created_at: channel.created_at.toISOString(),
-        updated_at: channel.updated_at.toISOString()
-      }));
-
-    } catch (error) {
-      logger.error(`Error fetching channels for ${notificationType}:`, error);
-      return [];
-    }
-  }
-
-  async postTimedReminder(eventData: {
-    id: string;
-    name: string;
-    description: string;
-    game_id: string;
-    game_name?: string;
-    start_date: string;
-    event_image_url?: string;
-    _timingInfo: { value: number; unit: 'minutes' | 'hours' | 'days' };
-  }) {
+  async postTimedReminder(eventData: TimedReminderData) {
     if (!this.client.isReady()) {
-      logger.warning('⚠️ Bot not ready');
+      logger.warning('Bot not ready');
       return false;
     }
 
     // Get channels configured for reminders (not announcements)
-    const reminderChannels = await this.getChannelsForNotificationType('reminders');
+    const reminderChannels = await getChannelsForNotificationType('reminders');
     
     if (reminderChannels.length === 0) {
-      logger.warning('⚠️ No channels configured for reminders');
+      logger.warning('No channels configured for reminders');
       return false;
     }
 
@@ -647,49 +560,18 @@ export class AnnouncementHandler {
       // Create reminder embed
       const { embed, attachment } = await this.createTimedReminderEmbed(eventData);
 
-      // No mention text for reminders - they're just notifications
-      const messageOptions: {
-        content?: string;
-        embeds: EmbedBuilder[];
-        components?: ActionRowBuilder<ButtonBuilder>[];
-        files?: AttachmentBuilder[];
-      } = {
-        embeds: [embed]
-      };
-
-      // Add attachment if image exists
-      if (attachment) {
-        messageOptions.files = [attachment];
-      }
-
-      let successCount = 0;
-      let firstMessageId: string | undefined;
-
-      // Send to all configured reminder channels
-      for (const channelConfig of reminderChannels) {
-        try {
-          const reminderChannel = await this.client.channels.fetch(channelConfig.discord_channel_id);
-
-          if (reminderChannel?.isTextBased() && 'send' in reminderChannel) {
-            // Send reminder
-            const sent = await reminderChannel.send(messageOptions);
-            firstMessageId ??= sent?.id;
-            successCount++;
-          }
-        } catch (error) {
-          logger.error(`❌ Failed to send timed reminder to channel ${channelConfig.discord_channel_id}:`, error);
-        }
-      }
+      const { successCount, messages } = await sendToChannels(this.client, reminderChannels, embedMessage(embed, { attachment }), 'timed reminder');
+      const firstMessageId = messages[0]?.id;
 
       if (successCount === 0) {
-        logger.error('❌ Failed to send timed reminder to any channels');
+        logger.error('Failed to send timed reminder to any channels');
         return false;
       }
 
       return { success: true, successCount, messageId: firstMessageId };
 
     } catch (error) {
-      logger.error('❌ Error posting timed reminder:', error);
+      logger.error('Error posting timed reminder:', error);
       return false;
     }
   }
@@ -701,7 +583,7 @@ export class AnnouncementHandler {
     if (gameName) {
       return {
         gameName: gameName || gameId,
-        gameColor: 0x3498db
+        gameColor: EMBED_COLORS.info
       };
     }
 
@@ -709,14 +591,13 @@ export class AnnouncementHandler {
       const gameData = await getGameDisplay(pgDb, gameId);
 
       if (gameData) {
-        const color = gameData.color ? parseInt(gameData.color.replace('#', ''), 16) : 0x3498db;
-        return { gameName: gameData.name, gameColor: color };
+        return { gameName: gameData.name, gameColor: parseHexColor(gameData.color, EMBED_COLORS.info) };
       }
     } catch (error) {
       logger.error('Error fetching game data for reminder:', error);
     }
 
-    return { gameName: gameId, gameColor: 0x3498db };
+    return { gameName: gameId, gameColor: EMBED_COLORS.info };
   }
 
   /**
@@ -774,24 +655,15 @@ export class AnnouncementHandler {
           name: `reminder_image.${imageExtension(image)}`
         });
       }
-      logger.warning(`⚠️ Reminder image not found: ${imageUrl}`);
+      logger.warning(`Reminder image not found: ${imageUrl}`);
     } catch (error) {
-      logger.error(`❌ Error handling reminder image ${imageUrl}:`, error);
+      logger.error(`Error handling reminder image ${imageUrl}:`, error);
     }
 
     return undefined;
   }
 
-  private async createTimedReminderEmbed(eventData: {
-    id: string;
-    name: string;
-    description: string;
-    game_id: string;
-    game_name?: string;
-    start_date: string;
-    event_image_url?: string;
-    _timingInfo: { value: number; unit: 'minutes' | 'hours' | 'days' };
-  }): Promise<{ embed: EmbedBuilder; attachment?: AttachmentBuilder }> {
+  private async createTimedReminderEmbed(eventData: TimedReminderData): Promise<{ embed: EmbedBuilder; attachment?: AttachmentBuilder }> {
     const { gameName, gameColor } = await this.fetchReminderGameData(eventData.game_id, eventData.game_name);
     const timeAwayText = this.formatTimeAwayText(eventData._timingInfo);
 
@@ -817,29 +689,17 @@ export class AnnouncementHandler {
     return { embed, attachment };
   }
 
-  async postMatchStartAnnouncement(eventData: {
-    id: string;
-    name: string;
-    description: string;
-    game_id: string;
-    type: 'competitive' | 'casual';
-    maps?: string[];
-    max_participants: number;
-    guild_id: string;
-    livestream_link?: string;
-    event_image_url?: string;
-    start_date?: string;
-  }) {
+  async postMatchStartAnnouncement(eventData: EventAnnouncementData) {
     if (!this.client.isReady()) {
-      logger.warning('⚠️ Bot not ready');
+      logger.warning('Bot not ready');
       return false;
     }
 
     // Get channels configured for match start notifications
-    const matchStartChannels = await this.getChannelsForNotificationType('match_start');
+    const matchStartChannels = await getChannelsForNotificationType('match_start');
     
     if (matchStartChannels.length === 0) {
-      logger.warning('⚠️ No channels configured for match start notifications');
+      logger.warning('No channels configured for match start notifications');
       return false;
     }
 
@@ -847,66 +707,23 @@ export class AnnouncementHandler {
       // Create match start embed
       const { embed, attachment } = await this.createMatchStartEmbed(eventData);
 
-      // Build message options
-      const messageOptions: {
-        content?: string;
-        embeds: EmbedBuilder[];
-        components?: ActionRowBuilder<ButtonBuilder>[];
-        files?: AttachmentBuilder[];
-      } = {
-        embeds: [embed]
-      };
-
-      // Add attachment if image exists
-      if (attachment) {
-        messageOptions.files = [attachment];
-      }
-
-      let successCount = 0;
-      let firstMessageId: string | undefined;
-
-      // Send to all configured match start channels
-      for (const channelConfig of matchStartChannels) {
-        try {
-          const matchStartChannel = await this.client.channels.fetch(channelConfig.discord_channel_id);
-
-          if (matchStartChannel?.isTextBased() && 'send' in matchStartChannel) {
-            // Send match start announcement
-            const sent = await matchStartChannel.send(messageOptions);
-            firstMessageId ??= sent?.id;
-            successCount++;
-          }
-        } catch (error) {
-          logger.error(`❌ Failed to send match start announcement to channel ${channelConfig.discord_channel_id}:`, error);
-        }
-      }
+      const { successCount, messages } = await sendToChannels(this.client, matchStartChannels, embedMessage(embed, { attachment }), 'match start announcement');
+      const firstMessageId = messages[0]?.id;
 
       if (successCount === 0) {
-        logger.error('❌ Failed to send match start announcement to any channels');
+        logger.error('Failed to send match start announcement to any channels');
         return false;
       }
 
       return { success: true, successCount, messageId: firstMessageId };
 
     } catch (error) {
-      logger.error('❌ Error posting match start announcement:', error);
+      logger.error('Error posting match start announcement:', error);
       return false;
     }
   }
 
-  private async createMatchStartEmbed(eventData: {
-    id: string;
-    name: string;
-    description: string;
-    game_id: string;
-    type: 'competitive' | 'casual';
-    maps?: string[];
-    max_participants: number;
-    guild_id: string;
-    livestream_link?: string;
-    event_image_url?: string;
-    start_date?: string;
-  }): Promise<{ embed: EmbedBuilder; attachment?: AttachmentBuilder }> {
+  private async createMatchStartEmbed(eventData: EventAnnouncementData): Promise<{ embed: EmbedBuilder; attachment?: AttachmentBuilder }> {
     const matchData = await this.fetchMatchStartDataSafe(eventData);
     const embed = this.createBaseMatchStartEmbed(eventData, matchData);
 
@@ -1110,15 +927,15 @@ export class AnnouncementHandler {
     winningPlayers: string[];
   }) {
     if (!this.client.isReady()) {
-      logger.warning('⚠️ Bot not ready');
+      logger.warning('Bot not ready');
       return false;
     }
 
     // Get channels configured for live updates (match_start)
-    const liveUpdateChannels = await this.getChannelsForNotificationType('match_start');
+    const liveUpdateChannels = await getChannelsForNotificationType('match_start');
     
     if (liveUpdateChannels.length === 0) {
-      logger.warning('⚠️ No channels configured for live updates');
+      logger.warning('No channels configured for live updates');
       return false;
     }
 
@@ -1126,49 +943,18 @@ export class AnnouncementHandler {
       // Create score notification embed
       const { embed, attachment } = await this.createMapScoreEmbed(scoreData);
 
-      // Build message options
-      const messageOptions: {
-        content?: string;
-        embeds: EmbedBuilder[];
-        components?: ActionRowBuilder<ButtonBuilder>[];
-        files?: AttachmentBuilder[];
-      } = {
-        embeds: [embed]
-      };
-
-      // Add attachment if image exists
-      if (attachment) {
-        messageOptions.files = [attachment];
-      }
-
-      let successCount = 0;
-      let firstMessageId: string | undefined;
-
-      // Send to all configured live update channels
-      for (const channelConfig of liveUpdateChannels) {
-        try {
-          const liveUpdateChannel = await this.client.channels.fetch(channelConfig.discord_channel_id);
-
-          if (liveUpdateChannel?.isTextBased() && 'send' in liveUpdateChannel) {
-            // Send score notification
-            const sent = await liveUpdateChannel.send(messageOptions);
-            firstMessageId ??= sent?.id;
-            successCount++;
-          }
-        } catch (error) {
-          logger.error(`❌ Failed to send map score notification to channel ${channelConfig.discord_channel_id}:`, error);
-        }
-      }
+      const { successCount, messages } = await sendToChannels(this.client, liveUpdateChannels, embedMessage(embed, { attachment }), 'map score notification');
+      const firstMessageId = messages[0]?.id;
 
       if (successCount === 0) {
-        logger.error('❌ Failed to send map score notification to any channels');
+        logger.error('Failed to send map score notification to any channels');
         return false;
       }
 
       return { success: true, successCount, messageId: firstMessageId };
 
     } catch (error) {
-      logger.error('❌ Error posting map score notification:', error);
+      logger.error('Error posting map score notification:', error);
       return false;
     }
   }
@@ -1191,7 +977,7 @@ export class AnnouncementHandler {
     team2Name?: string;
   }> {
     let gameName = gameId;
-    let gameColor = 0x00d4aa;
+    let gameColor: number = EMBED_COLORS.result;
     let mapName = mapId;
     let mapImageUrl: string | null = null;
     let mapNote: string | null = null;
@@ -1205,9 +991,7 @@ export class AnnouncementHandler {
 
       if (gameData) {
         gameName = gameData.name;
-        if (gameData.color) {
-          gameColor = parseInt(gameData.color.replace('#', ''), 16);
-        }
+        gameColor = parseHexColor(gameData.color, gameColor);
       }
 
       const matchData = await getMatch(pgDb, matchId);
@@ -1253,14 +1037,14 @@ export class AnnouncementHandler {
         const imageBuffer = await fs.promises.readFile(imagePath);
 
         if (!imageBuffer || imageBuffer.length === 0) {
-          logger.error(`❌ Map score image buffer is empty`);
+          logger.error(`Map score image buffer is empty`);
           return undefined;
         }
 
         return new AttachmentBuilder(imageBuffer, { name: attachmentName });
       }
     } catch (error) {
-      logger.error(`❌ Error handling map image for score notification:`, error);
+      logger.error(`Error handling map image for score notification:`, error);
     }
 
     return undefined;
@@ -1345,15 +1129,15 @@ export class AnnouncementHandler {
     totalMaps: number;
   }) {
     if (!this.client.isReady()) {
-      logger.warning('⚠️ Bot not ready');
+      logger.warning('Bot not ready');
       return false;
     }
 
     // Get channels configured for live updates (match_start)
-    const matchEndChannels = await this.getChannelsForNotificationType('match_start');
+    const matchEndChannels = await getChannelsForNotificationType('match_start');
     
     if (matchEndChannels.length === 0) {
-      logger.warning('⚠️ No channels configured for match end notifications');
+      logger.warning('No channels configured for match end notifications');
       return false;
     }
 
@@ -1361,49 +1145,18 @@ export class AnnouncementHandler {
       // Create match winner embed
       const { embed, attachment } = await this.createMatchWinnerEmbed(winnerData);
 
-      // Build message options
-      const messageOptions: {
-        content?: string;
-        embeds: EmbedBuilder[];
-        components?: ActionRowBuilder<ButtonBuilder>[];
-        files?: AttachmentBuilder[];
-      } = {
-        embeds: [embed]
-      };
-
-      // Add attachment if image exists
-      if (attachment) {
-        messageOptions.files = [attachment];
-      }
-
-      let successCount = 0;
-      let firstMessageId: string | undefined;
-
-      // Send to all configured match end channels
-      for (const channelConfig of matchEndChannels) {
-        try {
-          const matchEndChannel = await this.client.channels.fetch(channelConfig.discord_channel_id);
-
-          if (matchEndChannel?.isTextBased() && 'send' in matchEndChannel) {
-            // Send match winner notification
-            const sent = await matchEndChannel.send(messageOptions);
-            firstMessageId ??= sent?.id;
-            successCount++;
-          }
-        } catch (error) {
-          logger.error(`❌ Failed to send match winner notification to channel ${channelConfig.discord_channel_id}:`, error);
-        }
-      }
+      const { successCount, messages } = await sendToChannels(this.client, matchEndChannels, embedMessage(embed, { attachment }), 'match winner notification');
+      const firstMessageId = messages[0]?.id;
 
       if (successCount === 0) {
-        logger.error('❌ Failed to send match winner notification to any channels');
+        logger.error('Failed to send match winner notification to any channels');
         return false;
       }
 
       return { success: true, successCount, messageId: firstMessageId };
 
     } catch (error) {
-      logger.error('❌ Error posting match winner notification:', error);
+      logger.error('Error posting match winner notification:', error);
       return false;
     }
   }
@@ -1418,7 +1171,7 @@ export class AnnouncementHandler {
     team2Name?: string;
   }> {
     let gameName = gameId;
-    let gameColor = 0x00d4aa;
+    let gameColor: number = EMBED_COLORS.result;
     let team1Name: string | undefined;
     let team2Name: string | undefined;
 
@@ -1427,9 +1180,7 @@ export class AnnouncementHandler {
 
       if (gameData) {
         gameName = gameData.name;
-        if (gameData.color) {
-          gameColor = parseInt(gameData.color.replace('#', ''), 16);
-        }
+        gameColor = parseHexColor(gameData.color, gameColor);
       }
 
       const matchData = await getMatch(pgDb, matchId);
@@ -1529,7 +1280,7 @@ export class AnnouncementHandler {
     const { title, description } = this.generateWinnerTitleDescription(winnerData, winningTeamDisplay);
 
     // Adjust color for tie
-    const embedColor = winnerData.winner === 'tie' ? 0xffa500 : gameColor;
+    const embedColor = winnerData.winner === 'tie' ? EMBED_COLORS.tie : gameColor;
 
     // Build embed
     const embed = new EmbedBuilder()
@@ -1582,15 +1333,15 @@ export class AnnouncementHandler {
     totalParticipants: number;
   }) {
     if (!this.client.isReady()) {
-      logger.warning('⚠️ Bot not ready');
+      logger.warning('Bot not ready');
       return false;
     }
 
     // Get channels configured for live updates (match_start)
-    const liveUpdateChannels = await this.getChannelsForNotificationType('match_start');
+    const liveUpdateChannels = await getChannelsForNotificationType('match_start');
 
     if (liveUpdateChannels.length === 0) {
-      logger.warning('⚠️ No channels configured for tournament winner notifications');
+      logger.warning('No channels configured for tournament winner notifications');
       return false;
     }
 
@@ -1598,45 +1349,14 @@ export class AnnouncementHandler {
       // Create tournament winner embed
       const { embed, attachment } = await this.createTournamentWinnerEmbed(tournamentData);
 
-      // Build message options
-      const messageOptions: {
-        content?: string;
-        embeds: EmbedBuilder[];
-        components?: ActionRowBuilder<ButtonBuilder>[];
-        files?: AttachmentBuilder[];
-      } = {
-        embeds: [embed]
-      };
+      const { successCount, messages } = await sendToChannels(this.client, liveUpdateChannels, embedMessage(embed, { attachment }), 'tournament winner notification');
+      const firstMessageId = messages[0]?.id;
 
-      // Add attachment if image exists
-      if (attachment) {
-        messageOptions.files = [attachment];
-      }
-
-      let successCount = 0;
-      let firstMessageId: string | undefined;
-
-      // Send to all configured live update channels
-      for (const channelConfig of liveUpdateChannels) {
-        try {
-          const liveUpdateChannel = await this.client.channels.fetch(channelConfig.discord_channel_id);
-
-          if (liveUpdateChannel?.isTextBased() && 'send' in liveUpdateChannel) {
-            // Send tournament winner notification
-            const sent = await liveUpdateChannel.send(messageOptions);
-            firstMessageId ??= sent?.id;
-            successCount++;
-          }
-        } catch (error) {
-          logger.error(`❌ Error sending tournament winner notification to channel ${channelConfig.discord_channel_id}:`, error);
-        }
-      }
-
-      logger.debug(`🏆 Tournament winner notification sent to ${successCount}/${liveUpdateChannels.length} channels`);
+      logger.debug(`Tournament winner notification sent to ${successCount}/${liveUpdateChannels.length} channels`);
       return successCount > 0 ? { success: true, messageId: firstMessageId } : false;
 
     } catch (error) {
-      logger.error('❌ Error posting tournament winner notification:', error);
+      logger.error('Error posting tournament winner notification:', error);
       return false;
     }
   }
@@ -1653,7 +1373,7 @@ export class AnnouncementHandler {
   }): Promise<{ embed: EmbedBuilder; attachment?: AttachmentBuilder }> {
     // Get game data for color and name
     let gameName = tournamentData.gameId;
-    let gameColor = 0xffd700; // Gold color for tournament winners
+    let gameColor: number = EMBED_COLORS.champion;
     let attachment: AttachmentBuilder | undefined;
 
     try {
@@ -1661,9 +1381,7 @@ export class AnnouncementHandler {
 
       if (gameData) {
         gameName = gameData.name;
-        if (gameData.color) {
-          gameColor = parseInt(gameData.color.replace('#', ''), 16);
-        }
+        gameColor = parseHexColor(gameData.color, gameColor);
       }
     } catch (error) {
       logger.error('Error fetching game data for tournament winner:', error);
@@ -1722,7 +1440,7 @@ export class AnnouncementHandler {
   }): Promise<string | undefined> {
     let firstMessageId: string | undefined;
     try {
-      const channels = await this.getChannelsForNotificationType('health_alerts');
+      const channels = await getChannelsForNotificationType('health_alerts');
 
       if (channels.length === 0) {
         logger.warning('No channels configured for health alerts');
@@ -1730,7 +1448,7 @@ export class AnnouncementHandler {
       }
 
       // Create embed based on severity
-      const color = alertData.severity === 'critical' ? 0xFF0000 : 0xFFFF00; // Red or Yellow
+      const color = alertData.severity === 'critical' ? EMBED_COLORS.alertCritical : EMBED_COLORS.alertWarning;
       const icon = alertData.severity === 'critical' ? '🚨' : '⚠️';
 
       const embed = new EmbedBuilder()
@@ -1740,20 +1458,9 @@ export class AnnouncementHandler {
         .setTimestamp()
         .setFooter({ text: `Severity: ${alertData.severity.toUpperCase()}` });
 
-      // Send to all configured channels
-      for (const channel of channels) {
-        try {
-          const discordChannel = await this.client.channels.fetch(channel.discord_channel_id);
-
-          if (discordChannel?.isTextBased() && 'send' in discordChannel) {
-            const sent = await discordChannel.send({ embeds: [embed] });
-            firstMessageId ??= sent?.id;
-            logger.info(`Health alert sent to channel ${channel.channel_name || channel.discord_channel_id}`);
-          }
-        } catch (error) {
-          logger.error(`Failed to send health alert to channel ${channel.discord_channel_id}:`, error);
-        }
-      }
+      const { successCount, messages } = await sendToChannels(this.client, channels, embedMessage(embed), 'health alert');
+      firstMessageId = messages[0]?.id;
+      logger.info(`Health alert sent to ${successCount}/${channels.length} channels`);
     } catch (error) {
       logger.error('Error posting health alert:', error);
     }

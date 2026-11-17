@@ -5,6 +5,7 @@ import { IconDeviceGamepad2 } from '@tabler/icons-react';
 import { logger } from '@/lib/logger/client';
 import { PageLayout } from '@/components/PageLayout';
 import { PageHeader } from '@/components/PageHeader';
+import { apiGet } from '@/lib/api';
 
 interface Game {
   id: string;
@@ -31,20 +32,13 @@ export default function GamesSettingsPage() {
   useEffect(() => {
     async function load() {
       try {
-        const response = await fetch('/api/games');
-        if (!response.ok) {
-          logger.error('Failed to fetch games');
-          return;
-        }
-        const data: Game[] = await response.json();
+        const data = await apiGet<Game[]>('/api/games');
         setGames(data);
         setLoading(false);
 
         const entries = await Promise.all(data.map(async (game) => {
           try {
-            const res = await fetch(`/api/games/${game.id}/maps`);
-            if (!res.ok) return [game.id, { pool: game.mapCount, total: game.mapCount }] as const;
-            const maps: MapPoolRow[] = await res.json();
+            const maps = await apiGet<MapPoolRow[]>(`/api/games/${game.id}/maps`);
             return [game.id, { pool: maps.filter(m => m.tournament_enabled !== false).length, total: maps.length }] as const;
           } catch {
             return [game.id, { pool: game.mapCount, total: game.mapCount }] as const;

@@ -54,6 +54,9 @@ import type { FeedEvent, FeedResponse } from '@/shared/types';
 import { PageHeader } from './PageHeader';
 import { PageLayout } from './PageLayout';
 import { usePolling } from '@/hooks/usePolling';
+import { formatMonthDay, formatRelativeTime } from '@/lib/format-date';
+import { apiConditional, apiGet } from '@/lib/api';
+import { createConditionalFetch } from '@/lib/conditional-fetch';
 
 // ─── Priority config ──────────────────────────────────────────────────────────
 
@@ -94,21 +97,6 @@ const EVENT_ICONS: Record<string, { icon: React.ComponentType<{ size: number }>,
 
 // ─── Utilities ────────────────────────────────────────────────────────────────
 
-function formatDateShort(date: Date | string | null): string {
-  if (!date) return '?';
-  const d = date instanceof Date ? date : new Date(date);
-  return d.toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
-}
-
-function formatRelativeTime(timestamp: string): string {
-  const diff = Date.now() - new Date(timestamp).getTime();
-  const mins = Math.floor(diff / 60_000);
-  if (mins < 1)  return 'just now';
-  if (mins < 60) return `${mins}m ago`;
-  const hrs = Math.floor(mins / 60);
-  if (hrs < 24)  return `${hrs}h ago`;
-  return `${Math.floor(hrs / 24)}d ago`;
-}
 
 // ─── FeedItem (enter animation wrapper) ───────────────────────────────────────
 
@@ -346,7 +334,7 @@ export function FeedDashboard(): JSX.Element {
   const [displayLimit, setDisplayLimit] = useState(10);
   const [dateRange, setDateRange] = useState<[Date | null, Date | null]>([null, null]);
   const [detectedPlatform, setDetectedPlatform] = useState<string | null>(null);
-  const etagRef = useRef<string | null>(null);
+  const [cfetch] = useState(createConditionalFetch);
   const seenHealthAlertIds = useRef<Set<string>>(new Set());
   const knownIdsRef = useRef<Set<string> | null>(null);
   const [newIds, setNewIds] = useState<Set<string>>(new Set());
@@ -361,49 +349,40 @@ export function FeedDashboard(): JSX.Element {
         params.set('date_to', endOfDay.toISOString());
       }
 
-      const headers: Record<string, string> = {};
       const hasRange = !!(range[0] || range[1]);
-      if (silent && !hasRange && etagRef.current) headers['If-None-Match'] = etagRef.current;
+      // Silent polls of the unfiltered feed revalidate with If-None-Match (304 = unchanged).
+      const data = await apiConditional<FeedResponse>(cfetch, `/api/feed?${params}`, silent && !hasRange);
+      if (!data) return;
+      const known = knownIdsRef.current;
+      if (silent && known) {
+        const fresh = data.events.filter(e => !known.has(e.id)).map(e => e.id);
+        if (fresh.length > 0) {
+          setNewIds(new Set(fresh));
+          setTimeout(() => setNewIds(new Set()), 1500);
+        }
+      }
+      knownIdsRef.current = new Set(data.events.map(e => e.id));
+      setEvents(data.events);
+      setTotal(data.total);
 
-      const res = await fetch(`/api/feed?${params}`, { headers });
-      if (res.status === 304) return;
-
-      const newEtag = res.headers.get('etag');
-      if (newEtag) etagRef.current = newEtag;
-
-      if (res.ok) {
-        const data: FeedResponse = await res.json();
-        const known = knownIdsRef.current;
-        if (silent && known) {
-          const fresh = data.events.filter(e => !known.has(e.id)).map(e => e.id);
-          if (fresh.length > 0) {
-            setNewIds(new Set(fresh));
-            setTimeout(() => setNewIds(new Set()), 1500);
+      // Show toast for new health alerts detected on background polls
+      if (silent) {
+        for (const event of data.events) {
+          if (event.event_type === 'health_alert' && !seenHealthAlertIds.current.has(event.id)) {
+            seenHealthAlertIds.current.add(event.id);
+            notificationHelper.error({
+              title: event.title,
+              message: event.description ?? 'A system health alert was triggered.',
+              autoClose: false,
+              id: `health_alert_${event.id}`,
+            });
           }
         }
-        knownIdsRef.current = new Set(data.events.map(e => e.id));
-        setEvents(data.events);
-        setTotal(data.total);
-
-        // Show toast for new health alerts detected on background polls
-        if (silent) {
-          for (const event of data.events) {
-            if (event.event_type === 'health_alert' && !seenHealthAlertIds.current.has(event.id)) {
-              seenHealthAlertIds.current.add(event.id);
-              notificationHelper.error({
-                title: event.title,
-                message: event.description ?? 'A system health alert was triggered.',
-                autoClose: false,
-                id: `health_alert_${event.id}`,
-              });
-            }
-          }
-        } else {
-          // On initial load, seed seen IDs without toasting
-          for (const event of data.events) {
-            if (event.event_type === 'health_alert') {
-              seenHealthAlertIds.current.add(event.id);
-            }
+      } else {
+        // On initial load, seed seen IDs without toasting
+        for (const event of data.events) {
+          if (event.event_type === 'health_alert') {
+            seenHealthAlertIds.current.add(event.id);
           }
         }
       }
@@ -419,8 +398,7 @@ export function FeedDashboard(): JSX.Element {
   usePolling(() => fetchEvents(true), 15_000);
 
   useEffect(() => {
-    fetch('/api/version')
-      .then(r => r.ok ? r.json() : null)
+    apiGet<{ platform?: string | null }>('/api/version')
       .then(data => { if (data?.platform) setDetectedPlatform(data.platform); })
       .catch(() => {});
   }, []);
@@ -503,7 +481,6 @@ export function FeedDashboard(): JSX.Element {
                         onClick={() => {
                           setDateRange([null, null]);
                           setDisplayLimit(10);
-                          etagRef.current = null;
                         }}
                         aria-label="Clear date range"
                       >
@@ -511,7 +488,7 @@ export function FeedDashboard(): JSX.Element {
                       </ActionIcon>
                     }
                   >
-                    {formatDateShort(dateRange[0])} – {formatDateShort(dateRange[1])}
+                    {formatMonthDay(dateRange[0], '?')} – {formatMonthDay(dateRange[1], '?')}
                   </Badge>
                 )}
 
@@ -549,7 +526,6 @@ export function FeedDashboard(): JSX.Element {
                         // eslint-disable-next-line @typescript-eslint/no-explicit-any
                         setDateRange(val as any);
                         setDisplayLimit(10);
-                        etagRef.current = null;
                       }}
                       maxDate={new Date()}
                     />

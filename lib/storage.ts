@@ -9,6 +9,7 @@
 import { and, eq, notExists, sql } from 'drizzle-orm';
 import { db as defaultDb, type Executor } from './db';
 import { blobs, matches } from './db/schema';
+import { DomainError } from '../shared/errors';
 
 /** Hard cap per blob (10 MB). */
 export const MAX_BLOB_BYTES = 10 * 1024 * 1024;
@@ -22,10 +23,9 @@ export interface BlobOwner {
   id: string;
 }
 
-export class BlobTooLargeError extends Error {
+export class BlobTooLargeError extends DomainError {
   constructor(readonly size: number) {
-    super(`File too large. Maximum size is ${MAX_BLOB_BYTES / (1024 * 1024)}MB.`);
-    this.name = 'BlobTooLargeError';
+    super(`File too large. Maximum size is ${MAX_BLOB_BYTES / (1024 * 1024)}MB.`, 400);
   }
 }
 

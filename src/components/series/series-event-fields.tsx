@@ -10,6 +10,7 @@ import type { SeriesSummary } from './series-shared';
 import { allowedGameIds, pickModeId, withRole } from './series-template';
 import type { PlacementState } from './series-template';
 import type { GameCatalog } from './series-setup';
+import { apiGet } from '@/lib/api';
 
 const ROLE_OPTIONS = (Object.keys(EVENT_ROLE_LABEL) as SeriesEventRole[]).map((r) => ({ value: r, label: EVENT_ROLE_LABEL[r] }));
 
@@ -76,9 +77,7 @@ export function useModeMaps(gameId: string | null, modeId: string | null): MapRo
     let cancelled = false;
     const load = async () => {
       try {
-        const res = await fetch(`/api/games/${encodeURIComponent(gameId)}/modes/${encodeURIComponent(modeId)}/maps`);
-        if (!res.ok) return;
-        const rows = (await res.json()) as MapRow[];
+        const rows = await apiGet<MapRow[]>(`/api/games/${encodeURIComponent(gameId)}/modes/${encodeURIComponent(modeId)}/maps`);
         if (!cancelled) setMaps(Array.isArray(rows) ? rows : []);
       } catch (err) {
         logger.error('Error loading maps for series event:', err);

@@ -16,46 +16,20 @@ import {
 } from '@mantine/core';
 import { IconTrophy, IconStar, IconUsers, IconSwords, IconBrandDiscord } from '@tabler/icons-react';
 import { TeamMark } from '@/components/shared/team-logo';
-import type { TournamentWithGameDetails, TournamentTeam, TournamentTeamMember } from '@/shared/types';
+import type { TournamentWithGameDetails } from '@/shared/types';
 import { TournamentBracket } from '../tournament-bracket';
 import { StageRing } from '../StageRing';
 import { EmptyState } from '../EmptyState';
 import { LeaderboardView, type CumulativeStanding } from '../tournament/leaderboard-view';
 import { RankedTable } from '../shared/RankedTable';
+import type { BracketAssignment, BracketMatch, TeamStanding, TournamentTeamWithMembers as TeamWithMembers } from '@/shared/types';
 
 // Use shared type as local alias
 type TournamentWithGame = TournamentWithGameDetails;
 
-interface TeamWithMembers extends TournamentTeam {
-  members: TournamentTeamMember[];
-}
 
-interface BracketMatch {
-  id: string;
-  round: number;
-  bracket_type: 'winners' | 'losers' | 'final';
-  team1?: { id: string; name: string };
-  team2?: { id: string; name: string };
-  winner?: string;
-  team1_score?: number;
-  team2_score?: number;
-  status: 'pending' | 'ongoing' | 'complete';
-  rawStatus: string;
-  match_order: number;
-}
 
-interface BracketAssignment {
-  position: number;
-  teamId: string;
-}
 
-interface TeamStanding {
-  team_id: string;
-  team_name: string;
-  matches_played: number;
-  wins: number;
-  losses: number;
-}
 
 function isCumulativeStanding(s: TeamStanding | CumulativeStanding): s is CumulativeStanding {
   return 'participant_id' in s;

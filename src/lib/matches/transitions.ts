@@ -19,6 +19,7 @@ import { determineMatchWinner } from './scoreboard';
 import { createMatchTeams, lockMatch } from './teams';
 import { runMatchCompletionSideEffects } from './completion';
 import { deleteMatchVoiceChannels, ensureMatchVoiceChannels, VoiceChannelService } from './voice-channels';
+import { DomainError } from '../../../shared/errors';
 
 /** Allowed match status transitions. 'complete' and 'cancelled' are terminal. */
 export const ALLOWED_TRANSITIONS: Record<string, string[]> = {
@@ -30,10 +31,9 @@ export const ALLOWED_TRANSITIONS: Record<string, string[]> = {
   cancelled: [],
 };
 
-export class MatchTransitionError extends Error {
-  constructor(message: string, public status: 400 | 404 | 409) {
-    super(message);
-    this.name = 'MatchTransitionError';
+export class MatchTransitionError extends DomainError {
+  constructor(message: string, status: 400 | 404 | 409) {
+    super(message, status);
   }
 }
 

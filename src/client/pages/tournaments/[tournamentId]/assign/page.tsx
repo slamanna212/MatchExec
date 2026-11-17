@@ -15,17 +15,19 @@ import {
   Card,
   Grid,
   Badge,
-  Avatar,
   Divider,
   ActionIcon,
   TextInput,
   Select
 } from '@mantine/core';
-import { IconUsers, IconAlertCircle, IconPlus, IconX, IconSearch, IconStar, IconGripVertical } from '@tabler/icons-react';
+import { IconUsers, IconAlertCircle, IconPlus, IconX, IconSearch, IconStar } from '@tabler/icons-react';
 import { PageHeader } from '@/components/PageHeader';
-import type { TournamentTeam, TournamentTeamMember } from '@/shared/types';
+import type { TournamentTeamMember } from '@/shared/types';
 import { showError, showSuccess } from '@/lib/notifications';
 import { TeamLogoControl } from '@/components/shared/team-logo';
+import type { TournamentTeamWithMembers as TeamWithMembers } from '@/shared/types';
+import { AssignParticipantCard } from '@/components/assign/AssignParticipantCard';
+import { ApiError, apiDelete, apiGet, apiPost, apiPut, errorMessage } from '@/lib/api';
 
 interface SignupField {
   id: string;
@@ -62,9 +64,6 @@ interface ParticipantApiResponse {
   signup_data: Record<string, unknown> | null;
 }
 
-interface TeamWithMembers extends TournamentTeam {
-  members: TournamentTeamMember[];
-}
 
 interface TournamentData {
   id: string;
@@ -94,22 +93,14 @@ export default function AssignTournamentPage() {
     try {
       setLoading(true);
 
-      const [tournamentRes, participantsRes, teamsRes] = await Promise.all([
-        fetch(`/api/tournaments/${tournamentId}`),
-        fetch(`/api/tournaments/${tournamentId}/participants`),
-        fetch(`/api/tournaments/${tournamentId}/teams`)
+      const [tournamentData, participantsData, teamsData] = await Promise.all([
+        apiGet<TournamentData>(`/api/tournaments/${tournamentId}`, 'Failed to load tournament'),
+        apiGet<{ participants: ParticipantApiResponse[]; signupConfig?: SignupConfig | null }>(`/api/tournaments/${tournamentId}/participants`).catch(() => null),
+        apiGet<TeamWithMembers[]>(`/api/tournaments/${tournamentId}/teams`).catch(() => null),
       ]);
-
-      if (!tournamentRes.ok) {
-        setError(tournamentRes.status === 404 ? 'Tournament not found' : 'Failed to load tournament');
-        return;
-      }
-
-      const tournamentData = await tournamentRes.json();
       setTournament({ id: tournamentData.id, name: tournamentData.name, status: tournamentData.status });
 
-      if (teamsRes.ok) {
-        const teamsData = await teamsRes.json();
+      if (teamsData) {
         setTeams(teamsData);
         const captains: Record<string, string> = {};
         for (const team of teamsData) {
@@ -119,15 +110,14 @@ export default function AssignTournamentPage() {
         setCaptainByTeam(captains);
       }
 
-      if (participantsRes.ok) {
-        const participantsData = await participantsRes.json();
-        const allParticipants: TournamentParticipant[] = participantsData.participants.map((p: ParticipantApiResponse) => ({
+      if (participantsData) {
+        const allParticipants: TournamentParticipant[] = participantsData.participants.map((p) => ({
           id: p.id,
           user_id: p.user_id,
           username: p.username,
           joined_at: p.joined_at,
           team_assignment: p.team_assignment || 'reserve',
-          signup_data: p.signup_data
+          signup_data: p.signup_data ?? undefined
         }));
         setParticipants(allParticipants);
 
@@ -137,7 +127,7 @@ export default function AssignTournamentPage() {
       }
     } catch (err) {
       logger.error('Error fetching tournament assignment data:', err);
-      setError('An error occurred while loading the assignment interface');
+      setError(err instanceof ApiError && err.status === 404 ? 'Tournament not found' : 'An error occurred while loading the assignment interface');
     } finally {
       setLoading(false);
     }
@@ -148,12 +138,7 @@ export default function AssignTournamentPage() {
   }, [fetchData]);
 
   const handleTeamLogoChange = async (teamId: string, logoUrl: string | null) => {
-    const res = await fetch(`/api/tournaments/${tournamentId}/teams/${teamId}/logo`, {
-      method: 'PUT',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ logo_url: logoUrl })
-    });
-    if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || 'Failed to save logo');
+    await apiPut(`/api/tournaments/${tournamentId}/teams/${teamId}/logo`, { logo_url: logoUrl }, 'Failed to save logo');
     await fetchData();
   };
 
@@ -161,36 +146,25 @@ export default function AssignTournamentPage() {
     if (!newTeamName.trim()) return;
 
     try {
-      const response = await fetch(`/api/tournaments/${tournamentId}/teams`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ teamName: newTeamName.trim() })
-      });
-
-      if (response.ok) {
-        const newTeam = await response.json();
-        setTeams(prev => [...prev, { ...newTeam, members: [] }]);
-        setNewTeamName('');
-      }
+      const newTeam = await apiPost<TeamWithMembers>(`/api/tournaments/${tournamentId}/teams`, { teamName: newTeamName.trim() }, 'Failed to create team');
+      setTeams(prev => [...prev, { ...newTeam, members: [] }]);
+      setNewTeamName('');
     } catch (err) {
       logger.error('Error creating team:', err);
+      showError(errorMessage(err, 'Failed to create team'));
     }
   };
 
   const handleDeleteTeam = async (teamId: string) => {
     try {
-      const response = await fetch(`/api/tournaments/${tournamentId}/teams?teamId=${teamId}`, {
-        method: 'DELETE'
-      });
-
-      if (response.ok) {
-        setTeams(prev => prev.filter(team => team.id !== teamId));
-        setParticipants(prev => prev.map(p =>
-          p.team_assignment === teamId ? { ...p, team_assignment: 'reserve' } : p
-        ));
-      }
+      await apiDelete(`/api/tournaments/${tournamentId}/teams?teamId=${encodeURIComponent(teamId)}`, undefined, 'Failed to delete team');
+      setTeams(prev => prev.filter(team => team.id !== teamId));
+      setParticipants(prev => prev.map(p =>
+        p.team_assignment === teamId ? { ...p, team_assignment: 'reserve' } : p
+      ));
     } catch (err) {
       logger.error('Error deleting team:', err);
+      showError(errorMessage(err, 'Failed to delete team'));
     }
   };
 
@@ -230,22 +204,12 @@ export default function AssignTournamentPage() {
           .map(p => ({ userId: p.user_id, username: p.username, isCaptain: captainByTeam[team.id] === p.user_id }))
       }));
 
-      const response = await fetch(`/api/tournaments/${tournamentId}/teams`, {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ teams: teamAssignments })
-      });
-
-      if (response.ok) {
-        showSuccess('Team assignments saved successfully!');
-        navigate(`/tournaments/${tournamentId}`);
-      } else {
-        const errData = await response.json();
-        showError(errData.error || 'Failed to save team assignments');
-      }
+      await apiPut(`/api/tournaments/${tournamentId}/teams`, { teams: teamAssignments }, 'Failed to save team assignments');
+      showSuccess('Team assignments saved successfully!');
+      navigate(`/tournaments/${tournamentId}`);
     } catch (err) {
       logger.error('Error saving team assignments:', err);
-      showError('Failed to save team assignments');
+      showError(errorMessage(err, 'Failed to save team assignments'));
     } finally {
       setSaving(false);
     }
@@ -299,6 +263,8 @@ export default function AssignTournamentPage() {
       setDraggedParticipant(null);
     }
   };
+
+  const teamOptions = [{ value: 'reserve', label: 'Reserve' }, ...teams.map(team => ({ value: team.id, label: team.team_name }))];
 
   const getPlayerCardStyles = (teamId: string | undefined) => {
     if (teamId === 'reserve' || !teamId) {
@@ -413,80 +379,21 @@ export default function AssignTournamentPage() {
               <Divider mb="sm" />
               <Stack gap="xs">
                 {getReserveParticipants().map((participant, index) => (
-                  <Card
+                  <AssignParticipantCard
                     key={participant.id}
-                    shadow="md"
-                    padding="md"
-                    radius="md"
-                    withBorder
-                    style={{
-                      ...getPlayerCardStyles(participant.team_assignment),
-                      cursor: isMobile ? 'default' : 'grab'
-                    }}
+                    username={participant.username}
+                    joinedAt={participant.joined_at}
+                    position={index + 1}
+                    color={getBadgeColor(participant.team_assignment)}
+                    cardStyle={getPlayerCardStyles(participant.team_assignment)}
                     draggable={!isMobile}
                     onDragStart={(e) => handleDragStart(e, participant.id)}
-                  >
-                    <Group justify="space-between" align="center" mb="xs">
-                      <Group align="center">
-                        {!isMobile && <IconGripVertical size={16} color="var(--mantine-color-gray-5)" />}
-                        <Avatar size="sm" color={getBadgeColor(participant.team_assignment)} variant="filled">
-                          {index + 1}
-                        </Avatar>
-                        <div>
-                          <Text fw={500} size="sm" c="dark">{participant.username}</Text>
-                          <Text size="xs" c="gray.7">
-                            Joined: {new Date(participant.joined_at).toLocaleDateString('en-US')}
-                          </Text>
-                        </div>
-                      </Group>
-                    </Group>
-
-                    <Select
-                      size="xs"
-                      value={participant.team_assignment || 'reserve'}
-                      onChange={(value) => handleTeamChange(participant.id, value || 'reserve')}
-                      data={[
-                        { value: 'reserve', label: 'Reserve' },
-                        ...teams.map(team => ({
-                          value: team.id,
-                          label: team.team_name
-                        }))
-                      ]}
-                      w={120}
-                      mb="xs"
-                      styles={{
-                        input: {
-                          backgroundColor: 'light-dark(rgba(255,255,255,0.8), rgba(37, 38, 43, 0.8))',
-                          border: '1px solid var(--mantine-color-gray-5)',
-                          backdropFilter: 'blur(2px)',
-                          color: 'light-dark(var(--mantine-color-black), var(--mantine-color-white))'
-                        }
-                      }}
-                    />
-
-                    {participant.signup_data && Object.keys(participant.signup_data).length > 0 && (
-                      <Group mt="xs" gap="xs">
-                        {Object.entries(participant.signup_data).map(([key, value]) => {
-                          const field = signupConfig?.fields.find(f => f.id === key);
-                          let displayLabel = field?.label;
-
-                          if (!displayLabel) {
-                            displayLabel = key
-                              .replace(/([A-Z])/g, ' $1')
-                              .replace(/[-_]/g, ' ')
-                              .replace(/\b\w/g, l => l.toUpperCase())
-                              .trim();
-                          }
-
-                          return (
-                            <Badge key={key} size="xs" variant="filled" color={getBadgeColor(participant.team_assignment)}>
-                              {displayLabel}: {String(value)}
-                            </Badge>
-                          );
-                        })}
-                      </Group>
-                    )}
-                  </Card>
+                    teamValue={participant.team_assignment || 'reserve'}
+                    teamOptions={teamOptions}
+                    onTeamChange={(value) => handleTeamChange(participant.id, value || 'reserve')}
+                    signupData={participant.signup_data}
+                    signupConfig={signupConfig}
+                  />
                 ))}
               </Stack>
             </Card>
@@ -560,89 +467,32 @@ export default function AssignTournamentPage() {
                     {getParticipantsByTeam(selectedTeamId).map((participant, index) => {
                       const isCaptain = captainByTeam[selectedTeamId] === participant.user_id;
                       return (
-                      <Card
-                        key={participant.id}
-                        shadow="md"
-                        padding="md"
-                        radius="md"
-                        withBorder
-                        style={{
-                          ...getPlayerCardStyles(participant.team_assignment),
-                          cursor: isMobile ? 'default' : 'grab'
-                        }}
-                        draggable={!isMobile}
-                        onDragStart={(e) => handleDragStart(e, participant.id)}
-                      >
-                        <Group justify="space-between" align="center" mb="xs">
-                          <Group align="center">
-                            {!isMobile && <IconGripVertical size={16} color="var(--mantine-color-gray-5)" />}
-                            <Avatar size="sm" color={getBadgeColor(participant.team_assignment)} variant="filled">
-                              {index + 1}
-                            </Avatar>
-                            <div>
-                              <Text fw={500} size="sm" c="dark">{participant.username}</Text>
-                              <Text size="xs" c="gray.7">
-                                Joined: {new Date(participant.joined_at).toLocaleDateString('en-US')}
-                              </Text>
-                            </div>
-                          </Group>
-                          <ActionIcon
-                            size="lg"
-                            variant={isCaptain ? 'filled' : 'light'}
-                            color={isCaptain ? 'yellow' : 'dark'}
-                            onClick={() => handleCaptainToggle(selectedTeamId, participant.user_id)}
-                            title={isCaptain ? 'Team Captain (click to unset)' : 'Set as Team Captain'}
-                          >
-                            <IconStar size={18} fill={isCaptain ? 'currentColor' : 'none'} />
-                          </ActionIcon>
-                        </Group>
-
-                        <Select
-                          size="xs"
-                          value={participant.team_assignment || 'reserve'}
-                          onChange={(value) => handleTeamChange(participant.id, value || 'reserve')}
-                          data={[
-                            { value: 'reserve', label: 'Reserve' },
-                            ...teams.map(team => ({
-                              value: team.id,
-                              label: team.team_name
-                            }))
-                          ]}
-                          w={120}
-                          mb="xs"
-                          styles={{
-                            input: {
-                              backgroundColor: 'light-dark(rgba(255,255,255,0.8), rgba(37, 38, 43, 0.8))',
-                              border: '1px solid var(--mantine-color-gray-5)',
-                              backdropFilter: 'blur(2px)',
-                              color: 'light-dark(var(--mantine-color-black), var(--mantine-color-white))'
-                            }
-                          }}
+                        <AssignParticipantCard
+                          key={participant.id}
+                          username={participant.username}
+                          joinedAt={participant.joined_at}
+                          position={index + 1}
+                          color={getBadgeColor(participant.team_assignment)}
+                          cardStyle={getPlayerCardStyles(participant.team_assignment)}
+                          draggable={!isMobile}
+                          onDragStart={(e) => handleDragStart(e, participant.id)}
+                          action={(
+                            <ActionIcon
+                              size="lg"
+                              variant={isCaptain ? 'filled' : 'light'}
+                              color={isCaptain ? 'yellow' : 'dark'}
+                              onClick={() => handleCaptainToggle(selectedTeamId, participant.user_id)}
+                              title={isCaptain ? 'Team Captain (click to unset)' : 'Set as Team Captain'}
+                            >
+                              <IconStar size={18} fill={isCaptain ? 'currentColor' : 'none'} />
+                            </ActionIcon>
+                          )}
+                          teamValue={participant.team_assignment || 'reserve'}
+                          teamOptions={teamOptions}
+                          onTeamChange={(value) => handleTeamChange(participant.id, value || 'reserve')}
+                          signupData={participant.signup_data}
+                          signupConfig={signupConfig}
                         />
-
-                        {participant.signup_data && Object.keys(participant.signup_data).length > 0 && (
-                          <Group mt="xs" gap="xs">
-                            {Object.entries(participant.signup_data).map(([key, value]) => {
-                              const field = signupConfig?.fields.find(f => f.id === key);
-                              let displayLabel = field?.label;
-
-                              if (!displayLabel) {
-                                displayLabel = key
-                                  .replace(/([A-Z])/g, ' $1')
-                                  .replace(/[-_]/g, ' ')
-                                  .replace(/\b\w/g, l => l.toUpperCase())
-                                  .trim();
-                              }
-
-                              return (
-                                <Badge key={key} size="xs" variant="filled" color={getBadgeColor(participant.team_assignment)}>
-                                  {displayLabel}: {String(value)}
-                                </Badge>
-                              );
-                            })}
-                          </Group>
-                        )}
-                      </Card>
                       );
                     })}
                   </Stack>

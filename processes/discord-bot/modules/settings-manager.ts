@@ -26,7 +26,7 @@ export class SettingsManager {
         commander_dm_enabled: settings.commander_dm_enabled,
       };
     } catch (error) {
-      logger.error('❌ Error loading Discord settings:', error);
+      logger.error('Error loading Discord settings:', error);
       return null;
     }
   }

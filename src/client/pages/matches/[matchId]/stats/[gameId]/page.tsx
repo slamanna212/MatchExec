@@ -4,6 +4,7 @@ import { Container, Button, Stack, Skeleton } from '@mantine/core';
 import { IconArrowLeft, IconChartBar } from '@tabler/icons-react';
 import { PageHeader } from '@/components/PageHeader';
 import { StatsReviewPanel } from '@/components/stats/StatsReviewPanel';
+import { apiGet } from '@/lib/api';
 
 interface Match {
   id: string;
@@ -28,9 +29,9 @@ export default function MapStatsPage() {
 
   useEffect(() => {
     Promise.all([
-      fetch(`/api/matches/${matchId}`).then(r => r.json()),
-      fetch(`/api/matches/${matchId}/games`).then(r => r.json()).catch(() => ({ games: [] })),
-    ]).then(([matchData, gamesData]: [Match, { games?: MatchGame[] }]) => {
+      apiGet<Match>(`/api/matches/${matchId}`),
+      apiGet<{ games?: MatchGame[] }>(`/api/matches/${matchId}/games`).catch(() => ({ games: [] as MatchGame[] })),
+    ]).then(([matchData, gamesData]) => {
       setMatch(matchData);
       const games = gamesData.games ?? [];
       setGame(games.find((g: MatchGame) => g.id === gameId) ?? null);

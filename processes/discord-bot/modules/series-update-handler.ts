@@ -14,6 +14,7 @@ import {
 } from '../../../src/lib/series';
 import { capTitle, Utils } from './utils';
 import { imageExtension, loadImage } from '../utils/image-source';
+import { EMBED_COLORS } from './embed-colors';
 
 /** Which channel flag each kind of series post goes to (see docs/series-plan.md section 5). */
 export const SERIES_UPDATE_CHANNEL_TYPE = {
@@ -216,14 +217,14 @@ export class SeriesUpdateHandler {
   }
 
   private async seriesColor(series: SeriesRow): Promise<number> {
-    if (!series.game_id) return 0x5865f2;
+    if (!series.game_id) return EMBED_COLORS.brand;
     try {
       const game = await getGameDisplay(this.ex, series.game_id);
       if (game?.color) return this.utils.parseGameColor(game.color);
     } catch (error) {
       logger.error('Error fetching game color for series post:', error);
     }
-    return 0x5865f2;
+    return EMBED_COLORS.brand;
   }
 
   private async seriesImage(embed: EmbedBuilder, series: SeriesRow, as: 'image' | 'thumbnail'): Promise<AttachmentBuilder | undefined> {

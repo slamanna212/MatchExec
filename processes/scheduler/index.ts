@@ -27,6 +27,7 @@ import {
 
 // Small pool unless PG_POOL_MAX says otherwise (cron jobs run one at a time); see setDefaultPoolMax in lib/db.
 setDefaultPoolMax(4);
+process.env.MATCHEXEC_LOG_SERVICE ??= 'scheduler'; // tags this process's log lines
 
 /**
  * Token sent as x-internal-token when calling the web API with opt-in auth on.
@@ -58,11 +59,11 @@ class MatchExecScheduler {
   private seriesUpdatesJob: SeriesUpdatesJob | null = null;
 
   async start() {
-    logger.debug('🕐 Starting MatchExec Scheduler...');
+    logger.debug('Starting MatchExec Scheduler...');
     
     try {
       // Wait for database to be ready (migrated and seeded)
-      logger.debug('⏳ Waiting for database to be ready...');
+      logger.debug('Waiting for database to be ready...');
       await waitForSystemReady();
 
       // Exactly one scheduler per database: hold a Postgres advisory lock for the life of the process (exits if held)
@@ -75,7 +76,7 @@ class MatchExecScheduler {
       this.workerControl = startWorkerControl({
         service: 'scheduler',
         onResume: async () => {
-          logger.info('♻️ Restore finished: reloading scheduler settings');
+          logger.info('Restore finished: reloading scheduler settings');
           await this.reloadSettings();
           await this.autoBackupJob?.refresh();
         },
@@ -86,7 +87,7 @@ class MatchExecScheduler {
       try {
         const now = new Date().toISOString();
         await setAppSetting('scheduler_last_heartbeat', now);
-        logger.debug('💓 Initial scheduler heartbeat sent');
+        logger.debug('Initial scheduler heartbeat sent');
       } catch (error) {
         logger.error('Failed to send initial scheduler heartbeat:', error);
       }
@@ -98,14 +99,14 @@ class MatchExecScheduler {
       this.autoBackupJob = new AutoBackupJob();
       await this.autoBackupJob.start();
 
-      logger.debug('✅ Scheduler started successfully');
+      logger.debug('Scheduler started successfully');
       
       this.keepAlive();
 
     } catch (error) {
       const errorMessage = error instanceof Error ? error.message : String(error);
       const errorStack = error instanceof Error ? error.stack : undefined;
-      logger.error('❌ Failed to start scheduler:', { message: errorMessage, stack: errorStack });
+      logger.error('Failed to start scheduler:', { message: errorMessage, stack: errorStack });
       process.exit(1);
     }
   }
@@ -119,7 +120,7 @@ class MatchExecScheduler {
       this.cronJobs = [];
 
       if (!settings) {
-        logger.debug('⚠️ No scheduler settings found, using defaults');
+        logger.debug('No scheduler settings found, using defaults');
         // Use default settings if none exist
         const defaultSettings = {
           match_check_cron: DEFAULT_MATCH_CHECK_CRON,
@@ -139,7 +140,7 @@ class MatchExecScheduler {
 
         this.startSeriesUpdatesJob();
 
-        logger.debug(`✅ Loaded ${this.cronJobs.length} scheduled tasks with default settings`);
+        logger.debug(`Loaded ${this.cronJobs.length} scheduled tasks with default settings`);
         return;
       }
 
@@ -160,9 +161,9 @@ class MatchExecScheduler {
 
       this.startSeriesUpdatesJob();
 
-      logger.debug(`✅ Loaded ${this.cronJobs.length} scheduled tasks`);
+      logger.debug(`Loaded ${this.cronJobs.length} scheduled tasks`);
     } catch (error) {
-      logger.error('❌ Failed to load scheduler settings:', error);
+      logger.error('Failed to load scheduler settings:', error);
     }
   }
 
@@ -177,26 +178,26 @@ class MatchExecScheduler {
       if (cron.validate(cronExpression)) {
         // A tick never starts while the previous run of the same job is still going.
         const run = nonOverlapping(async () => {
-          logger.debug(`🔄 Running ${name}...`);
+          logger.debug(`Running ${name}...`);
           await task();
-          logger.debug(`✅ ${name} completed`);
-        }, (error) => logger.error(`❌ ${name} failed:`, error));
+          logger.debug(`${name} completed`);
+        }, (error) => logger.error(`${name} failed:`, error));
         const job = cron.schedule(cronExpression, async () => {
           if (!(await run())) {
-            if (isPaused()) logger.debug(`⏭️ Skipping ${name}: backup restore in progress`);
-            else logger.warning(`⏭️ Skipping ${name}: previous run still in progress`);
+            if (isPaused()) logger.debug(`Skipping ${name}: backup restore in progress`);
+            else logger.warning(`Skipping ${name}: previous run still in progress`);
           }
         }, {
           timezone: 'UTC'
         });
         
         this.cronJobs.push(job);
-        logger.debug(`📅 Scheduled ${name}: ${cronExpression}`);
+        logger.debug(`Scheduled ${name}: ${cronExpression}`);
       } else {
-        logger.error(`❌ Invalid cron expression for ${name}: ${cronExpression}`);
+        logger.error(`Invalid cron expression for ${name}: ${cronExpression}`);
       }
     } catch (error) {
-      logger.error(`❌ Failed to schedule ${name}:`, error);
+      logger.error(`Failed to schedule ${name}:`, error);
     }
   }
 
@@ -209,7 +210,7 @@ class MatchExecScheduler {
     if (!settings?.voice_channel_category_id) return;
     const due = await listMatchesNeedingVoiceChannels(pgDb, now, settings.voice_channel_lead_minutes ?? 15);
     for (const match of due) {
-      logger.debug(`🔊 Creating voice channels for upcoming match: ${match.name}`);
+      logger.debug(`Creating voice channels for upcoming match: ${match.name}`);
       if (!(await ensureMatchVoiceChannels(match.id))) logger.warning(`Voice channels for match "${match.name}" were not created; will retry`);
     }
   }
@@ -221,15 +222,15 @@ class MatchExecScheduler {
     const matchesToStart = await listMatchesDueToStart(pgDb, now);
 
     for (const match of matchesToStart) {
-      logger.debug(`🏆 Starting battle phase for match: ${match.name}`);
+      logger.debug(`Starting battle phase for match: ${match.name}`);
       // Same path as a manual start: voice channels, welcome announcement, match-start post, games, DMs and map code.
       try {
         await transitionMatch(match.id, 'battle');
       } catch (error) {
         if (error instanceof MatchTransitionError) {
-          logger.debug(`⏭️ Match ${match.name} was not started: ${error.message}`); // e.g. started or cancelled by hand meanwhile
+          logger.debug(`Match ${match.name} was not started: ${error.message}`); // e.g. started or cancelled by hand meanwhile
         } else {
-          logger.error(`❌ Failed to start match ${match.name}:`, error);
+          logger.error(`Failed to start match ${match.name}:`, error);
         }
       }
     }
@@ -256,16 +257,16 @@ class MatchExecScheduler {
 
     for (const match of matchesToComplete) {
       if (!(await areAllGamesCompleted(pgDb, match.id)) && (await listMatchGameStatuses(pgDb, match.id)).length > 0) {
-        logger.debug(`⏭️ Skipping auto-complete for match ${match.name} — not all maps scored`);
+        logger.debug(`Skipping auto-complete for match ${match.name} — not all maps scored`);
         continue;
       }
 
-      logger.debug(`⏰ Auto-completing match that has been in battle phase too long: ${match.name}`);
+      logger.debug(`Auto-completing match that has been in battle phase too long: ${match.name}`);
       if (await casMatchStatus(pgDb, match.id, 'battle', 'complete')) completed++;
     }
 
     if (completed > 0) {
-      logger.debug(`✅ Auto-completed ${completed} matches that exceeded battle phase time limit`);
+      logger.debug(`Auto-completed ${completed} matches that exceeded battle phase time limit`);
     }
   }
 
@@ -284,7 +285,7 @@ class MatchExecScheduler {
       const discordSettings = await getDiscordSettings();
 
       if (!discordSettings?.match_reminder_minutes) {
-        logger.debug('⚠️ No Discord reminder settings found, skipping reminder queue');
+        logger.debug('No Discord reminder settings found, skipping reminder queue');
         return;
       }
 
@@ -296,11 +297,11 @@ class MatchExecScheduler {
       const upcomingMatches = candidateMatches.filter((m) => !alreadyQueued.has(m.id));
 
       if (upcomingMatches.length === 0) {
-        logger.debug('ℹ️ No matches need reminder queue entries');
+        logger.debug('No matches need reminder queue entries');
         return;
       }
 
-      logger.debug(`🔍 Found ${upcomingMatches.length} match(es) that need reminders`);
+      logger.debug(`Found ${upcomingMatches.length} match(es) that need reminders`);
 
       let queuedCount = 0;
       let skippedCount = 0;
@@ -313,17 +314,17 @@ class MatchExecScheduler {
           // The partial unique index (match_id, reminder_type) makes a concurrent duplicate a no-op
           await enqueueMatchReminder(pgDb, { matchId: match.id, minutesBefore: reminderMinutes, reminderTime });
 
-          logger.debug(`📅 Queued reminder for match: ${match.name} at ${reminderTime.toISOString()}`);
+          logger.debug(`Queued reminder for match: ${match.name} at ${reminderTime.toISOString()}`);
           queuedCount++;
         } else {
-          logger.debug(`⏭️ Skipped match ${match.name} - reminder time ${reminderTime.toISOString()} is in the past`);
+          logger.debug(`Skipped match ${match.name} - reminder time ${reminderTime.toISOString()} is in the past`);
           skippedCount++;
         }
       }
 
-      logger.debug(`✅ Queued ${queuedCount} reminder(s), skipped ${skippedCount}`);
+      logger.debug(`Queued ${queuedCount} reminder(s), skipped ${skippedCount}`);
     } catch (error) {
-      logger.error('❌ Error queueing match reminders:', error);
+      logger.error('Error queueing match reminders:', error);
     }
   }
 
@@ -334,7 +335,7 @@ class MatchExecScheduler {
       const discordSettings = await getDiscordSettings();
       
       if (!discordSettings?.player_reminder_minutes) {
-        logger.debug('⚠️ No player reminder settings found, skipping player reminder queue');
+        logger.debug('No player reminder settings found, skipping player reminder queue');
         return;
       }
 
@@ -357,10 +358,10 @@ class MatchExecScheduler {
         // which sends to all participants at once — one entry per participant would cause N×N duplicates
         await enqueuePlayerReminder(pgDb, { matchId: match.id, reminderTime: effectiveReminderTime });
 
-        logger.debug(`📱 Queued player reminder DMs for match: ${match.name} at ${effectiveReminderTime.toISOString()}`);
+        logger.debug(`Queued player reminder DMs for match: ${match.name} at ${effectiveReminderTime.toISOString()}`);
       }
     } catch (error) {
-      logger.error('❌ Error queueing player reminders:', error);
+      logger.error('Error queueing player reminders:', error);
     }
   }
 
@@ -370,7 +371,7 @@ class MatchExecScheduler {
    */
   private parseAnnouncementsField(announcements: unknown, matchName: string): AnnouncementItem[] | null {
     const parsed = parseAnnouncementsField(announcements);
-    if (!parsed) logger.debug(`⚠️ Skipping match ${matchName} - announcements field is not a valid list`);
+    if (!parsed) logger.debug(`Skipping match ${matchName} - announcements field is not a valid list`);
     return parsed as AnnouncementItem[] | null;
   }
 
@@ -405,7 +406,7 @@ class MatchExecScheduler {
     if (!announcements) return;
 
     if (!Array.isArray(announcements)) {
-      logger.debug(`⚠️ Skipping match ${match.name} - announcements is not an array`);
+      logger.debug(`Skipping match ${match.name} - announcements is not an array`);
       return;
     }
 
@@ -425,7 +426,7 @@ class MatchExecScheduler {
       if (isUpcoming && isNotTooOld) {
         const exists = await this.hasExistingAnnouncement(match.id, announcement);
         if (!exists) {
-          logger.debug(`📢 Sending timed announcement for match: ${match.name} (${value} ${unit} before start)`);
+          logger.debug(`Sending timed announcement for match: ${match.name} (${value} ${unit} before start)`);
           await this.queueTimedAnnouncement(match.id, announcement, announcementTime);
         }
       }
@@ -442,11 +443,11 @@ class MatchExecScheduler {
         try {
           await this.processMatchAnnouncements(match);
         } catch (parseError) {
-          logger.error(`❌ Error parsing announcements for match ${match.id}:`, parseError);
+          logger.error(`Error parsing announcements for match ${match.id}:`, parseError);
         }
       }
     } catch (error) {
-      logger.error('❌ Error handling timed announcements:', error);
+      logger.error('Error handling timed announcements:', error);
     }
   }
 
@@ -459,10 +460,10 @@ class MatchExecScheduler {
         scheduledFor,
       });
 
-      logger.debug(`📢 Queued timed announcement for match: ${matchId} (${announcement.value} ${announcement.unit} before, scheduled for ${scheduledFor.toISOString()})`);
+      logger.debug(`Queued timed announcement for match: ${matchId} (${announcement.value} ${announcement.unit} before, scheduled for ${scheduledFor.toISOString()})`);
       return true;
     } catch (error) {
-      logger.error('❌ Error queuing timed announcement:', error);
+      logger.error('Error queuing timed announcement:', error);
       return false;
     }
   }
@@ -480,10 +481,10 @@ class MatchExecScheduler {
       const { total, queues, voiceCleanupSchedules } = await purgeQueues(pgDb);
       if (total > 0) {
         const detail = Object.entries(queues).map(([q, n]) => `${q}=${n}`).join(', ');
-        logger.info(`🧹 Queue cleanup: deleted ${total} finished row(s)${detail ? ` (${detail})` : ''}${voiceCleanupSchedules ? `, ${voiceCleanupSchedules} voice cleanup schedule(s)` : ''}`);
+        logger.info(`Queue cleanup: deleted ${total} finished row(s)${detail ? ` (${detail})` : ''}${voiceCleanupSchedules ? `, ${voiceCleanupSchedules} voice cleanup schedule(s)` : ''}`);
       }
     } catch (error) {
-      logger.error('❌ Error cleaning up queue tables:', error);
+      logger.error('Error cleaning up queue tables:', error);
     }
   }
 
@@ -493,15 +494,15 @@ class MatchExecScheduler {
 
       const scoring = await purgeFeedEventsOfType(pgDb, 'match_scoring_required', cutoff);
       if (scoring > 0) {
-        logger.info(`🧹 Removed ${scoring} stale map scoring notification(s) older than 24 hours`);
+        logger.info(`Removed ${scoring} stale map scoring notification(s) older than 24 hours`);
       }
 
       const matching = await purgeFeedEventsOfType(pgDb, 'scorecard_player_matching_required', cutoff);
       if (matching > 0) {
-        logger.info(`🧹 Removed ${matching} stale scorecard player matching notification(s) older than 24 hours`);
+        logger.info(`Removed ${matching} stale scorecard player matching notification(s) older than 24 hours`);
       }
     } catch (error) {
-      logger.error('❌ Error cleaning up stale action notifications:', error);
+      logger.error('Error cleaning up stale action notifications:', error);
     }
   }
 
@@ -512,10 +513,10 @@ class MatchExecScheduler {
 
       const deleted = await purgeFeedEventsOlderThan(pgDb, retentionDays);
       if (deleted > 0) {
-        logger.info(`🧹 Feed cleanup: deleted ${deleted} events older than ${retentionDays} days`);
+        logger.info(`Feed cleanup: deleted ${deleted} events older than ${retentionDays} days`);
       }
     } catch (error) {
-      logger.error('❌ Error cleaning up feed events:', error);
+      logger.error('Error cleaning up feed events:', error);
     }
   }
 
@@ -524,10 +525,10 @@ class MatchExecScheduler {
     try {
       const deleted = await deleteOrphanedMatchBlobs(pgDb);
       if (deleted > 0) {
-        logger.info(`🧹 Upload cleanup: deleted ${deleted} file(s) belonging to deleted matches`);
+        logger.info(`Upload cleanup: deleted ${deleted} file(s) belonging to deleted matches`);
       }
     } catch (error) {
-      logger.error('❌ Error cleaning up orphaned uploads:', error);
+      logger.error('Error cleaning up orphaned uploads:', error);
     }
   }
 
@@ -535,7 +536,7 @@ class MatchExecScheduler {
     // Keep the process alive and persist heartbeat for health monitoring
     setInterval(async () => {
       if (this.isRunning && !isPaused()) {
-        logger.debug('🕐 Scheduler heartbeat');
+        logger.debug('Scheduler heartbeat');
 
         // Persist heartbeat timestamp to database for health monitoring
         try {
@@ -610,7 +611,7 @@ class MatchExecScheduler {
   }
 
   async stop() {
-    logger.info('🛑 Stopping scheduler...');
+    logger.info('Stopping scheduler...');
     this.isRunning = false;
 
     // Stop all cron jobs
@@ -626,22 +627,22 @@ class MatchExecScheduler {
     // Close database connection
     try {
       await closeDb();
-      logger.info('✅ Database connection closed');
+      logger.info('Database connection closed');
     } catch (error) {
       logger.error('Error closing database connection:', error);
     }
 
-    logger.info('✅ Scheduler shutdown complete');
+    logger.info('Scheduler shutdown complete');
   }
 
   async reloadSettings() {
-    logger.debug('🔄 Reloading scheduler settings...');
+    logger.debug('Reloading scheduler settings...');
     await this.loadSchedulerSettings();
   }
 
   private async refreshChannelNames() {
     try {
-      logger.debug('🔄 Starting scheduled channel name refresh...');
+      logger.debug('Starting scheduled channel name refresh...');
       
       // Call the channel refresh API
       const baseUrl = process.env.PUBLIC_URL || 'http://localhost:3000';
@@ -657,16 +658,16 @@ class MatchExecScheduler {
 
       if (response.ok) {
         const result = await response.json();
-        logger.debug(`✅ Channel refresh completed: ${result.updated_count}/${result.total_channels} channels updated`);
+        logger.debug(`Channel refresh completed: ${result.updated_count}/${result.total_channels} channels updated`);
         
         if (result.errors && result.errors.length > 0) {
-          logger.warning('⚠️ Some channels had errors during refresh:', result.errors);
+          logger.warning('Some channels had errors during refresh:', result.errors);
         }
       } else {
-        logger.error('❌ Channel refresh API returned error:', response.status);
+        logger.error('Channel refresh API returned error:', response.status);
       }
     } catch (error) {
-      logger.error('❌ Error during scheduled channel refresh:', error);
+      logger.error('Error during scheduled channel refresh:', error);
     }
   }
 
@@ -677,13 +678,13 @@ const scheduler = new MatchExecScheduler();
 
 // Handle process signals
 process.on('SIGINT', async () => {
-  logger.debug('🛑 Received SIGINT, shutting down gracefully...');
+  logger.debug('Received SIGINT, shutting down gracefully...');
   await scheduler.stop();
   process.exit(0);
 });
 
 process.on('SIGTERM', async () => {
-  logger.debug('🛑 Received SIGTERM, shutting down gracefully...');
+  logger.debug('Received SIGTERM, shutting down gracefully...');
   await scheduler.stop();
   process.exit(0);
 });

@@ -5,7 +5,7 @@ import {
   SESSION_COOKIE, bumpSessionEpoch, createSessionToken, getSessionMaxAgeSeconds, isAuthEnabled, isSecureRequest, verifyPassword, verifySessionToken,
 } from '../middleware/auth';
 import { checkRateLimit, clientKey } from '../middleware/rate-limit';
-import { jsonError } from '../http';
+import { HttpError, readJsonObject } from '../http';
 
 export const auth = new Hono()
   .post('/login', async (c) => {
@@ -13,14 +13,9 @@ export const auth = new Hono()
 
     checkRateLimit(clientKey(c, 'login'), 10, 60_000);
 
-    let password: unknown;
-    try {
-      ({ password } = await c.req.json());
-    } catch {
-      return jsonError(c, 'Invalid request body', 400);
-    }
+    const { password } = await readJsonObject<{ password: unknown }>(c);
     if (typeof password !== 'string' || !(await verifyPassword(password))) {
-      return jsonError(c, 'Invalid password', 401);
+      throw HttpError.unauthorized('Invalid password');
     }
 
     setCookie(c, SESSION_COOKIE, await createSessionToken(), {

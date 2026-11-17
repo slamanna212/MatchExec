@@ -14,17 +14,14 @@ import {
   setAutoRefreshInterval, updateAppSetting, updateDiscordSettings, updateSchedulerCrons, type DiscordSettingsPatch,
 } from '@/lib/settings';
 import { UpdateCheckJob } from '../../../processes/scheduler/jobs/check-for-update';
-import { jsonError } from '../http';
+import { HttpError, readJsonObject } from '../http';
 import { statsSettingsRoutes } from './stats';
 import { backupRoutes, restoreRoutes } from './backup';
 import { clientKey, checkRateLimit } from '../middleware/rate-limit';
 
 const MASK = '••••••••';
 
-async function readBody(c: Context): Promise<Record<string, any>> {
-  const body = await c.req.json();
-  return body && typeof body === 'object' ? body : {};
-}
+const readBody = (c: Context) => readJsonObject<Record<string, any>>(c);
 
 // ─── Discord settings ────────────────────────────────────────────────────────
 
@@ -93,43 +90,33 @@ function safeDiscordSettings(settings: DiscordRow) {
 
 const discord = new Hono()
   .get('/', async (c) => {
-    try {
-      return c.json(safeDiscordSettings(await getDiscordSettings()));
-    } catch (error) {
-      logger.error('Error fetching Discord settings:', error);
-      return jsonError(c, 'Failed to fetch Discord settings');
-    }
+    return c.json(safeDiscordSettings(await getDiscordSettings()));
   })
   .put('/', async (c) => {
     checkRateLimit(clientKey(c, 'discord-settings'), 20, 10 * 60 * 1000);
-    try {
-      const body = await readBody(c);
-      for (const [key, label] of DISCORD_ID_FIELDS) {
-        const idError = discordIdError(body[key], label);
-        if (idError) return jsonError(c, idError, 400);
-      }
-      for (const field of DISCORD_DURATION_FIELDS) {
-        if (body[field.key] !== undefined) {
-          const check = validateNumberRange(body[field.key], field.min, field.max, field.key);
-          if (!check.valid) return jsonError(c, check.error!, 400);
-        }
-      }
-
-      if (body.voice_channel_cleanup_delay_minutes !== undefined && (!Number.isInteger(body.voice_channel_cleanup_delay_minutes) || body.voice_channel_cleanup_delay_minutes < 0 || body.voice_channel_cleanup_delay_minutes > 10080)) {
-        return jsonError(c, 'voice_channel_cleanup_delay_minutes must be a whole number between 0 and 10080', 400);
-      }
-      if (body.voice_channel_lead_minutes !== undefined && (!Number.isInteger(body.voice_channel_lead_minutes) || body.voice_channel_lead_minutes < 0 || body.voice_channel_lead_minutes > 1440)) {
-        return jsonError(c, 'voice_channel_lead_minutes must be a whole number between 0 and 1440', 400);
-      }
-      const patch = buildDiscordPatch(body);
-      // The singleton row is created on first save even when nothing else changes.
-      await updateDiscordSettings(patch);
-      if (Object.keys(patch).length > 0) await restartDiscordBot();
-      return c.json({ success: true });
-    } catch (error) {
-      logger.error('Error updating Discord settings:', error);
-      return jsonError(c, 'Failed to update Discord settings');
+    const body = await readBody(c);
+    for (const [key, label] of DISCORD_ID_FIELDS) {
+      const idError = discordIdError(body[key], label);
+      if (idError) throw HttpError.badRequest(idError);
     }
+    for (const field of DISCORD_DURATION_FIELDS) {
+      if (body[field.key] !== undefined) {
+        const check = validateNumberRange(body[field.key], field.min, field.max, field.key);
+        if (!check.valid) throw HttpError.badRequest(check.error!);
+      }
+    }
+
+    if (body.voice_channel_cleanup_delay_minutes !== undefined && (!Number.isInteger(body.voice_channel_cleanup_delay_minutes) || body.voice_channel_cleanup_delay_minutes < 0 || body.voice_channel_cleanup_delay_minutes > 10080)) {
+      throw HttpError.badRequest('voice_channel_cleanup_delay_minutes must be a whole number between 0 and 10080');
+    }
+    if (body.voice_channel_lead_minutes !== undefined && (!Number.isInteger(body.voice_channel_lead_minutes) || body.voice_channel_lead_minutes < 0 || body.voice_channel_lead_minutes > 1440)) {
+      throw HttpError.badRequest('voice_channel_lead_minutes must be a whole number between 0 and 1440');
+    }
+    const patch = buildDiscordPatch(body);
+    // The singleton row is created on first save even when nothing else changes.
+    await updateDiscordSettings(patch);
+    if (Object.keys(patch).length > 0) await restartDiscordBot();
+    return c.json({ success: true });
   });
 
 // ─── Announcer settings (stored on discord_settings) ─────────────────────────
@@ -145,58 +132,38 @@ function announcerSettings(row: { announcer_voice?: string | null; voice_announc
 
 const announcer = new Hono()
   .get('/', async (c) => {
-    try {
-      return c.json(announcerSettings(await getAnyDiscordSettings()));
-    } catch (error) {
-      logger.error('Error fetching announcer settings:', error);
-      return jsonError(c, 'Failed to fetch announcer settings');
-    }
+    return c.json(announcerSettings(await getAnyDiscordSettings()));
   })
   .put('/', async (c) => {
-    try {
-      const { announcer_voice, voice_announcements_enabled, match_start_delay_seconds } = await readBody(c);
+    const { announcer_voice, voice_announcements_enabled, match_start_delay_seconds } = await readBody(c);
 
-      if (match_start_delay_seconds !== undefined) {
-        if (typeof match_start_delay_seconds !== 'number' || match_start_delay_seconds < 0 || match_start_delay_seconds > 300) {
-          return jsonError(c, 'match_start_delay_seconds must be a number between 0 and 300', 400);
-        }
+    if (match_start_delay_seconds !== undefined) {
+      if (typeof match_start_delay_seconds !== 'number' || match_start_delay_seconds < 0 || match_start_delay_seconds > 300) {
+        throw HttpError.badRequest('match_start_delay_seconds must be a number between 0 and 300');
       }
-
-      const patch: DiscordSettingsPatch = {};
-      if (announcer_voice !== undefined) patch.announcer_voice = announcer_voice;
-      if (voice_announcements_enabled !== undefined) patch.voice_announcements_enabled = Boolean(voice_announcements_enabled);
-      if (match_start_delay_seconds !== undefined) patch.match_start_delay_seconds = match_start_delay_seconds;
-      await updateDiscordSettings(patch);
-      return c.json({ success: true });
-    } catch (error) {
-      logger.error('Error updating announcer settings:', error);
-      return jsonError(c, 'Failed to update announcer settings');
     }
+
+    const patch: DiscordSettingsPatch = {};
+    if (announcer_voice !== undefined) patch.announcer_voice = announcer_voice;
+    if (voice_announcements_enabled !== undefined) patch.voice_announcements_enabled = Boolean(voice_announcements_enabled);
+    if (match_start_delay_seconds !== undefined) patch.match_start_delay_seconds = match_start_delay_seconds;
+    await updateDiscordSettings(patch);
+    return c.json({ success: true });
   });
 
 // ─── UI settings ─────────────────────────────────────────────────────────────
 
 const ui = new Hono()
   .get('/', async (c) => {
-    try {
-      return c.json((await getUiSettings()) ?? { auto_refresh_interval_seconds: 10 });
-    } catch (error) {
-      logger.error('Error fetching UI settings:', error);
-      return jsonError(c, 'Failed to fetch UI settings');
-    }
+    return c.json((await getUiSettings()) ?? { auto_refresh_interval_seconds: 10 });
   })
   .put('/', async (c) => {
-    try {
-      const { auto_refresh_interval_seconds } = await readBody(c);
-      if (!auto_refresh_interval_seconds || auto_refresh_interval_seconds < 5 || auto_refresh_interval_seconds > 300) {
-        return jsonError(c, 'Auto refresh interval must be between 5 and 300 seconds', 400);
-      }
-      await setAutoRefreshInterval(Number(auto_refresh_interval_seconds));
-      return c.json({ message: 'UI settings updated successfully' });
-    } catch (error) {
-      logger.error('Error updating UI settings:', error);
-      return jsonError(c, 'Failed to update UI settings');
+    const { auto_refresh_interval_seconds } = await readBody(c);
+    if (!auto_refresh_interval_seconds || auto_refresh_interval_seconds < 5 || auto_refresh_interval_seconds > 300) {
+      throw HttpError.badRequest('Auto refresh interval must be between 5 and 300 seconds');
     }
+    await setAutoRefreshInterval(Number(auto_refresh_interval_seconds));
+    return c.json({ message: 'UI settings updated successfully' });
   });
 
 // ─── Scheduler settings ──────────────────────────────────────────────────────
@@ -267,28 +234,18 @@ function schedulerView(row: { match_check_cron?: string | null; channel_refresh_
 
 const scheduler = new Hono()
   .get('/', async (c) => {
-    try {
-      return c.json(schedulerView(await getSchedulerSettings()));
-    } catch (error) {
-      logger.error('Error fetching scheduler settings:', error);
-      return jsonError(c, 'Failed to fetch scheduler settings');
-    }
+    return c.json(schedulerView(await getSchedulerSettings()));
   })
   .put('/', async (c) => {
-    try {
-      const body = await readBody(c);
-      const validation = validateCronFields(body);
-      if (!validation.valid) return jsonError(c, validation.error!, 400);
+    const body = await readBody(c);
+    const validation = validateCronFields(body);
+    if (!validation.valid) throw HttpError.badRequest(validation.error!);
 
-      const updated = await updateSchedulerCrons({
-        match_check_cron: body.match_check_cron || undefined,
-        channel_refresh_cron: body.channel_refresh_cron || undefined,
-      });
-      return c.json(schedulerView(updated));
-    } catch (error) {
-      logger.error('Error updating scheduler settings:', error);
-      return jsonError(c, 'Failed to update scheduler settings');
-    }
+    const updated = await updateSchedulerCrons({
+      match_check_cron: body.match_check_cron || undefined,
+      channel_refresh_cron: body.channel_refresh_cron || undefined,
+    });
+    return c.json(schedulerView(updated));
   });
 
 // ─── Log level ───────────────────────────────────────────────────────────────
@@ -297,26 +254,16 @@ const VALID_LOG_LEVELS = ['debug', 'info', 'warning', 'error', 'critical'];
 
 const logLevel = new Hono()
   .get('/', async (c) => {
-    try {
-      return c.json({ log_level: (await getAppSetting('log_level')) || 'warning' });
-    } catch (error) {
-      logger.error('Error fetching log level:', error);
-      return jsonError(c, 'Failed to fetch log level');
-    }
+    return c.json({ log_level: (await getAppSetting('log_level')) || 'warning' });
   })
   .put('/', async (c) => {
-    try {
-      const { log_level } = await readBody(c);
-      if (!log_level || !VALID_LOG_LEVELS.includes(log_level)) {
-        return jsonError(c, 'Invalid log level. Must be one of: debug, info, warning, error, critical', 400);
-      }
-      await updateAppSetting('log_level', log_level);
-      await logger.reload();
-      return c.json({ success: true, log_level });
-    } catch (error) {
-      logger.error('Error updating log level:', error);
-      return jsonError(c, 'Failed to update log level');
+    const { log_level } = await readBody(c);
+    if (!log_level || !VALID_LOG_LEVELS.includes(log_level)) {
+      throw HttpError.badRequest('Invalid log level. Must be one of: debug, info, warning, error, critical');
     }
+    await updateAppSetting('log_level', log_level);
+    await logger.reload();
+    return c.json({ success: true, log_level });
   });
 
 // ─── Feed retention ──────────────────────────────────────────────────────────
@@ -325,27 +272,17 @@ const DEFAULT_RETENTION_DAYS = 180;
 
 const feedRetention = new Hono()
   .get('/', async (c) => {
-    try {
-      const value = await getAppSetting('feed_retention_days');
-      return c.json({ feed_retention_days: value ? Number.parseInt(value, 10) : DEFAULT_RETENTION_DAYS });
-    } catch (error) {
-      logger.error('Error fetching feed retention days:', error);
-      return jsonError(c, 'Failed to fetch feed retention days');
-    }
+    const value = await getAppSetting('feed_retention_days');
+    return c.json({ feed_retention_days: value ? Number.parseInt(value, 10) : DEFAULT_RETENTION_DAYS });
   })
   .put('/', async (c) => {
-    try {
-      const { feed_retention_days } = await readBody(c);
-      const parsed = Number.parseInt(feed_retention_days, 10);
-      if (Number.isNaN(parsed) || parsed < 1 || parsed > 3650) {
-        return jsonError(c, 'Invalid value. Must be an integer between 1 and 3650.', 400);
-      }
-      await updateAppSetting('feed_retention_days', String(parsed));
-      return c.json({ success: true, feed_retention_days: parsed });
-    } catch (error) {
-      logger.error('Error updating feed retention days:', error);
-      return jsonError(c, 'Failed to update feed retention days');
+    const { feed_retention_days } = await readBody(c);
+    const parsed = Number.parseInt(feed_retention_days, 10);
+    if (Number.isNaN(parsed) || parsed < 1 || parsed > 3650) {
+      throw HttpError.badRequest('Invalid value. Must be an integer between 1 and 3650.');
     }
+    await updateAppSetting('feed_retention_days', String(parsed));
+    return c.json({ success: true, feed_retention_days: parsed });
   });
 
 // ─── Update check ────────────────────────────────────────────────────────────
@@ -354,73 +291,53 @@ const UPDATE_CHECK_RATE_LIMIT_SECONDS = 60;
 
 const updateCheck = new Hono()
   .get('/', async (c) => {
-    try {
-      const map = await getAppSettings(['update_check_enabled', 'latest_version', 'update_check_last_run', 'update_available']);
-      return c.json({
-        update_check_enabled: map['update_check_enabled'] === 'true',
-        update_available: map['update_available'] === 'true',
-        latest_version: map['latest_version'] ?? '',
-        update_check_last_run: map['update_check_last_run'] ?? '',
-      });
-    } catch (error) {
-      logger.error('Error fetching update check settings:', error);
-      return jsonError(c, 'Failed to fetch update check settings');
-    }
+    const map = await getAppSettings(['update_check_enabled', 'latest_version', 'update_check_last_run', 'update_available']);
+    return c.json({
+      update_check_enabled: map['update_check_enabled'] === 'true',
+      update_available: map['update_available'] === 'true',
+      latest_version: map['latest_version'] ?? '',
+      update_check_last_run: map['update_check_last_run'] ?? '',
+    });
   })
   .put('/', async (c) => {
-    try {
-      const { update_check_enabled } = await readBody(c);
-      if (typeof update_check_enabled !== 'boolean') return jsonError(c, 'update_check_enabled must be a boolean', 400);
-      await updateAppSetting('update_check_enabled', update_check_enabled ? 'true' : 'false');
-      return c.json({ success: true, update_check_enabled });
-    } catch (error) {
-      logger.error('Error updating update check settings:', error);
-      return jsonError(c, 'Failed to update update check settings');
-    }
+    const { update_check_enabled } = await readBody(c);
+    if (typeof update_check_enabled !== 'boolean') throw HttpError.badRequest('update_check_enabled must be a boolean');
+    await updateAppSetting('update_check_enabled', update_check_enabled ? 'true' : 'false');
+    return c.json({ success: true, update_check_enabled });
   })
   .post('/', async (c) => {
-    try {
-      const lastRun = await getAppSetting('update_check_last_run');
-      if (lastRun) {
-        const secondsSince = (Date.now() - new Date(lastRun).getTime()) / 1000;
-        if (secondsSince < UPDATE_CHECK_RATE_LIMIT_SECONDS) return jsonError(c, 'Rate limited — wait before checking again', 429);
-      }
-      if ((await getAppSetting('update_check_enabled')) === 'false') return jsonError(c, 'Update checks are turned off', 400);
-      const startedAt = Date.now();
-      // Manual checks bypass the schedule's own 23-hour throttle.
-      await new UpdateCheckJob().checkForUpdate({ force: true });
-      // The job swallows GitHub failures (and ignores pre-releases), recording a run only when it read a release.
-      const ranAt = await getAppSetting('update_check_last_run');
-      if (!ranAt || new Date(ranAt).getTime() < startedAt) {
-        return jsonError(c, 'Could not read the latest release from GitHub. Try again later.', 502);
-      }
-      return c.json({ success: true, checked_at: ranAt });
-    } catch (error) {
-      logger.error('Error running update check:', error);
-      return jsonError(c, 'Failed to run update check');
+    const lastRun = await getAppSetting('update_check_last_run');
+    if (lastRun) {
+      const secondsSince = (Date.now() - new Date(lastRun).getTime()) / 1000;
+      if (secondsSince < UPDATE_CHECK_RATE_LIMIT_SECONDS) throw HttpError.tooManyRequests('Rate limited — wait before checking again');
     }
+    if ((await getAppSetting('update_check_enabled')) === 'false') throw HttpError.badRequest('Update checks are turned off');
+    const startedAt = Date.now();
+    // Manual checks bypass the schedule's own 23-hour throttle.
+    await new UpdateCheckJob().checkForUpdate({ force: true });
+    // The job swallows GitHub failures (and ignores pre-releases), recording a run only when it read a release.
+    const ranAt = await getAppSetting('update_check_last_run');
+    if (!ranAt || new Date(ranAt).getTime() < startedAt) {
+      throw new HttpError(502, 'Could not read the latest release from GitHub. Try again later.');
+    }
+    return c.json({ success: true, checked_at: ranAt });
   });
 
 // ─── Aggregate + mount ───────────────────────────────────────────────────────
 
 export const settings = new Hono()
   .get('/', async (c) => {
-    try {
-      const [discordRow, uiRow, schedulerRow, voices] = await Promise.all([
-        getDiscordSettings(), getUiSettings(), getSchedulerSettings(), listVoices(),
-      ]);
-      const safeDiscord = safeDiscordSettings(discordRow);
-      return c.json({
-        discord: safeDiscord,
-        announcer: announcerSettings(discordRow),
-        ui: uiRow ?? { auto_refresh_interval_seconds: 10 },
-        scheduler: schedulerView(schedulerRow),
-        voices,
-      });
-    } catch (error) {
-      logger.error('Error fetching settings:', error);
-      return jsonError(c, 'Failed to fetch settings');
-    }
+    const [discordRow, uiRow, schedulerRow, voices] = await Promise.all([
+      getDiscordSettings(), getUiSettings(), getSchedulerSettings(), listVoices(),
+    ]);
+    const safeDiscord = safeDiscordSettings(discordRow);
+    return c.json({
+      discord: safeDiscord,
+      announcer: announcerSettings(discordRow),
+      ui: uiRow ?? { auto_refresh_interval_seconds: 10 },
+      scheduler: schedulerView(schedulerRow),
+      voices,
+    });
   })
   .route('/discord', discord)
   .route('/announcer', announcer)

@@ -51,7 +51,7 @@ describe('auth routes', () => {
     it('rejects an invalid body with 400', async () => {
       const res = await appRequest('/api/auth/login', { method: 'POST', body: 'not json', headers: { 'content-type': 'application/json' } });
       expect(res.status).toBe(400);
-      expect(res.data).toEqual({ error: 'Invalid request body' });
+      expect(res.data).toEqual({ error: 'Invalid JSON body' });
     });
 
     it('sets a valid HttpOnly session cookie on success', async () => {

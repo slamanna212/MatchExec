@@ -69,7 +69,6 @@ function makeMatch(overrides: Partial<MatchWithGameDetails> = {}): MatchWithGame
   } as MatchWithGameDetails;
 }
 
-const parseTs = () => new Date('2024-01-01T00:00:00Z');
 
 describe('MatchInfoPanel', () => {
   it('renders match name', () => {
@@ -78,7 +77,6 @@ describe('MatchInfoPanel', () => {
         match={makeMatch({ name: 'Grand Final' })}
         mapDetails={{}} mapNotes={{}}
         formatMapName={id => id}
-        parseDbTimestamp={parseTs}
       />
     );
     expect(container.textContent).toContain('Grand Final');
@@ -90,7 +88,6 @@ describe('MatchInfoPanel', () => {
         match={makeMatch({ game_name: 'Valorant' })}
         mapDetails={{}} mapNotes={{}}
         formatMapName={id => id}
-        parseDbTimestamp={parseTs}
       />
     );
     expect(container.textContent).toContain('Valorant');
@@ -102,7 +99,6 @@ describe('MatchInfoPanel', () => {
         match={makeMatch({ description: 'Finals tournament' })}
         mapDetails={{}} mapNotes={{}}
         formatMapName={id => id}
-        parseDbTimestamp={parseTs}
       />
     );
     expect(container.textContent).toContain('Finals tournament');
@@ -114,7 +110,6 @@ describe('MatchInfoPanel', () => {
         match={makeMatch({ description: undefined })}
         mapDetails={{}} mapNotes={{}}
         formatMapName={id => id}
-        parseDbTimestamp={parseTs}
       />
     );
     expect(container.textContent).not.toContain('Description:');
@@ -126,7 +121,6 @@ describe('MatchInfoPanel', () => {
         match={makeMatch({ status: 'battle' })}
         mapDetails={{}} mapNotes={{}}
         formatMapName={id => id}
-        parseDbTimestamp={parseTs}
       />
     );
     // StageRing renders an SVG ring
@@ -140,7 +134,6 @@ describe('MatchInfoPanel', () => {
         match={makeMatch()}
         mapDetails={{}} mapNotes={{}}
         formatMapName={id => id}
-        parseDbTimestamp={parseTs}
         showActions={false}
         onDelete={onDelete}
       />
@@ -154,7 +147,6 @@ describe('MatchInfoPanel', () => {
         match={makeMatch()}
         mapDetails={{}} mapNotes={{}}
         formatMapName={id => id}
-        parseDbTimestamp={parseTs}
         showActions={true}
         onDelete={vi.fn()}
       />
@@ -170,7 +162,6 @@ describe('MatchInfoPanel', () => {
         match={makeMatch({ status: 'gather' })}
         mapDetails={{}} mapNotes={{}}
         formatMapName={id => id}
-        parseDbTimestamp={parseTs}
         onStatusTransition={onStatusTransition}
       />
     );
@@ -191,7 +182,6 @@ describe('MatchInfoPanel', () => {
         match={makeMatch({ start_date: '2099-12-31T23:59:59.999Z' })}
         mapDetails={{}} mapNotes={{}}
         formatMapName={id => id}
-        parseDbTimestamp={(ts) => (ts ? new Date(ts) : null)}
       />
     );
     expect(container.textContent).toContain('Unscheduled');
@@ -204,7 +194,7 @@ describe('MatchInfoPanel', () => {
       series_event_id: 'e1', points_multiplier: 1.5, event_order: 2, via: 'direct',
     }];
     const container = renderWithMantine(
-      <MatchInfoPanel match={makeMatch()} mapDetails={{}} mapNotes={{}} formatMapName={id => id} parseDbTimestamp={parseTs} />
+      <MatchInfoPanel match={makeMatch()} mapDetails={{}} mapNotes={{}} formatMapName={id => id} />
     );
     await act(async () => { await Promise.resolve(); await Promise.resolve(); });
     expect(fetch).toHaveBeenCalledWith('/api/series?match_id=match-1');
@@ -216,7 +206,7 @@ describe('MatchInfoPanel', () => {
 
   it('omits the Series row when the match is not in a series', async () => {
     const container = renderWithMantine(
-      <MatchInfoPanel match={makeMatch()} mapDetails={{}} mapNotes={{}} formatMapName={id => id} parseDbTimestamp={parseTs} />
+      <MatchInfoPanel match={makeMatch()} mapDetails={{}} mapNotes={{}} formatMapName={id => id} />
     );
     await act(async () => { await Promise.resolve(); await Promise.resolve(); });
     expect(container.textContent).not.toContain('Series:');

@@ -3,6 +3,8 @@ import { Stack, Card, Group, Avatar, Text, Badge, Skeleton, Grid, ActionIcon } f
 import { IconMapRoute, IconBrandDiscord } from '@tabler/icons-react';
 import { TeamMark } from '@/components/shared/team-logo';
 import { layoutParticipants, type TeamGroup } from './participant-groups';
+import { formatDate } from '@/lib/format-date';
+import { signupFieldLabel } from '@/components/assign/AssignParticipantCard';
 
 interface MatchParticipant {
   id: string;
@@ -41,7 +43,6 @@ interface ParticipantsListProps {
   /** 'Normal' (default) | 'FFA' | 'Position'. FFA and one-person-per-team Position matches have no team columns. */
   scoringType?: string;
   signupConfig: SignupConfig | null;
-  parseDbTimestamp: (timestamp: string | null | undefined) => Date | null;
 }
 
 export function ParticipantsList({
@@ -50,7 +51,6 @@ export function ParticipantsList({
   matchStatus,
   scoringType = 'Normal',
   signupConfig,
-  parseDbTimestamp
 }: ParticipantsListProps): JSX.Element {
   // Utility function for team card styling
   const getTeamCardStyles = (team: TeamColor) => {
@@ -110,11 +110,10 @@ export function ParticipantsList({
               )}
             </Group>
             <Text size="xs" c="dimmed">
-              Joined: {parseDbTimestamp(participant.joined_at)?.toLocaleDateString('en-US') || 'N/A'}
+              Joined: {formatDate(participant.joined_at)}
             </Text>
             {participant.signup_data && Object.entries(participant.signup_data).map(([key, value]) => {
-              const field = signupConfig?.fields.find(f => f.id === key);
-              const displayLabel = field?.label || key.replace(/([A-Z])/g, ' $1').trim();
+              const displayLabel = signupFieldLabel(key, signupConfig);
 
               return (
                 <Group key={key} gap={4}>

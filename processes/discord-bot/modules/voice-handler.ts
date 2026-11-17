@@ -39,7 +39,7 @@ export class VoiceHandler {
         this.voiceConnections.delete(channelId);
         this.activeAudioPlayers.delete(channelId);
         this.playbackStatus.delete(channelId);
-        logger.debug(`🧹 Swept stale voice entry for channel ${channelId}`);
+        logger.debug(`Swept stale voice entry for channel ${channelId}`);
       }
     }
   }
@@ -94,11 +94,11 @@ export class VoiceHandler {
   private async resolveFallbackVoice(): Promise<string | null> {
     try {
       const voice = await getFallbackVoice();
-      if (voice) { logger.debug(`🔧 Using fallback voice: ${voice.name} (${voice.id})`); return voice.id; }
-      logger.error('❌ No voices available in database');
+      if (voice) { logger.debug(`Using fallback voice: ${voice.name} (${voice.id})`); return voice.id; }
+      logger.error('No voices available in database');
       return null;
     } catch (error) {
-      logger.error('❌ Error getting fallback voice:', error);
+      logger.error('Error getting fallback voice:', error);
       return null;
     }
   }
@@ -106,14 +106,14 @@ export class VoiceHandler {
   async playVoiceAnnouncement(channelId: string, audioType: 'welcome' | 'nextround' | 'finish', lineNumber?: number): Promise<boolean> {
     try {
       if (!this.client.isReady() || !this.settings) {
-        logger.warning('⚠️ Bot not ready or settings not loaded');
+        logger.warning('Bot not ready or settings not loaded');
         return false;
       }
 
       if (!this.settings.voice_announcements_enabled) return false;
 
       if (!this.settings.announcer_voice) {
-        logger.info('ℹ️ No announcer voice configured, using fallback voice');
+        logger.info('No announcer voice configured, using fallback voice');
         const fallbackId = await this.resolveFallbackVoice();
         if (!fallbackId) return false;
         this.settings.announcer_voice = fallbackId;
@@ -127,7 +127,7 @@ export class VoiceHandler {
       // Get audio file path
       const audioFilePath = await this.getAudioFilePath(this.settings.announcer_voice, audioType, lineNumber);
       if (!audioFilePath) {
-        logger.error(`❌ Audio file not found for ${this.settings.announcer_voice} ${audioType} ${lineNumber || 'random'}`);
+        logger.error(`Audio file not found for ${this.settings.announcer_voice} ${audioType} ${lineNumber || 'random'}`);
         return false;
       }
 
@@ -135,7 +135,7 @@ export class VoiceHandler {
       return await this.connectToVoiceChannelAndPlayAudio(channelId, audioFilePath);
       
     } catch (error) {
-      logger.error('❌ Error playing voice announcement:', error);
+      logger.error('Error playing voice announcement:', error);
       return false;
     }
   }
@@ -147,7 +147,7 @@ export class VoiceHandler {
       const voicePath = await getVoicePath(voiceId);
 
       if (voicePath === undefined) {
-        logger.error(`❌ Voice not found: ${voiceId}`);
+        logger.error(`Voice not found: ${voiceId}`);
         return null;
       }
 
@@ -169,7 +169,7 @@ export class VoiceHandler {
         // Dynamically find available files and pick a random one
         const availableFiles = await this.getAvailableAudioFiles(voiceDir, audioType);
         if (availableFiles.length === 0) {
-          logger.warning(`⚠️ No ${audioType} audio files found in ${voiceDir}`);
+          logger.warning(`No ${audioType} audio files found in ${voiceDir}`);
           return null;
         }
 
@@ -186,13 +186,13 @@ export class VoiceHandler {
       
       // Check if file exists using fs
       if (!fs.existsSync(fullPath)) {
-        logger.warning(`⚠️ Audio file not found: ${fullPath}`);
+        logger.warning(`Audio file not found: ${fullPath}`);
         return null;
       }
 
       return fullPath;
     } catch (error) {
-      logger.error('❌ Error getting audio file path:', error);
+      logger.error('Error getting audio file path:', error);
       return null;
     }
   }
@@ -214,7 +214,7 @@ export class VoiceHandler {
 
       return audioFiles;
     } catch (error) {
-      logger.error('❌ Error getting available audio files:', error);
+      logger.error('Error getting available audio files:', error);
       return [];
     }
   }
@@ -227,7 +227,7 @@ export class VoiceHandler {
       // Get the voice channel
       const channel = await this.client.channels.fetch(channelId) as VoiceBasedChannel;
       if (!channel || channel.type !== ChannelType.GuildVoice) {
-        logger.error(`❌ Channel ${channelId} is not a voice channel`);
+        logger.error(`Channel ${channelId} is not a voice channel`);
         this.playbackStatus.set(channelId, false);
         return false;
       }
@@ -245,7 +245,7 @@ export class VoiceHandler {
         try {
           existingConnection.destroy();
         } catch (error) {
-          logger.warning(`⚠️ Error cleaning up existing connection:`, error);
+          logger.warning(`Error cleaning up existing connection:`, error);
         }
       }
 
@@ -271,19 +271,19 @@ export class VoiceHandler {
       });
 
       // Wait for connection to be ready
-      logger.debug(`🔊 Waiting for voice connection to channel ${channelId} (guild: ${channel.guild.id}) to be ready. Current state: ${connection.state.status}`);
+      logger.debug(`Waiting for voice connection to channel ${channelId} (guild: ${channel.guild.id}) to be ready. Current state: ${connection.state.status}`);
       try {
         await entersState(connection, VoiceConnectionStatus.Ready, 10_000);
-        logger.debug(`✅ Voice connection to channel ${channelId} is ready`);
+        logger.debug(`Voice connection to channel ${channelId} is ready`);
       } catch (error) {
-        logger.error(`❌ Voice connection failed for channel ${channelId} (guild: ${channel.guild.id}). Final state: ${connection.state.status}`, error);
+        logger.error(`Voice connection failed for channel ${channelId} (guild: ${channel.guild.id}). Final state: ${connection.state.status}`, error);
         connection.destroy();
         this.voiceConnections.delete(channelId);
         throw error;
       }
 
       // Create audio player and resource
-      logger.debug(`🎵 Creating audio resource from: ${audioFilePath}`);
+      logger.debug(`Creating audio resource from: ${audioFilePath}`);
       const player = createAudioPlayer();
       const resource = createAudioResource(audioFilePath);
 
@@ -313,7 +313,7 @@ export class VoiceHandler {
                 }
                 this.voiceConnections.delete(channelId);
               } catch (error) {
-                logger.warning(`⚠️ Error disconnecting from voice channel ${channelId}:`, error);
+                logger.warning(`Error disconnecting from voice channel ${channelId}:`, error);
               }
             }, 1000);
             
@@ -341,7 +341,7 @@ export class VoiceHandler {
         player.once('error', (error) => {
           if (!isResolved) {
             clearTimeout(timeout);
-            logger.error(`❌ Error playing voice announcement:`, error);
+            logger.error(`Error playing voice announcement:`, error);
             cleanup();
             resolve(false);
           }
@@ -349,7 +349,7 @@ export class VoiceHandler {
       });
 
     } catch (error) {
-      logger.error(`❌ Error connecting to voice channel ${channelId} and playing audio from ${audioFilePath}:`, error);
+      logger.error(`Error connecting to voice channel ${channelId} and playing audio from ${audioFilePath}:`, error);
       this.playbackStatus.set(channelId, false);
       this.activeAudioPlayers.delete(channelId);
       return false;
@@ -377,7 +377,7 @@ export class VoiceHandler {
       }
       return false;
     } catch (error) {
-      logger.error('❌ Error disconnecting from voice channel:', error);
+      logger.error('Error disconnecting from voice channel:', error);
       return false;
     }
   }
@@ -388,7 +388,7 @@ export class VoiceHandler {
       try {
         (player as unknown as { stop: () => void }).stop();
       } catch (error) {
-        logger.error(`❌ Error stopping audio player in channel ${channelId}:`, error);
+        logger.error(`Error stopping audio player in channel ${channelId}:`, error);
       }
     }
     this.activeAudioPlayers.clear();
@@ -401,7 +401,7 @@ export class VoiceHandler {
       try {
         (connection as unknown as { destroy: () => void }).destroy();
       } catch (error) {
-        logger.error(`❌ Error disconnecting from voice channel ${channelId}:`, error);
+        logger.error(`Error disconnecting from voice channel ${channelId}:`, error);
       }
     }
     this.voiceConnections.clear();
@@ -427,12 +427,12 @@ export class VoiceHandler {
       }
 
       if (!this.settings) {
-        logger.error('❌ Discord settings not loaded for team announcements');
+        logger.error('Discord settings not loaded for team announcements');
         return { success: false, message: 'Discord settings not loaded' };
       }
 
       if (!this.settings.voice_announcements_enabled) {
-        logger.debug('ℹ️ Voice announcements are disabled in settings');
+        logger.debug('Voice announcements are disabled in settings');
         return { success: false, message: 'Voice announcements are disabled' };
       }
 
@@ -461,18 +461,18 @@ export class VoiceHandler {
         return { success: false, message: 'No voice channels configured' };
       }
 
-      logger.debug(`🔊 Playing ${audioType} announcements to ${channels.length} channels, starting with ${firstTeam} team`);
+      logger.debug(`Playing ${audioType} announcements to ${channels.length} channels, starting with ${firstTeam} team`);
 
       // Play announcements sequentially
       for (const channel of channels) {
-        logger.debug(`🔊 Playing ${audioType} announcement to ${channel.team} team channel: ${channel.id}`);
+        logger.debug(`Playing ${audioType} announcement to ${channel.team} team channel: ${channel.id}`);
         
         const success = await this.playVoiceAnnouncement(channel.id, audioType);
         
         if (!success) {
-          logger.warning(`⚠️ Failed to play ${audioType} announcement to ${channel.team} team channel: ${channel.id}`);
+          logger.warning(`Failed to play ${audioType} announcement to ${channel.team} team channel: ${channel.id}`);
         } else {
-          logger.debug(`✅ Successfully played ${audioType} announcement to ${channel.team} team channel`);
+          logger.debug(`Successfully played ${audioType} announcement to ${channel.team} team channel`);
         }
         
         // Longer delay between channels to ensure full cleanup and avoid conflicts
@@ -482,7 +482,7 @@ export class VoiceHandler {
       return { success: true, message: `Played ${audioType} announcements to ${channels.length} channels` };
 
     } catch (error) {
-      logger.error('❌ Error playing team announcements:', error);
+      logger.error('Error playing team announcements:', error);
       return { success: false, message: `Error: ${error instanceof Error ? error.message : 'Unknown error'}` };
     }
   }
@@ -494,7 +494,7 @@ export class VoiceHandler {
     try {
       return await listTeamVoiceChannelIds(pgDb, matchId);
     } catch (error) {
-      logger.error('❌ Error reading match team voice channels:', error);
+      logger.error('Error reading match team voice channels:', error);
       return [];
     }
   }
@@ -506,7 +506,7 @@ export class VoiceHandler {
     try {
       return await nextFirstTeam(pgDb, matchId);
     } catch (error) {
-      logger.error('❌ Error getting next first team:', error);
+      logger.error('Error getting next first team:', error);
       return 'blue'; // Default to blue on error
     }
   }
@@ -517,9 +517,9 @@ export class VoiceHandler {
   async updateFirstTeam(matchId: string, firstTeam: 'blue' | 'red'): Promise<void> {
     try {
       await recordFirstTeam(pgDb, matchId, firstTeam);
-      logger.debug(`📝 Updated first team for match ${matchId}: ${firstTeam}`);
+      logger.debug(`Updated first team for match ${matchId}: ${firstTeam}`);
     } catch (error) {
-      logger.error('❌ Error updating first team:', error);
+      logger.error('Error updating first team:', error);
     }
   }
 }

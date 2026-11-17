@@ -12,14 +12,14 @@ import { saveMatchResult } from './results';
 import { getTournamentRescoreBlocker } from './scoreboard';
 import { lockMatch } from './teams';
 import { AfterCommit } from './effects';
+import { DomainError } from '../../../shared/errors';
 
 type ResultBody = (SaveResultBody | MatchResult) & { rescore?: boolean; draw?: boolean };
 
 /** A request problem with the HTTP status to answer with. */
-export class ResultError extends Error {
-  constructor(message: string, public status: 400 | 404 | 409 = 400) {
-    super(message);
-    this.name = 'ResultError';
+export class ResultError extends DomainError {
+  constructor(message: string, status: 400 | 404 | 409 = 400) {
+    super(message, status);
   }
 }
 

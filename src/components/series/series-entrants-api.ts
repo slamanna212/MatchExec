@@ -1,34 +1,13 @@
 import { useCallback, useEffect, useState } from 'react';
 import { logger } from '@/lib/logger/client';
+import { apiFetch as request, jsonInit } from '@/lib/api';
 import type {
   CopySeriesEntrantsInput, CreateSeriesEntrantInput, EntrantImportPreview, EntrantImportResult, SeriesEntrantDto, SeriesEntrantMemberDto, SeriesEntrantStatus,
   SeriesMemberRole, WithdrawEntrantInput,
 } from '@/shared/series-types';
 
-/** Error from the series API carrying the server's message (`{ error }`) and HTTP status. */
-export class SeriesApiError extends Error {
-  readonly status: number;
-
-  constructor(message: string, status: number) {
-    super(message);
-    this.name = 'SeriesApiError';
-    this.status = status;
-  }
-}
-
-export async function request<T>(url: string, init?: RequestInit, fallback = 'Request failed'): Promise<T> {
-  const res = await fetch(url, init);
-  const data = await res.json().catch(() => ({})) as T & { error?: string };
-  if (!res.ok) throw new SeriesApiError(data.error ?? fallback, res.status);
-  return data;
-}
-
-export const jsonInit = (method: string, body: unknown): RequestInit => ({
-  method,
-  headers: { 'Content-Type': 'application/json' },
-  body: JSON.stringify(body),
-});
-
+// The series API wrappers use the shared client fetch helpers (src/lib/api.ts); these names are kept for the callers.
+export { ApiError as SeriesApiError, apiFetch as request, jsonInit } from '@/lib/api';
 export interface PlayerSearchHit {
   user_id: string;
   discord_user_id: string | null;

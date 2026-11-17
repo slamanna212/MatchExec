@@ -8,6 +8,8 @@ import { logger } from '@/lib/logger/client';
 import { PageLayout } from '@/components/PageLayout';
 import { PageHeader } from '@/components/PageHeader';
 import { SessionsCard } from '@/components/settings/sessions-card';
+import { formatDateTime } from '@/lib/format-date';
+import { ApiError, apiGet, apiPost, apiPut, errorMessage } from '@/lib/api';
 
 interface ApplicationSettings {
   event_duration_minutes?: number;
@@ -60,45 +62,30 @@ export default function ApplicationSettingsPage() {
     async function fetchSettings() {
       setLoading(true);
       try {
-        const [settingsResponse, logLevelResponse, feedRetentionResponse, updateCheckResponse] = await Promise.all([
-          fetch('/api/settings'),
-          fetch('/api/settings/log-level'),
-          fetch('/api/settings/feed-retention'),
-          fetch('/api/settings/update-check'),
+        const [data, logLevelData, feedData, ucData] = await Promise.all([
+          apiGet<{ discord: { event_duration_minutes?: number; match_reminder_minutes?: number; player_reminder_minutes?: number } }>('/api/settings'),
+          apiGet<{ log_level?: string }>('/api/settings/log-level').catch(() => null),
+          apiGet<{ feed_retention_days?: number }>('/api/settings/feed-retention').catch(() => null),
+          apiGet<{ update_check_enabled?: boolean; update_available?: boolean; latest_version?: string; update_check_last_run?: string }>('/api/settings/update-check').catch(() => null),
         ]);
 
-        if (settingsResponse.ok) {
-          const data = await settingsResponse.json();
+        form.setValues({
+          event_duration_minutes: data.discord.event_duration_minutes || 45,
+          match_reminder_minutes: data.discord.match_reminder_minutes || 10,
+          player_reminder_minutes: data.discord.player_reminder_minutes || 120,
+          log_level: logLevelData?.log_level || 'warning',
+        });
 
-          let logLevel = 'warning';
-          if (logLevelResponse.ok) {
-            const logLevelData = await logLevelResponse.json();
-            logLevel = logLevelData.log_level || 'warning';
-          }
+        const playerReminderDisplay = minutesToValueUnit(data.discord.player_reminder_minutes || 120);
+        setPlayerReminderValue(playerReminderDisplay.value);
+        setPlayerReminderUnit(playerReminderDisplay.unit);
 
-          form.setValues({
-            event_duration_minutes: data.discord.event_duration_minutes || 45,
-            match_reminder_minutes: data.discord.match_reminder_minutes || 10,
-            player_reminder_minutes: data.discord.player_reminder_minutes || 120,
-            log_level: logLevel,
-          });
-
-          const playerReminderDisplay = minutesToValueUnit(data.discord.player_reminder_minutes || 120);
-          setPlayerReminderValue(playerReminderDisplay.value);
-          setPlayerReminderUnit(playerReminderDisplay.unit);
-
-          if (feedRetentionResponse.ok) {
-            const feedData = await feedRetentionResponse.json();
-            setFeedRetentionDays(feedData.feed_retention_days ?? 180);
-          }
-
-          if (updateCheckResponse.ok) {
-            const ucData = await updateCheckResponse.json();
-            setUpdateCheckEnabled(ucData.update_check_enabled ?? true);
-            setUpdateAvailable(ucData.update_available ?? false);
-            setLatestVersion(ucData.latest_version ?? '');
-            setUpdateCheckLastRun(ucData.update_check_last_run ?? '');
-          }
+        if (feedData) setFeedRetentionDays(feedData.feed_retention_days ?? 180);
+        if (ucData) {
+          setUpdateCheckEnabled(ucData.update_check_enabled ?? true);
+          setUpdateAvailable(ucData.update_available ?? false);
+          setLatestVersion(ucData.latest_version ?? '');
+          setUpdateCheckLastRun(ucData.update_check_last_run ?? '');
         }
       } catch (error) {
         logger.error('Error fetching settings:', error);
@@ -115,49 +102,25 @@ export default function ApplicationSettingsPage() {
 
     try {
       const playerReminderMinutes = valueUnitToMinutes(playerReminderValue, playerReminderUnit);
-      const [discordResponse, logLevelResponse, feedRetentionResponse, updateCheckSaveResponse] = await Promise.all([
-        fetch('/api/settings/discord', {
-          method: 'PUT',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            event_duration_minutes: values.event_duration_minutes,
-            match_reminder_minutes: values.match_reminder_minutes,
-            player_reminder_minutes: playerReminderMinutes,
-          }),
+      await Promise.all([
+        apiPut('/api/settings/discord', {
+          event_duration_minutes: values.event_duration_minutes,
+          match_reminder_minutes: values.match_reminder_minutes,
+          player_reminder_minutes: playerReminderMinutes,
         }),
-        fetch('/api/settings/log-level', {
-          method: 'PUT',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ log_level: values.log_level }),
-        }),
-        fetch('/api/settings/feed-retention', {
-          method: 'PUT',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ feed_retention_days: feedRetentionDays }),
-        }),
-        fetch('/api/settings/update-check', {
-          method: 'PUT',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ update_check_enabled: updateCheckEnabled }),
-        }),
+        apiPut('/api/settings/log-level', { log_level: values.log_level }),
+        apiPut('/api/settings/feed-retention', { feed_retention_days: feedRetentionDays }),
+        apiPut('/api/settings/update-check', { update_check_enabled: updateCheckEnabled }),
       ]);
-
-      if (discordResponse.ok && logLevelResponse.ok && feedRetentionResponse.ok && updateCheckSaveResponse.ok) {
-        notificationHelper.success({
-          title: 'Settings Saved',
-          message: 'Application settings saved successfully!'
-        });
-      } else {
-        notificationHelper.error({
-          title: 'Save Failed',
-          message: 'Failed to save application settings.'
-        });
-      }
+      notificationHelper.success({
+        title: 'Settings Saved',
+        message: 'Application settings saved successfully!'
+      });
     } catch (error) {
       logger.error('Error saving application settings:', error);
       notificationHelper.error({
-        title: 'Connection Error',
-        message: 'An error occurred while saving application settings.'
+        title: 'Save Failed',
+        message: errorMessage(error, 'An error occurred while saving application settings.')
       });
     } finally {
       setSaving(false);
@@ -167,17 +130,17 @@ export default function ApplicationSettingsPage() {
   const handleCheckNow = async () => {
     setCheckingForUpdate(true);
     try {
-      const res = await fetch('/api/settings/update-check', { method: 'POST' });
-      if (res.status === 429) {
-        notificationHelper.warning({ title: 'Rate Limited', message: 'Wait a moment before checking again.' });
+      try {
+        await apiPost('/api/settings/update-check', undefined, 'Could not reach GitHub to check for updates.');
+      } catch (error) {
+        if (error instanceof ApiError && error.status === 429) {
+          notificationHelper.warning({ title: 'Rate Limited', message: 'Wait a moment before checking again.' });
+        } else {
+          notificationHelper.error({ title: 'Check Failed', message: errorMessage(error, 'Could not reach GitHub to check for updates.') });
+        }
         return;
       }
-      if (!res.ok) {
-        const body = await res.json().catch(() => ({} as { error?: string }));
-        notificationHelper.error({ title: 'Check Failed', message: body.error ?? 'Could not reach GitHub to check for updates.' });
-        return;
-      }
-      const ucData = await (await fetch('/api/settings/update-check')).json();
+      const ucData = await apiGet<{ update_available?: boolean; latest_version?: string; update_check_last_run?: string }>('/api/settings/update-check');
       setUpdateAvailable(ucData.update_available ?? false);
       setLatestVersion(ucData.latest_version ?? '');
       setUpdateCheckLastRun(ucData.update_check_last_run ?? '');
@@ -336,7 +299,7 @@ export default function ApplicationSettingsPage() {
                   </Button>
                   {updateCheckLastRun && (
                     <Text size="xs" c="dimmed">
-                      Last checked: {new Date(updateCheckLastRun).toLocaleString()}
+                      Last checked: {formatDateTime(updateCheckLastRun)}
                     </Text>
                   )}
                 </Group>

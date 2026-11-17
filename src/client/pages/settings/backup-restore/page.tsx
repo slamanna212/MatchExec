@@ -37,6 +37,7 @@ import {
   nextRunLabel,
   type BackupPreset,
 } from './format';
+import { apiDelete, apiGet, apiPost, apiPut, errorMessage } from '@/lib/api';
 
 type BackupKind = 'auto' | 'pre-upgrade' | 'pre-restore';
 type KindFilter = 'all' | BackupKind;
@@ -181,9 +182,11 @@ export default function BackupRestorePage() {
 
   const loadAll = useCallback(async () => {
     try {
-      const [cfgRes, listRes] = await Promise.all([fetch('/api/settings/backup/config'), fetch('/api/settings/backup/list')]);
-      if (cfgRes.ok) {
-        const cfg = await cfgRes.json() as BackupConfig;
+      const [cfg, list] = await Promise.all([
+        apiGet<BackupConfig>('/api/settings/backup/config').catch((error: unknown) => { logger.error('Failed to load backup config:', error); return null; }),
+        apiGet<{ backups: StoredBackup[] }>('/api/settings/backup/list').catch((error: unknown) => { logger.error('Failed to load backup list:', error); return null; }),
+      ]);
+      if (cfg) {
         setConfig(cfg);
         setEnabled(cfg.enabled);
         setPreset(cfg.preset);
@@ -191,7 +194,7 @@ export default function BackupRestorePage() {
         setRetentionDaily(cfg.retention.daily);
         setRetentionWeekly(cfg.retention.weekly);
       }
-      if (listRes.ok) setBackups(((await listRes.json()) as { backups: StoredBackup[] }).backups);
+      if (list) setBackups(list.backups);
     } catch (error) {
       logger.error('Failed to load backup settings:', error);
     } finally {
@@ -210,20 +213,11 @@ export default function BackupRestorePage() {
   const saveConfig = async (override?: { enabled: boolean }) => {
     setSavingConfig(true);
     try {
-      const response = await fetch('/api/settings/backup/config', {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          enabled: override?.enabled ?? enabled,
-          schedule: preset === 'custom' ? customCron : preset,
-          retention: { daily: Number(retentionDaily), weekly: Number(retentionWeekly) },
-        }),
-      });
-      const data = await response.json().catch(() => ({})) as { error?: string };
-      if (!response.ok) {
-        notificationHelper.error({ title: 'Could not save', message: data.error || 'An unexpected error occurred.' });
-        return;
-      }
+      await apiPut('/api/settings/backup/config', {
+        enabled: override?.enabled ?? enabled,
+        schedule: preset === 'custom' ? customCron : preset,
+        retention: { daily: Number(retentionDaily), weekly: Number(retentionWeekly) },
+      }, 'An unexpected error occurred.');
       notificationHelper.success({
         title: override?.enabled ? 'Automatic backups on' : 'Saved',
         message: override?.enabled ? 'Scheduled backups are now running.' : 'Automatic backup settings updated.',
@@ -231,7 +225,7 @@ export default function BackupRestorePage() {
       await loadAll();
     } catch (error) {
       logger.error('Save backup settings error:', error);
-      notificationHelper.error({ title: 'Could not save', message: 'Could not connect to the server.' });
+      notificationHelper.error({ title: 'Could not save', message: errorMessage(error, 'Could not connect to the server.') });
     } finally {
       setSavingConfig(false);
     }
@@ -240,19 +234,14 @@ export default function BackupRestorePage() {
   const handleBackupNow = async () => {
     setRunningNow(true);
     try {
-      const response = await fetch('/api/settings/backup/run', { method: 'POST' });
-      const data = await response.json().catch(() => ({})) as { error?: string };
-      if (!response.ok) {
-        notificationHelper.error({ title: 'Backup Failed', message: data.error || 'An unexpected error occurred.' });
-      } else {
-        notificationHelper.success({ title: 'Backup created', message: 'Saved on the server.' });
-      }
-      await loadAll();
+      await apiPost('/api/settings/backup/run', undefined, 'An unexpected error occurred.');
+      notificationHelper.success({ title: 'Backup created', message: 'Saved on the server.' });
     } catch (error) {
       logger.error('Backup now error:', error);
-      notificationHelper.error({ title: 'Backup Failed', message: 'Could not connect to the server.' });
+      notificationHelper.error({ title: 'Backup Failed', message: errorMessage(error, 'Could not connect to the server.') });
     } finally {
       setRunningNow(false);
+      await loadAll();
     }
   };
 
@@ -262,20 +251,16 @@ export default function BackupRestorePage() {
     setBusy(true);
     const url = backupFileUrl(backup);
     try {
-      const response = type === 'delete'
-        ? await fetch(url, { method: 'DELETE' })
-        : await fetch(`${url}/restore`, { method: 'POST' });
-      const data = await response.json().catch(() => ({})) as { error?: string };
-      if (!response.ok) {
-        notificationHelper.error({ title: type === 'delete' ? 'Delete Failed' : 'Restore Failed', message: data.error || 'An unexpected error occurred.' });
-      } else if (type === 'delete') {
+      if (type === 'delete') {
+        await apiDelete(url, undefined, 'An unexpected error occurred.');
         notificationHelper.success({ title: 'Deleted', message: backup.filename });
       } else {
+        await apiPost(`${url}/restore`, undefined, 'An unexpected error occurred.');
         notificationHelper.success({ title: 'Restore Complete', message: 'Database restored. A copy of the previous data was saved as a "Pre-restore" backup.' });
       }
     } catch (error) {
       logger.error('Backup row action error:', error);
-      notificationHelper.error({ title: 'Request failed', message: 'Could not connect to the server.' });
+      notificationHelper.error({ title: type === 'delete' ? 'Delete Failed' : 'Restore Failed', message: errorMessage(error, 'Could not connect to the server.') });
     } finally {
       setBusy(false);
       setModal(null);

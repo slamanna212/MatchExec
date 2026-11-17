@@ -6,6 +6,7 @@ import { logger } from '@/lib/logger/client';
 import { showError, showSuccess } from '@/lib/notifications';
 import { PageLayout } from '@/components/PageLayout';
 import { useLazyBackground } from '@/hooks/useLazyBackground';
+import { apiGet, apiPatch, errorMessage } from '@/lib/api';
 
 interface Game {
   id: string;
@@ -94,22 +95,20 @@ export default function GameDetailSettingsPage() {
     async function load() {
       setLoading(true);
       try {
-        const [gamesRes, mapsRes, modesRes] = await Promise.all([
-          fetch('/api/games'),
-          fetch(`/api/games/${gameId}/maps`),
-          fetch(`/api/games/${gameId}/modes`),
+        const [games, mapData, modeData] = await Promise.all([
+          apiGet<Game[]>('/api/games').catch(() => [] as Game[]),
+          apiGet<GameMap[]>(`/api/games/${gameId}/maps`).catch(() => [] as GameMap[]),
+          apiGet<typeof modes>(`/api/games/${gameId}/modes`).catch(() => [] as typeof modes),
         ]);
-        const games: Game[] = gamesRes.ok ? await gamesRes.json() : [];
         const found = games.find(g => g.id === gameId) ?? null;
         setGame(found);
         setNotFound(!found);
-        const mapData: GameMap[] = mapsRes.ok ? await mapsRes.json() : [];
         setMaps(mapData);
         const initial: Record<string, boolean> = {};
         mapData.forEach(m => { initial[m.name] = m.tournament_enabled !== false; });
         setEnabled(initial);
         setSaved(initial);
-        setModes(modesRes.ok ? await modesRes.json() : []);
+        setModes(modeData);
       } catch (error) {
         logger.error('Error loading game:', error);
       } finally {
@@ -161,20 +160,12 @@ export default function GameDetailSettingsPage() {
       .filter(name => enabled[name] !== saved[name])
       .map(name => ({ name, tournament_enabled: enabled[name] }));
     try {
-      const res = await fetch(`/api/games/${game.id}/maps`, {
-        method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ updates }),
-      });
-      if (res.ok) {
-        setSaved({ ...enabled });
-        showSuccess('Map pool saved');
-      } else {
-        showError('Failed to save map pool');
-      }
+      await apiPatch(`/api/games/${game.id}/maps`, { updates }, 'Failed to save map pool');
+      setSaved({ ...enabled });
+      showSuccess('Map pool saved');
     } catch (error) {
       logger.error('Error saving map pool:', error);
-      showError('An error occurred while saving the map pool');
+      showError(errorMessage(error, 'An error occurred while saving the map pool'));
     } finally {
       setSaving(false);
     }

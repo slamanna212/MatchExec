@@ -61,23 +61,3 @@ export function formatMapName(mapId: string, mapName?: string | null): string {
     .join(' ');
 }
 
-/**
- * Get status color based on match/map status
- */
-export function getStatusColor(status: string): string {
-  switch (status) {
-    case 'completed':
-      return 'green';
-    case 'ongoing':
-    case 'battle':
-      return 'blue';
-    case 'cancelled':
-      return 'red';
-    case 'created':
-    case 'gather':
-    case 'assign':
-      return 'yellow';
-    default:
-      return 'gray';
-  }
-}

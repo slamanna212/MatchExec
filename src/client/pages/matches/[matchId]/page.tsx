@@ -1,252 +1,88 @@
 import { logger } from '@/lib/logger/client';
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useCallback } from 'react';
 import { useHotkeys } from '@mantine/hooks';
 import { useNavigate, useParams } from 'react-router';
-import { Skeleton, Container, Text, Center, Stack, Grid, Card, Group } from '@mantine/core';
+import { Skeleton, Text, Stack, Grid, Card, Group } from '@mantine/core';
 import { modals } from '@mantine/modals';
-import type { Match, SignupConfig, ReminderData } from '@/shared/types';
+import type { ReminderData, SignupConfig, MatchWithGameDetails } from '@/shared/types';
 import { MatchPageLayout } from '@/components/match-page-layout';
 import { useMatchGames } from '@/components/match-details/useMatchGames';
 import { useMapCodes } from '@/components/match-details/useMapCodes';
-import { showError, notificationHelper } from '@/lib/notifications';
-import { parseDbTimestamp } from '@/lib/utils/dates';
-import { cleanMapId, indexMapsWithModeVariants } from '@/lib/utils/map-utils';
+import { useMatchMapDetails } from '@/components/match-details/useMatchMapDetails';
+import { useMatchPageData, type MatchParticipant } from '@/components/match-details/useMatchPageData';
+import { MatchNotFound } from '@/components/match-details/MatchNotFound';
+import { showError } from '@/lib/notifications';
+import { formatMapName } from '@/lib/utils/map-utils';
 import { usePolling } from '@/hooks/usePolling';
 import { useRefreshInterval } from '@/lib/ui-settings-client';
 import { createConditionalFetch } from '@/lib/conditional-fetch';
-
-const formatMapName = (mapId: string) => {
-  // Convert map ID to proper display name
-  return mapId
-    .split('-')
-    .map(word => word.charAt(0).toUpperCase() + word.slice(1))
-    .join(' ');
-};
-
-interface MatchWithGame extends Omit<Match, 'created_at' | 'updated_at' | 'start_date' | 'end_date'> {
-  game_name?: string;
-  game_icon?: string;
-  game_color?: string;
-  map_codes_supported?: boolean;
-  rules?: string;
-  rounds?: number;
-  maps?: string[];
-  map_codes?: Record<string, string>;
-  livestream_link?: string;
-  tournament_allow_match_editing?: boolean;
-  created_at: string;
-  updated_at: string;
-  start_date?: string;
-  end_date?: string;
-}
-
-interface MatchParticipant {
-  id: string;
-  user_id: string;
-  username: string;
-  joined_at: string;
-  signup_data: Record<string, unknown>;
-}
+import { apiConditional, apiDelete, apiGet, errorMessage } from '@/lib/api';
+import { nextTransition } from '@/lib/status-meta';
+import { runStatusTransition } from '@/lib/status-transition';
 
 export default function MatchPage() {
   const { matchId } = useParams() as { matchId: string };
   const navigate = useNavigate();
-  const [match, setMatch] = useState<MatchWithGame | null>(null);
-  const [participants, setParticipants] = useState<MatchParticipant[]>([]);
-  const [reminders, setReminders] = useState<ReminderData[]>([]);
-  const [signupConfig, setSignupConfig] = useState<SignupConfig | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
+  const {
+    match, setMatch, participants, setParticipants, signupConfig, setSignupConfig, reminders, setReminders, loading, error,
+  } = useMatchPageData(matchId);
   const [participantsLoading, setParticipantsLoading] = useState(false);
   const [remindersLoading, setRemindersLoading] = useState(false);
   const refreshInterval = useRefreshInterval(10);
   // Silent polls revalidate with If-None-Match: an unchanged match costs the server one fingerprint query (304).
   const [cfetch] = useState(createConditionalFetch);
 
-  // Map data states
-  const [mapDetails, setMapDetails] = useState<{[key: string]: {name: string, imageUrl?: string, modeName?: string, location?: string, note?: string}}>({});
-  const [mapNotes, setMapNotes] = useState<{[key: string]: string}>({});
-
   // Custom hooks
   const { matchGames, gamesLoading, refetch: refetchMatchGames } = useMatchGames(match, true);
   const { mapCodes, mapCodesSaving, saveMapCodes, updateMapCode } = useMapCodes(match, true);
-
-  // Fetch map names
-  const fetchMapNames = useCallback(async (gameId: string) => {
-    try {
-      const gameResponse = await fetch(`/api/games/${gameId}`);
-      let supportsAllModes = false;
-
-      if (gameResponse.ok) {
-        const gameInfo = await gameResponse.json();
-        supportsAllModes = gameInfo.supportsAllModes || false;
-      }
-
-      const response = await fetch(`/api/games/${gameId}/maps`);
-      if (response.ok) {
-        const maps: { id: string; name: string; imageUrl?: string; modeName?: string; modeId?: string | null; location?: string }[] = await response.json();
-        let modes: {id: string, name: string}[] = [];
-        if (supportsAllModes) {
-          const modesResponse = await fetch(`/api/games/${gameId}/modes`);
-          if (modesResponse.ok) modes = await modesResponse.json();
-        }
-        const mapDetailsObj = indexMapsWithModeVariants(maps, modes);
-
-        setMapDetails(prev => ({ ...prev, ...mapDetailsObj }));
-      }
-    } catch (error) {
-      logger.error('Error fetching map names:', error);
-    }
-  }, []);
-
-  // Fetch map notes
-  const fetchMapNotes = useCallback(async (matchId: string) => {
-    try {
-      const response = await fetch(`/api/matches/${matchId}/map-notes`);
-      if (response.ok) {
-        const { notes } = await response.json();
-        setMapNotes(notes);
-
-        setMapDetails(prev => {
-          const updated = { ...prev };
-          Object.keys(notes).forEach(timestampedMapId => {
-            if (!updated[timestampedMapId]) {
-              const baseMapId = cleanMapId(timestampedMapId);
-              const baseMapDetail = updated[baseMapId];
-
-              if (baseMapDetail) {
-                updated[timestampedMapId] = { ...baseMapDetail };
-              }
-            }
-          });
-          return updated;
-        });
-      }
-    } catch (error) {
-      logger.error('Error fetching map notes:', error);
-    }
-  }, []);
+  const { mapDetails, mapNotes } = useMatchMapDetails(match?.game_id, match?.id);
 
   // Fetch participants
-  const fetchParticipants = useCallback(async (matchId: string, silent = false) => {
-    if (!silent) {
-      setParticipantsLoading(true);
-    }
-    const url = `/api/matches/${matchId}/participants`;
+  const fetchParticipants = useCallback(async (id: string, silent = false) => {
+    if (!silent) setParticipantsLoading(true);
+    const url = `/api/matches/${id}/participants`;
     try {
-      const response = await cfetch(url, { conditional: silent });
-      if (!response) return; // 304: unchanged
-      if (response.ok) {
-        const data = await response.json();
-        setParticipants(data.participants || []);
-        setSignupConfig(data.signupConfig || null);
-      } else {
-        logger.error('Failed to fetch participants');
-        if (!silent) {
-          setParticipants([]);
-          setSignupConfig(null);
-        }
-      }
-    } catch (error) {
-      logger.error('Error fetching participants:', error);
+      const data = await apiConditional<{ participants?: MatchParticipant[]; signupConfig?: SignupConfig | null }>(cfetch, url, silent);
+      if (!data) return; // 304: unchanged
+      setParticipants(data.participants || []);
+      setSignupConfig(data.signupConfig || null);
+    } catch (err) {
+      logger.error('Error fetching participants:', err);
       cfetch.forget(url);
       if (!silent) {
         setParticipants([]);
         setSignupConfig(null);
       }
     } finally {
-      if (!silent) {
-        setParticipantsLoading(false);
-      }
+      if (!silent) setParticipantsLoading(false);
     }
-  }, [cfetch]);
+  }, [cfetch, setParticipants, setSignupConfig]);
 
-  // Fetch reminders
-  const fetchReminders = useCallback(async (matchId: string, silent = false) => {
-    if (!silent) {
-      setRemindersLoading(true);
-    }
+  // Fetch reminders (not conditional: the reminder list depends on the current time)
+  const fetchReminders = useCallback(async (id: string, silent = false) => {
+    if (!silent) setRemindersLoading(true);
     try {
-      const response = await fetch(`/api/matches/${matchId}/reminders`);
-      if (response.ok) {
-        const data = await response.json();
-        setReminders(data.reminders || []);
-      } else {
-        logger.error('Failed to fetch reminders');
-        if (!silent) {
-          setReminders([]);
-        }
-      }
-    } catch (error) {
-      logger.error('Error fetching reminders:', error);
-      if (!silent) {
-        setReminders([]);
-      }
+      const data = await apiGet<{ reminders?: ReminderData[] }>(`/api/matches/${id}/reminders`);
+      setReminders(data.reminders || []);
+    } catch (err) {
+      logger.error('Error fetching reminders:', err);
+      if (!silent) setReminders([]);
     } finally {
-      if (!silent) {
-        setRemindersLoading(false);
-      }
+      if (!silent) setRemindersLoading(false);
     }
-  }, []);
-
-
-  // Initial data fetch
-  useEffect(() => {
-    const fetchData = async () => {
-      try {
-        setLoading(true);
-        const [matchRes, participantsRes, remindersRes] = await Promise.all([
-          fetch(`/api/matches/${matchId}`),
-          fetch(`/api/matches/${matchId}/participants`),
-          fetch(`/api/matches/${matchId}/reminders`)
-        ]);
-
-        if (!matchRes.ok) {
-          if (matchRes.status === 404) {
-            setError('Match not found');
-          } else {
-            setError('Failed to load match');
-          }
-          return;
-        }
-
-        const matchData = await matchRes.json();
-        const participantsData = await participantsRes.json();
-        const remindersData = await remindersRes.json();
-
-        setMatch(matchData);
-        setParticipants(participantsData.participants || []);
-        setSignupConfig(participantsData.signupConfig || null);
-        setReminders(remindersData.reminders || []);
-
-        // Fetch map data
-        await fetchMapNames(matchData.game_id);
-        await fetchMapNotes(matchData.id);
-      } catch (err) {
-        logger.error('Error fetching match data:', err);
-        setError('An error occurred while loading the match');
-      } finally {
-        setLoading(false);
-      }
-    };
-
-    fetchData();
-  }, [matchId, fetchMapNames, fetchMapNotes]);
+  }, [setReminders]);
 
   const fetchMatch = useCallback(async (silent = false) => {
     const url = `/api/matches/${matchId}`;
     try {
-      const response = await cfetch(url, { conditional: silent });
-      if (!response) return; // 304: unchanged (and no new match object, so dependent effects don't re-run)
-      if (response.ok) {
-        const data = await response.json();
-        setMatch(data);
-      }
-    } catch (error) {
-      logger.error('Error fetching match:', error);
+      // 304: unchanged (and no new match object, so dependent effects don't re-run)
+      const data = await apiConditional<MatchWithGameDetails>(cfetch, url, silent);
+      if (data) setMatch(data);
+    } catch (err) {
+      logger.error('Error fetching match:', err);
       cfetch.forget(url);
     }
-  }, [matchId, cfetch]);
+  }, [matchId, cfetch, setMatch]);
 
   // Auto-refresh participants, reminders, and match games (paused while the tab is hidden)
   usePolling(() => {
@@ -262,60 +98,9 @@ export default function MatchPage() {
   // Handle status transition
   const handleStatusTransition = useCallback(async (newStatus: string, force = false) => {
     if (!match) return;
-
-    const notificationId = `match-transition-${match.id}`;
-
-    const actionMessages: Record<string, { loading: string; success: string }> = {
-      gather: { loading: 'Opening signups...', success: 'Signups opened successfully!' },
-      assign: { loading: 'Closing signups...', success: 'Signups closed successfully!' },
-      battle: { loading: 'Starting match...', success: 'Match started successfully!' },
-      complete: { loading: 'Ending match...', success: 'Match ended successfully!' },
-    };
-
-    const messages = actionMessages[newStatus] || {
-      loading: 'Processing...',
-      success: 'Status updated successfully!'
-    };
-
-    notificationHelper.loading({
-      id: notificationId,
-      message: messages.loading
-    });
-
-    try {
-      const response = await fetch(`/api/matches/${match.id}/transition`, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({ newStatus, force }),
-      });
-
-      if (response.ok) {
-        const updatedMatch = await response.json();
-        setMatch(updatedMatch);
-
-        notificationHelper.update(notificationId, {
-          type: 'success',
-          message: messages.success
-        });
-      } else {
-        const error = await response.json();
-        logger.error('Failed to transition match status:', error);
-
-        notificationHelper.update(notificationId, {
-          type: 'error',
-          message: error.error || 'Failed to update match status'
-        });
-      }
-    } catch (error) {
-      logger.error('Error transitioning match status:', error);
-      notificationHelper.update(notificationId, {
-        type: 'error',
-        message: 'An error occurred while updating the match status'
-      });
-    }
-  }, [match]);
+    const updated = await runStatusTransition<MatchWithGameDetails>('match', match.id, newStatus, { force });
+    if (updated) setMatch(updated);
+  }, [match, setMatch]);
 
   // Handle delete match
   const handleDeleteMatch = useCallback(() => {
@@ -333,36 +118,21 @@ export default function MatchPage() {
       confirmProps: { color: 'red' },
       onConfirm: async () => {
         try {
-          const response = await fetch(`/api/matches/${match.id}`, {
-            method: 'DELETE',
-          });
-
-          if (response.ok) {
-            navigate('/matches');
-          } else {
-            logger.error('Failed to delete match');
-            showError('Failed to delete match. Please try again.');
-          }
-        } catch (error) {
-          logger.error('Error deleting match:', error);
-          showError('An error occurred while deleting the match.');
+          await apiDelete(`/api/matches/${match.id}`, undefined, 'Failed to delete match. Please try again.');
+          navigate('/matches');
+        } catch (err) {
+          logger.error('Error deleting match:', err);
+          showError(errorMessage(err, 'An error occurred while deleting the match.'));
         }
       },
     });
   }, [match, navigate]);
 
   // Keyboard shortcut: mod+Enter triggers next state transition
-  const nextStatusMap: Record<string, string> = {
-    created: 'gather',
-    gather: 'assign',
-    assign: 'battle',
-    battle: 'complete',
-  };
   useHotkeys([
     ['mod+Enter', () => {
-      if (!match) return;
-      const next = nextStatusMap[match.status];
-      if (next) handleStatusTransition(next);
+      const next = match ? nextTransition('match', match.status) : null;
+      if (next) handleStatusTransition(next.status);
     }],
   ]);
 
@@ -427,22 +197,7 @@ export default function MatchPage() {
   }
 
   // Render error state
-  if (error || !match) {
-    return (
-      <Container>
-        <Center style={{ minHeight: '400px' }}>
-          <Stack align="center" gap="md">
-            <Text size="xl" fw={600} c="red">
-              {error || 'Match not found'}
-            </Text>
-            <Text size="sm" c="dimmed">
-              The match you&apos;re looking for doesn&apos;t exist or has been deleted.
-            </Text>
-          </Stack>
-        </Center>
-      </Container>
-    );
-  }
+  if (error || !match) return <MatchNotFound error={error} />;
 
   return (
     <>
@@ -463,7 +218,6 @@ export default function MatchPage() {
         onDelete={handleDeleteMatch}
         onEdit={() => navigate(`/matches/${match.id}/edit`)}
         onStatusTransition={handleStatusTransition}
-        parseDbTimestamp={parseDbTimestamp}
         formatMapName={formatMapName}
         showActions={true}
         isHistory={false}

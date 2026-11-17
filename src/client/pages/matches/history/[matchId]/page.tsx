@@ -1,165 +1,19 @@
 import React from 'react';
 import { useParams } from 'react-router';
-import { logger } from '@/lib/logger/client';
-import { useState, useEffect, useCallback } from 'react';
-import { Loader, Container, Text, Center, Stack } from '@mantine/core';
-import type { Match, SignupConfig, ReminderData } from '@/shared/types';
+import { Loader, Container, Center } from '@mantine/core';
 import { MatchPageLayout } from '@/components/match-page-layout';
 import { useMatchGames } from '@/components/match-details/useMatchGames';
-import { cleanMapId, indexMapsWithModeVariants } from '@/lib/utils/map-utils';
-import { parseDbTimestamp } from '@/lib/utils/dates';
-
-const formatMapName = (mapId: string) => {
-  // Convert map ID to proper display name
-  return mapId
-    .split('-')
-    .map(word => word.charAt(0).toUpperCase() + word.slice(1))
-    .join(' ');
-};
-
-interface MatchWithGame extends Omit<Match, 'created_at' | 'updated_at' | 'start_date' | 'end_date'> {
-  game_name?: string;
-  game_icon?: string;
-  game_color?: string;
-  map_codes_supported?: boolean;
-  rules?: string;
-  rounds?: number;
-  maps?: string[];
-  map_codes?: Record<string, string>;
-  livestream_link?: string;
-  created_at: string;
-  updated_at: string;
-  start_date?: string;
-  end_date?: string;
-}
-
-interface MatchParticipant {
-  id: string;
-  user_id: string;
-  username: string;
-  joined_at: string;
-  signup_data: Record<string, unknown>;
-}
+import { useMatchMapDetails } from '@/components/match-details/useMatchMapDetails';
+import { useMatchPageData } from '@/components/match-details/useMatchPageData';
+import { MatchNotFound } from '@/components/match-details/MatchNotFound';
+import { formatMapName } from '@/lib/utils/map-utils';
 
 export default function HistoryMatchPage(): React.JSX.Element {
   const { matchId } = useParams() as { matchId: string };
-  const [match, setMatch] = useState<MatchWithGame | null>(null);
-  const [participants, setParticipants] = useState<MatchParticipant[]>([]);
-  const [reminders, setReminders] = useState<ReminderData[]>([]);
-  const [signupConfig, setSignupConfig] = useState<SignupConfig | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
-
-  // Map data states
-  const [_mapNames, setMapNames] = useState<{[key: string]: string}>({});
-  const [mapDetails, setMapDetails] = useState<{[key: string]: {name: string, imageUrl?: string, modeName?: string, location?: string, note?: string}}>({});
-  const [mapNotes, setMapNotes] = useState<{[key: string]: string}>({});
-
-  // Custom hooks
+  const { match, participants, reminders, signupConfig, loading, error } = useMatchPageData(matchId);
   const { matchGames, gamesLoading } = useMatchGames(match, true);
+  const { mapDetails, mapNotes } = useMatchMapDetails(match?.game_id, match?.id);
 
-  // Fetch map names
-  const fetchMapNames = useCallback(async (gameId: string) => {
-    try {
-      const gameResponse = await fetch(`/api/games/${gameId}`);
-      let supportsAllModes = false;
-
-      if (gameResponse.ok) {
-        const gameInfo = await gameResponse.json();
-        supportsAllModes = gameInfo.supportsAllModes || false;
-      }
-
-      const response = await fetch(`/api/games/${gameId}/maps`);
-      if (response.ok) {
-        const maps: { id: string; name: string; imageUrl?: string; modeName?: string; modeId?: string | null; location?: string }[] = await response.json();
-        let modes: {id: string, name: string}[] = [];
-        if (supportsAllModes) {
-          const modesResponse = await fetch(`/api/games/${gameId}/modes`);
-          if (modesResponse.ok) modes = await modesResponse.json();
-        }
-        const mapDetailsObj = indexMapsWithModeVariants(maps, modes);
-        const mapNamesObj = Object.fromEntries(Object.entries(mapDetailsObj).map(([id, map]) => [id, map.name]));
-        setMapNames(prev => ({ ...prev, ...mapNamesObj }));
-
-        setMapDetails(prev => ({ ...prev, ...mapDetailsObj }));
-      }
-    } catch (error) {
-      logger.error('Error fetching map names:', error);
-    }
-  }, []);
-
-  // Fetch map notes
-  const fetchMapNotes = useCallback(async (matchId: string) => {
-    try {
-      const response = await fetch(`/api/matches/${matchId}/map-notes`);
-      if (response.ok) {
-        const { notes } = await response.json();
-        setMapNotes(notes);
-
-        setMapDetails(prev => {
-          const updated = { ...prev };
-          Object.keys(notes).forEach(timestampedMapId => {
-            if (!updated[timestampedMapId]) {
-              const baseMapId = cleanMapId(timestampedMapId);
-              const baseMapDetail = updated[baseMapId];
-
-              if (baseMapDetail) {
-                updated[timestampedMapId] = { ...baseMapDetail };
-              }
-            }
-          });
-          return updated;
-        });
-      }
-    } catch (error) {
-      logger.error('Error fetching map notes:', error);
-    }
-  }, []);
-
-  // Initial data fetch
-  useEffect(() => {
-    const fetchData = async () => {
-      try {
-        setLoading(true);
-        const [matchRes, participantsRes, remindersRes] = await Promise.all([
-          fetch(`/api/matches/${matchId}`),
-          fetch(`/api/matches/${matchId}/participants`),
-          fetch(`/api/matches/${matchId}/reminders`)
-        ]);
-
-        if (!matchRes.ok) {
-          if (matchRes.status === 404) {
-            setError('Match not found');
-          } else {
-            setError('Failed to load match');
-          }
-          return;
-        }
-
-        const matchData = await matchRes.json();
-        const participantsData = await participantsRes.json();
-        const remindersData = await remindersRes.json();
-
-        setMatch(matchData);
-        setParticipants(participantsData.participants || []);
-        setSignupConfig(participantsData.signupConfig || null);
-        setReminders(remindersData.reminders || []);
-
-        // Fetch map data
-        await fetchMapNames(matchData.game_id);
-        await fetchMapNotes(matchData.id);
-      } catch (err) {
-        logger.error('Error fetching match data:', err);
-        setError('An error occurred while loading the match');
-      } finally {
-        setLoading(false);
-      }
-    };
-
-    fetchData();
-  }, [matchId, fetchMapNames, fetchMapNotes]);
-
-  // Render loading state
   if (loading) {
     return (
       <Container>
@@ -170,23 +24,7 @@ export default function HistoryMatchPage(): React.JSX.Element {
     );
   }
 
-  // Render error state
-  if (error || !match) {
-    return (
-      <Container>
-        <Center style={{ minHeight: '400px' }}>
-          <Stack align="center" gap="md">
-            <Text size="xl" fw={600} c="red">
-              {error || 'Match not found'}
-            </Text>
-            <Text size="sm" c="dimmed">
-              The match you&apos;re looking for doesn&apos;t exist or has been deleted.
-            </Text>
-          </Stack>
-        </Center>
-      </Container>
-    );
-  }
+  if (error || !match) return <MatchNotFound error={error} />;
 
   return (
     <MatchPageLayout
@@ -198,7 +36,6 @@ export default function HistoryMatchPage(): React.JSX.Element {
       mapDetails={mapDetails}
       mapNotes={mapNotes}
       signupConfig={signupConfig}
-      parseDbTimestamp={parseDbTimestamp}
       formatMapName={formatMapName}
       showActions={true}
       isHistory={true}

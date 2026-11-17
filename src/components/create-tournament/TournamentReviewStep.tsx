@@ -2,6 +2,8 @@ import { Text, Stack, Card, Group, Badge, Button } from '@mantine/core';
 import { useEffect, useState } from 'react';
 import type { JSX } from 'react';
 import type { GameWithIcon, TournamentFormData } from './useTournamentForm';
+import { formatDateTime } from '@/lib/format-date';
+import { apiGet } from '@/lib/api';
 
 interface GameMode {
   id: string;
@@ -35,13 +37,8 @@ export function TournamentReviewStep({
 
     const fetchGameMode = async () => {
       try {
-        const response = await fetch(`/api/games/${formData.gameId}/modes`);
-        if (!response.ok) {
-          return;
-        }
-
-        const modes = await response.json();
-        const selectedMode = modes.find((m: GameMode) => m.id === formData.gameModeId);
+        const modes = await apiGet<GameMode[]>(`/api/games/${formData.gameId}/modes`);
+        const selectedMode = modes.find((m) => m.id === formData.gameModeId);
         setGameMode(selectedMode || null);
       } catch {
         // Silently fail - game mode display is optional
@@ -120,7 +117,7 @@ export function TournamentReviewStep({
           {formData.dateTime && (
             <Group>
               <Text fw={500}>Start:</Text>
-              <Text>{new Date(formData.dateTime).toLocaleString()}</Text>
+              <Text>{formatDateTime(formData.dateTime)}</Text>
             </Group>
           )}
 

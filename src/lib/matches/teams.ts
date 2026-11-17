@@ -4,6 +4,7 @@ import type { Executor } from '../../../lib/db';
 import { matches, matchParticipants, matchTeams, gameModes, seriesEntrants } from '../../../lib/db/schema';
 import { genId } from './ids';
 import { caseOf } from '../utils/bulk';
+import { DomainError } from '../../../shared/errors';
 
 /** One bulk UPDATE of match_participants.team_id for many participants (participant id -> team id). */
 async function setParticipantTeams(ex: Executor, matchId: string, pairs: Array<readonly [string, string]>): Promise<void> {
@@ -24,10 +25,9 @@ const NORMAL_TEAMS = [
 export type MatchTeamRow = typeof matchTeams.$inferSelect;
 
 /** Typed error for invalid team references so API routes can answer 400 instead of 500. */
-export class TeamAssignmentError extends Error {
+export class TeamAssignmentError extends DomainError {
   constructor(message: string) {
-    super(message);
-    this.name = 'TeamAssignmentError';
+    super(message, 404);
   }
 }
 

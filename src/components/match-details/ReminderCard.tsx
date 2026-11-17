@@ -1,28 +1,15 @@
 import type { JSX } from 'react';
 import { Card, Group, Badge, Text, Stack } from '@mantine/core';
 import { getReminderStatusColor, formatReminderStatus } from './helpers';
+import { formatDateTime } from '@/lib/format-date';
 
-const DATE_FORMAT: Intl.DateTimeFormatOptions = {
-  year: 'numeric', month: 'numeric', day: 'numeric',
-  hour: 'numeric', minute: '2-digit', hour12: true
-};
-
-function formatReminderTs(
-  parseDbTimestamp: (ts: string | null | undefined) => Date | null,
-  ts: string | null | undefined
-): string {
-  const date = parseDbTimestamp(ts);
-  if (!date) return 'N/A';
-  return date.toLocaleString('en-US', DATE_FORMAT);
-}
 
 interface ReminderTimeSectionProps {
   reminder: ReminderData;
-  parseDbTimestamp: (ts: string | null | undefined) => Date | null;
   showDescription: boolean;
 }
 
-function ReminderTimeSection({ reminder, parseDbTimestamp, showDescription }: ReminderTimeSectionProps) {
+function ReminderTimeSection({ reminder, showDescription }: ReminderTimeSectionProps) {
   const isTimedAnnouncement = reminder.type === 'timed_announcement';
   const timeLabel = showDescription && isTimedAnnouncement ? 'Announcement Time' : 'Reminder Time';
   const showReminderTime = reminder.reminder_time && reminder.reminder_time !== 'N/A';
@@ -33,13 +20,13 @@ function ReminderTimeSection({ reminder, parseDbTimestamp, showDescription }: Re
       {showReminderTime && (
         <Text size="xs" c="dimmed">
           {timeLabel}:{' '}
-          {formatReminderTs(parseDbTimestamp, reminder.reminder_time)}
+          {formatDateTime(reminder.reminder_time)}
         </Text>
       )}
       {(reminder.sent_at || reminder.processed_at) && (
         <Text size="xs" c="dimmed">
           Sent:{' '}
-          {formatReminderTs(parseDbTimestamp, sentTimestamp)}
+          {formatDateTime(sentTimestamp)}
         </Text>
       )}
     </>
@@ -61,11 +48,10 @@ interface ReminderData {
 
 interface ReminderCardProps {
   reminder: ReminderData;
-  parseDbTimestamp: (timestamp: string | null | undefined) => Date | null;
   showDescription: boolean;
 }
 
-export function ReminderCard({ reminder, parseDbTimestamp, showDescription }: ReminderCardProps): JSX.Element {
+export function ReminderCard({ reminder, showDescription }: ReminderCardProps): JSX.Element {
   const isTimedAnnouncement = reminder.type === 'timed_announcement';
   const showAnnouncementDescription = showDescription && isTimedAnnouncement && Boolean(reminder.description);
   const textTransform = showDescription ? ('none' as const) : undefined;
@@ -93,7 +79,6 @@ export function ReminderCard({ reminder, parseDbTimestamp, showDescription }: Re
 
           <ReminderTimeSection
             reminder={reminder}
-            parseDbTimestamp={parseDbTimestamp}
             showDescription={showDescription}
           />
 

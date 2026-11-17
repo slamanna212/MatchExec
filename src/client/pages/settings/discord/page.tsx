@@ -11,6 +11,7 @@ import { logger } from '@/lib/logger/client';
 import { PageLayout } from '@/components/PageLayout';
 import { PageHeader } from '@/components/PageHeader';
 import { discordIdError } from '@/shared/discord-ids';
+import { apiDelete, apiGet, apiPost, apiPut, errorMessage } from '@/lib/api';
 
 interface DiscordSettings {
   application_id?: string;
@@ -66,6 +67,22 @@ function SectionHeader({ icon, title, summary, open, onToggle, last }: {
   );
 }
 
+/** Form values from the saved settings, with the defaults for anything not set yet. */
+function toFormValues(d: DiscordSettings): DiscordSettings {
+  return {
+    application_id: d.application_id || '',
+    bot_token: d.bot_token || '',
+    guild_id: d.guild_id || '',
+    announcement_role_id: d.announcement_role_id || '',
+    mention_everyone: d.mention_everyone || false,
+    voice_channel_category_id: d.voice_channel_category_id || '',
+    voice_channel_cleanup_delay_minutes: d.voice_channel_cleanup_delay_minutes ?? 10,
+    voice_channel_lead_minutes: d.voice_channel_lead_minutes ?? 15,
+    signup_dm_enabled: d.signup_dm_enabled ?? true,
+    commander_dm_enabled: d.commander_dm_enabled ?? true,
+  };
+}
+
 export default function DiscordSettingsPage() {
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -77,15 +94,10 @@ export default function DiscordSettingsPage() {
 
   const fetchChannels = async () => {
     try {
-      const response = await fetch('/api/channels');
-      if (response.ok) {
-        setChannels(await response.json());
-      } else {
-        showError('Failed to fetch channels');
-      }
+      setChannels(await apiGet('/api/channels', 'Failed to fetch channels'));
     } catch (error) {
       logger.error('Error fetching channels:', error);
-      showError('An error occurred while fetching channels');
+      showError(errorMessage(error, 'An error occurred while fetching channels'));
     } finally {
       setChannelsLoading(false);
     }
@@ -101,17 +113,12 @@ export default function DiscordSettingsPage() {
   const refreshChannelNames = async () => {
     try {
       setRefreshing(true);
-      const response = await fetch('/api/channels/refresh-names', { method: 'POST' });
-      if (response.ok) {
-        const result = await response.json();
-        showSuccess(`Refreshed ${result.updated_count} of ${result.total_channels} channels`);
-        await fetchChannels();
-      } else {
-        showError('Failed to refresh channel names');
-      }
+      const result = await apiPost<{ updated_count: number; total_channels: number }>('/api/channels/refresh-names', undefined, 'Failed to refresh channel names');
+      showSuccess(`Refreshed ${result.updated_count} of ${result.total_channels} channels`);
+      await fetchChannels();
     } catch (error) {
       logger.error('Error refreshing channel names:', error);
-      showError('An error occurred while refreshing channel names');
+      showError(errorMessage(error, 'An error occurred while refreshing channel names'));
     } finally {
       setRefreshing(false);
     }
@@ -138,16 +145,12 @@ export default function DiscordSettingsPage() {
       confirmProps: { color: 'red' },
       onConfirm: async () => {
         try {
-          const response = await fetch(`/api/channels/${ch.id}`, { method: 'DELETE' });
-          if (response.ok) {
-            showSuccess('Channel removed');
-            await fetchChannels();
-          } else {
-            showError('Failed to remove channel');
-          }
+          await apiDelete(`/api/channels/${ch.id}`, undefined, 'Failed to remove channel');
+          showSuccess('Channel removed');
+          await fetchChannels();
         } catch (error) {
           logger.error('Error deleting channel:', error);
-          showError('An error occurred while removing the channel');
+          showError(errorMessage(error, 'An error occurred while removing the channel'));
         }
       },
     });
@@ -160,19 +163,11 @@ export default function DiscordSettingsPage() {
       return;
     }
     try {
-      const response = await fetch(`/api/channels/${ch.id}`, {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(next),
-      });
-      if (response.ok) {
-        await fetchChannels();
-      } else {
-        showError('Failed to update notification settings');
-      }
+      await apiPut(`/api/channels/${ch.id}`, next, 'Failed to update notification settings');
+      await fetchChannels();
     } catch (error) {
       logger.error('Error updating notifications:', error);
-      showError('An error occurred while updating settings');
+      showError(errorMessage(error, 'An error occurred while updating settings'));
     }
   };
 
@@ -202,24 +197,9 @@ export default function DiscordSettingsPage() {
     async function fetchSettings() {
       setLoading(true);
       try {
-        const response = await fetch('/api/settings');
+        const data = await apiGet<{ discord: DiscordSettings }>('/api/settings');
 
-        if (response.ok) {
-          const data = await response.json();
-
-          form.setValues({
-            application_id: data.discord.application_id || '',
-            bot_token: data.discord.bot_token || '',
-            guild_id: data.discord.guild_id || '',
-            announcement_role_id: data.discord.announcement_role_id || '',
-            mention_everyone: data.discord.mention_everyone || false,
-            voice_channel_category_id: data.discord.voice_channel_category_id || '',
-            voice_channel_cleanup_delay_minutes: data.discord.voice_channel_cleanup_delay_minutes ?? 10,
-            voice_channel_lead_minutes: data.discord.voice_channel_lead_minutes ?? 15,
-            signup_dm_enabled: data.discord.signup_dm_enabled !== undefined ? data.discord.signup_dm_enabled : true,
-            commander_dm_enabled: data.discord.commander_dm_enabled !== undefined ? data.discord.commander_dm_enabled : true,
-          });
-        }
+        form.setValues(toFormValues(data.discord));
       } catch (error) {
         logger.error('Error fetching settings:', error);
       } finally {
@@ -246,45 +226,17 @@ export default function DiscordSettingsPage() {
         delete payload.bot_token;
       }
 
-      const response = await fetch('/api/settings/discord', {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload),
+      await apiPut('/api/settings/discord', payload, 'Failed to save Discord settings.');
+      notificationHelper.success({
+        title: 'Settings Saved',
+        message: 'Discord settings saved successfully!'
       });
-
-      if (response.ok) {
-        notificationHelper.success({
-          title: 'Settings Saved',
-          message: 'Discord settings saved successfully!'
-        });
-        const refreshResponse = await fetch('/api/settings/discord');
-        if (refreshResponse.ok) {
-          const refreshedData = await refreshResponse.json();
-          form.setValues({
-            application_id: refreshedData.application_id || '',
-            bot_token: refreshedData.bot_token || '',
-            guild_id: refreshedData.guild_id || '',
-            announcement_role_id: refreshedData.announcement_role_id || '',
-            mention_everyone: refreshedData.mention_everyone || false,
-            voice_channel_category_id: refreshedData.voice_channel_category_id || '',
-            voice_channel_cleanup_delay_minutes: refreshedData.voice_channel_cleanup_delay_minutes ?? 10,
-            voice_channel_lead_minutes: refreshedData.voice_channel_lead_minutes ?? 15,
-            signup_dm_enabled: refreshedData.signup_dm_enabled !== undefined ? refreshedData.signup_dm_enabled : true,
-            commander_dm_enabled: refreshedData.commander_dm_enabled !== undefined ? refreshedData.commander_dm_enabled : true,
-          });
-        }
-      } else {
-        const body = await response.json().catch(() => ({} as { error?: string }));
-        notificationHelper.error({
-          title: 'Save Failed',
-          message: body.error || 'Failed to save Discord settings.'
-        });
-      }
+      form.setValues(toFormValues(await apiGet<DiscordSettings>('/api/settings/discord')));
     } catch (error) {
       logger.error('Error saving Discord settings:', error);
       notificationHelper.error({
-        title: 'Connection Error',
-        message: 'An error occurred while saving settings.'
+        title: 'Save Failed',
+        message: errorMessage(error, 'An error occurred while saving settings.')
       });
     } finally {
       setSaving(false);
@@ -453,36 +405,20 @@ export default function DiscordSettingsPage() {
                         if (form.values.application_id) {
                           try {
                             setSaving(true);
-                            const response = await fetch('/api/settings/discord', {
-                              method: 'PUT',
-                              headers: { 'Content-Type': 'application/json' },
-                              body: JSON.stringify((() => {
-                                const payload = { ...form.values };
-                                if (form.values.bot_token === '••••••••') {
-                                  delete payload.bot_token;
-                                }
-                                return payload;
-                              })()),
+                            const payload: Partial<DiscordSettings> = { ...form.values };
+                            if (form.values.bot_token === '••••••••') delete payload.bot_token;
+                            await apiPut('/api/settings/discord', payload, 'Failed to save application ID.');
+                            notificationHelper.success({
+                              title: 'Application ID Saved',
+                              message: 'Application ID saved! Opening Discord authorization...'
                             });
-
-                            if (response.ok) {
-                              notificationHelper.success({
-                                title: 'Application ID Saved',
-                                message: 'Application ID saved! Opening Discord authorization...'
-                              });
-                              const url = `https://discord.com/api/oauth2/authorize?client_id=${form.values.application_id}&permissions=2551204168592720&scope=bot%20applications.commands`;
-                              window.open(url, '_blank');
-                            } else {
-                              notificationHelper.error({
-                                title: 'Save Failed',
-                                message: 'Failed to save application ID.'
-                              });
-                            }
+                            const url = `https://discord.com/api/oauth2/authorize?client_id=${form.values.application_id}&permissions=2551204168592720&scope=bot%20applications.commands`;
+                            window.open(url, '_blank');
                           } catch (error) {
                             logger.error('Error saving application ID:', error);
                             notificationHelper.error({
-                              title: 'Connection Error',
-                              message: 'An error occurred while saving application ID.'
+                              title: 'Save Failed',
+                              message: errorMessage(error, 'An error occurred while saving application ID.')
                             });
                           } finally {
                             setSaving(false);

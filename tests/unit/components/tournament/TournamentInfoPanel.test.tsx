@@ -42,7 +42,6 @@ function renderPanel(tournament: Partial<TournamentWithGameDetails>, handlers: {
           <TournamentInfoPanel
             tournament={t}
             hasBracket
-            parseDbTimestamp={(ts) => (ts ? new Date(ts) : null)}
             onAssignTeams={vi.fn()}
             onDelete={vi.fn()}
             onEdit={vi.fn()}

@@ -27,10 +27,9 @@ export { calculateTotalMatches, calculateTournamentRounds } from './bracket-math
 
 export type BracketType = 'winners' | 'losers' | 'final';
 
-export interface BracketAssignment {
-  position: number;
-  teamId: string;
-}
+import type { BracketAssignment } from '../../../shared/types';
+
+export type { BracketAssignment };
 
 export interface TournamentMatchInfo {
   id: string;

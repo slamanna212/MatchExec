@@ -5,6 +5,7 @@ import { entrantsApi } from './series-entrants-api';
 import { scheduleApi } from './series-schedule-api';
 import type { SeriesEventView, SeriesSummary } from './series-shared';
 import type { SeriesTab } from './series-detail-page';
+import { apiGet } from '@/lib/api';
 
 /** Text channels that receive each kind of series post (registration -> announcements, schedule/standings -> series updates). */
 export interface ChannelCounts {
@@ -25,9 +26,7 @@ const EMPTY: OverviewData = { entrants: null, stages: null, standings: null, cha
 interface ChannelRow { channel_type?: string; send_announcements?: boolean; send_series_updates?: boolean }
 
 async function loadChannelCounts(): Promise<ChannelCounts> {
-  const res = await fetch('/api/channels');
-  if (!res.ok) throw new Error(`Failed to load channels (HTTP ${res.status})`);
-  const rows = (await res.json()) as ChannelRow[];
+  const rows = await apiGet<ChannelRow[]>('/api/channels', 'Failed to load channels');
   const text = rows.filter((c) => c.channel_type !== 'voice');
   return {
     announcements: text.filter((c) => c.send_announcements).length,

@@ -18,6 +18,7 @@ import { FormatBadge } from '@/components/scoring/shared/FormatBadge';
 import { TeamMapScoring } from '@/components/scoring/TeamMapScoring';
 import { FfaMapScoring } from '@/components/scoring/FfaMapScoring';
 import { PositionScoring } from '@/components/scoring/PositionScoring';
+import { ApiError, apiGet, apiPost } from '@/lib/api';
 
 interface MatchData {
   id: string;
@@ -45,18 +46,16 @@ export default function ScoringPage() {
       try {
         setLoading(true);
 
-        const matchRes = await fetch(`/api/matches/${matchId}`);
-        if (!matchRes.ok) {
-          setError(matchRes.status === 404 ? 'Match not found' : 'Failed to load match');
+        let matchData: MatchData;
+        try {
+          matchData = await apiGet<MatchData>(`/api/matches/${matchId}`, 'Failed to load match');
+        } catch (err) {
+          setError(err instanceof ApiError && err.status === 404 ? 'Match not found' : 'Failed to load match');
           return;
         }
-        const matchData: MatchData = await matchRes.json();
         setMatch(matchData);
 
-        const gamesRes = await fetch(`/api/matches/${matchId}/games`);
-        if (!gamesRes.ok) throw new Error('Failed to fetch match games');
-
-        const gamesData = await gamesRes.json();
+        const gamesData = await apiGet<{ games?: Array<{ mode_scoring_type?: 'Normal' | 'FFA' | 'Position' }> }>(`/api/matches/${matchId}/games`, 'Failed to fetch match games');
         if (gamesData.games && gamesData.games.length > 0) {
           const firstGame = gamesData.games[0];
           setScoringType(firstGame.mode_scoring_type || 'Normal');
@@ -77,15 +76,7 @@ export default function ScoringPage() {
   const handleResultSubmit = async (result: MatchResult) => {
     setSubmitting(true);
     try {
-      const response = await fetch(`/api/matches/${matchId}/games/${result.gameId}/result`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(result)
-      });
-      if (!response.ok) {
-        const err = await response.json();
-        throw new Error(err.error || 'Failed to save result');
-      }
+      await apiPost(`/api/matches/${matchId}/games/${result.gameId}/result`, result, 'Failed to save result');
     } finally {
       setSubmitting(false);
     }

@@ -14,16 +14,16 @@ import {
   Card,
   Grid,
   Badge,
-  Avatar,
   Divider,
   ActionIcon,
-  Select
 } from '@mantine/core';
-import { IconUsers, IconAlertCircle, IconMapRoute, IconGripVertical } from '@tabler/icons-react';
+import { IconUsers, IconAlertCircle, IconMapRoute } from '@tabler/icons-react';
 import { PageHeader } from '@/components/PageHeader';
 import { TeamLogoControl } from '@/components/shared/team-logo';
 import { showError } from '@/lib/notifications';
 import { SetupPhase, type SetupData } from '@/components/setup/setup-phase';
+import { AssignParticipantCard } from '@/components/assign/AssignParticipantCard';
+import { ApiError, apiGet, apiPost, apiPut, errorMessage } from '@/lib/api';
 
 interface SignupField {
   id: string;
@@ -108,12 +108,13 @@ export default function AssignPage() {
       try {
         setLoading(true);
 
-        const matchRes = await fetch(`/api/matches/${matchId}`);
-        if (!matchRes.ok) {
-          setError(matchRes.status === 404 ? 'Match not found' : 'Failed to load match');
+        let matchData: MatchData;
+        try {
+          matchData = await apiGet<MatchData>(`/api/matches/${matchId}`, 'Failed to load match');
+        } catch (err) {
+          setError(err instanceof ApiError && err.status === 404 ? 'Match not found' : 'Failed to load match');
           return;
         }
-        const matchData: MatchData = await matchRes.json();
         setMatch(matchData);
         setMapCodesSupported(matchData.map_codes_supported || false);
 
@@ -121,14 +122,13 @@ export default function AssignPage() {
         // team-assignment board. FFA/Position render via SetupPhase, which
         // fetches its own participant list.
         if ((matchData.scoring_type ?? 'Normal') === 'Normal') {
-          const [participantsRes, teamsRes] = await Promise.all([
-            fetch(`/api/matches/${matchId}/participants`),
-            fetch(`/api/matches/${matchId}/teams`),
+          const [data, teamsData] = await Promise.all([
+            apiGet<{ participants: MatchParticipant[]; signupConfig?: SignupConfig | null }>(`/api/matches/${matchId}/participants`).catch(() => null),
+            apiGet<{ teams?: MatchTeam[] }>(`/api/matches/${matchId}/teams`).catch(() => null),
           ]);
 
-          if (participantsRes.ok) {
-            const data = await participantsRes.json();
-            setParticipants(data.participants.map((p: MatchParticipant) => ({
+          if (data) {
+            setParticipants(data.participants.map((p) => ({
               ...p,
               receives_map_codes: p.receives_map_codes || false
             })));
@@ -137,8 +137,7 @@ export default function AssignPage() {
             }
           }
 
-          if (teamsRes.ok) {
-            const teamsData = await teamsRes.json();
+          if (teamsData) {
             setTeams(teamsData.teams ?? []);
           }
         }
@@ -210,21 +209,12 @@ export default function AssignPage() {
     try {
       const payload: SetupData = scoringType === 'Position' ? setupData : {};
       if (Object.keys(payload).length > 0) {
-        const response = await fetch(`/api/matches/${matchId}/setup`, {
-          method: 'PUT',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(payload)
-        });
-        if (!response.ok) {
-          const data = await response.json().catch(() => null);
-          setSaveError(data?.error ?? 'Failed to save setup');
-          return;
-        }
+        await apiPut(`/api/matches/${matchId}/setup`, payload, 'Failed to save setup');
       }
       navigate(`/matches/${matchId}`);
     } catch (err) {
       logger.error('Error saving setup:', err);
-      setSaveError('An error occurred while saving the setup');
+      setSaveError(errorMessage(err, 'An error occurred while saving the setup'));
     } finally {
       setSaving(false);
     }
@@ -240,22 +230,11 @@ export default function AssignPage() {
         receives_map_codes: p.receives_map_codes || false
       }));
 
-      const response = await fetch(`/api/matches/${matchId}/assign-teams`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ teamAssignments })
-      });
-
-      if (response.ok) {
-        navigate(`/matches/${matchId}`);
-      } else {
-        const data = await response.json().catch(() => null);
-        logger.error('Failed to save team assignments');
-        setSaveError(data?.error ?? 'Failed to save team assignments');
-      }
+      await apiPost(`/api/matches/${matchId}/assign-teams`, { teamAssignments }, 'Failed to save team assignments');
+      navigate(`/matches/${matchId}`);
     } catch (err) {
       logger.error('Error saving team assignments:', err);
-      setSaveError('An error occurred while saving team assignments');
+      setSaveError(errorMessage(err, 'An error occurred while saving team assignments'));
     } finally {
       setSaving(false);
     }
@@ -277,113 +256,57 @@ export default function AssignPage() {
     const color = getTeamColor(participant.team_id);
 
     return (
-      <Card
+      <AssignParticipantCard
         key={participant.id}
-        shadow="md"
-        padding="md"
-        radius="md"
-        withBorder
         mb="sm"
-        style={{
-          ...(isDragging
-            ? { backgroundColor: 'var(--mantine-color-gray-2)', borderColor: 'var(--mantine-color-gray-4)', opacity: 0.6 }
-            : { backgroundColor: `var(--mantine-color-${color}-2)`, borderColor: `var(--mantine-color-${color}-4)` }
-          ),
-          cursor: isDragDisabled ? 'default' : 'grab'
-        }}
+        username={participant.username}
+        joinedAt={participant.joined_at}
+        position={index + 1}
+        avatarUrl={participant.avatar_url}
+        color={color}
+        cardStyle={isDragging
+          ? { backgroundColor: 'var(--mantine-color-gray-2)', borderColor: 'var(--mantine-color-gray-4)', opacity: 0.6 }
+          : { backgroundColor: `var(--mantine-color-${color}-2)`, borderColor: `var(--mantine-color-${color}-4)` }}
         draggable={!isDragDisabled}
-        onDragStart={isDragDisabled ? undefined : (e) => handleDragStart(e, participant.id)}
-        onDragEnd={isDragDisabled ? undefined : handleDragEnd}
-      >
-        <Group justify="space-between" align="center" mb="xs">
-          <Group align="center">
-            {!isDragDisabled && <IconGripVertical size={16} color="var(--mantine-color-gray-5)" />}
-            <Avatar size="sm" color={color} variant="filled" src={participant.avatar_url || undefined}>
-              {index + 1}
-            </Avatar>
-            <div>
-              <Text fw={500} size="sm" c="dark">{participant.username}</Text>
-              <Text size="xs" c="gray.7">
-                Joined: {new Date(participant.joined_at).toLocaleDateString('en-US')}
-              </Text>
-            </div>
-          </Group>
-          {mapCodesSupported && (
-            <ActionIcon
-              size="xl"
-              variant="subtle"
-              onClick={() => handleMapCodesToggle(participant.id)}
-              title={participant.receives_map_codes ? "Will receive map codes" : "Click to receive map codes"}
-              style={{
-                border: 'none',
-                padding: 0,
-                minWidth: 'unset',
-                minHeight: 'unset',
-                width: 'auto',
-                height: 'auto',
-                backgroundColor: 'transparent',
-                color: participant.receives_map_codes
-                  ? `var(--mantine-color-${color}-6)`
-                  : 'var(--mantine-color-gray-5)'
-              }}
-              styles={{
-                root: {
-                  '&:hover': {
-                    backgroundColor: 'transparent'
-                  }
-                }
-              }}
-            >
-              <IconMapRoute size={30} />
-            </ActionIcon>
-          )}
-        </Group>
-
-        <Select
-          size="xs"
-          value={participant.team_id ?? reserveTeam?.id}
-          onChange={(value) => value && handleTeamChange(participant.id, value)}
-          data={[
-            ...(reserveTeam ? [{ value: reserveTeam.id, label: 'Reserve' }] : []),
-            ...activeTeams.map(t => ({ value: t.id, label: t.team_name }))
-          ]}
-          w={140}
-          mb="xs"
-          styles={{
-            input: {
-              backgroundColor: 'light-dark(rgba(255,255,255,0.8), rgba(37, 38, 43, 0.8))',
-              border: '1px solid var(--mantine-color-gray-5)',
-              backdropFilter: 'blur(2px)',
-              color: 'light-dark(var(--mantine-color-black), var(--mantine-color-white))'
-            }
-          }}
-        />
-
-        {participant.signup_data && Object.keys(participant.signup_data).length > 0 && (
-          <Group mt="xs" gap="xs">
-            {Object.entries(participant.signup_data).map(([key, value]) => {
-              const field = signupConfig?.fields.find(f => f.id === key);
-              const displayLabel = field?.label || key.replace(/([A-Z])/g, ' $1').trim();
-
-              return (
-                <Badge key={key} size="xs" variant="filled" color={color}>
-                  {displayLabel}: {String(value)}
-                </Badge>
-              );
-            })}
-          </Group>
+        onDragStart={(e) => handleDragStart(e, participant.id)}
+        onDragEnd={handleDragEnd}
+        action={mapCodesSupported && (
+          <ActionIcon
+            size="xl"
+            variant="subtle"
+            onClick={() => handleMapCodesToggle(participant.id)}
+            title={participant.receives_map_codes ? "Will receive map codes" : "Click to receive map codes"}
+            style={{
+              border: 'none',
+              padding: 0,
+              minWidth: 'unset',
+              minHeight: 'unset',
+              width: 'auto',
+              height: 'auto',
+              backgroundColor: 'transparent',
+              color: participant.receives_map_codes
+                ? `var(--mantine-color-${color}-6)`
+                : 'var(--mantine-color-gray-5)'
+            }}
+          >
+            <IconMapRoute size={30} />
+          </ActionIcon>
         )}
-      </Card>
+        teamValue={participant.team_id ?? reserveTeam?.id}
+        teamOptions={[
+          ...(reserveTeam ? [{ value: reserveTeam.id, label: 'Reserve' }] : []),
+          ...activeTeams.map(t => ({ value: t.id, label: t.team_name }))
+        ]}
+        onTeamChange={(value) => value && handleTeamChange(participant.id, value)}
+        selectWidth={140}
+        signupData={participant.signup_data}
+        signupConfig={signupConfig}
+      />
     );
   };
 
   const handleTeamLogoChange = async (teamId: string, logoUrl: string | null) => {
-    const res = await fetch(`/api/matches/${matchId}/teams/${teamId}/logo`, {
-      method: 'PUT',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ logo_url: logoUrl }),
-    });
-    if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || 'Failed to save logo');
+    await apiPut(`/api/matches/${matchId}/teams/${teamId}/logo`, { logo_url: logoUrl }, 'Failed to save logo');
     setTeams((prev) => prev.map((t) => (t.id === teamId ? { ...t, logo_url: logoUrl } : t)));
   };
 

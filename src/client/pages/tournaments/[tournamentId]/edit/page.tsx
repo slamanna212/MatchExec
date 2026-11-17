@@ -22,6 +22,8 @@ import { IconPencil, IconPlus, IconX } from '@tabler/icons-react';
 import { logger } from '@/lib/logger/client';
 import { showError, notificationHelper } from '@/lib/notifications';
 import { PageHeader } from '@/components/PageHeader';
+import { apiGet, apiPut, errorMessage } from '@/lib/api';
+import { fromLocalDateTimeInputs, toLocalDateTimeInputs } from '@/lib/format-date';
 
 interface AnnouncementTime {
   id: string;
@@ -82,13 +84,12 @@ export default function EditTournamentPage() {
   useEffect(() => {
     const fetchTournament = async () => {
       try {
-        const res = await fetch(`/api/tournaments/${tournamentId}`);
-        if (!res.ok) {
+        const data = await apiGet<TournamentData>(`/api/tournaments/${tournamentId}`).catch(() => null);
+        if (!data) {
           showError('Tournament not found');
           navigate('/tournaments');
           return;
         }
-        const data: TournamentData = await res.json();
 
         if (data.status === 'complete' || data.status === 'cancelled') {
           showError('Cannot edit a completed or cancelled tournament');
@@ -105,11 +106,10 @@ export default function EditTournamentPage() {
 
         setAnnouncements(Array.isArray(data.announcements) ? data.announcements : []);
 
-        if (data.start_time) {
-          const d = new Date(data.start_time);
-          setDate(d.toISOString().split('T')[0]);
-          setTime(d.toISOString().split('T')[1].substring(0, 5));
-        }
+        // Stored as a UTC instant; the inputs show the viewer's local wall-clock time.
+        const inputs = toLocalDateTimeInputs(data.start_time);
+        setDate(inputs.date);
+        setTime(inputs.time);
       } catch (error) {
         logger.error('Error fetching tournament:', error);
         showError('Failed to load tournament');
@@ -151,48 +151,24 @@ export default function EditTournamentPage() {
     notificationHelper.loading({ id: notificationId, message: 'Saving changes...' });
 
     try {
-      let startDate: string | null = null;
-      let startTime: string | null = null;
-      if (date && time) {
-        const dt = new Date(`${date}T${time}:00`).toISOString();
-        startDate = dt;
-        startTime = dt;
-      }
+      const startDate = fromLocalDateTimeInputs(date, time);
+      const startTime = startDate;
 
-      const res = await fetch(`/api/tournaments/${tournamentId}`, {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          name: name.trim(),
-          description: description || null,
-          startDate,
-          startTime,
-          livestreamLink: livestreamLink || null,
-          playerNotifications,
-          allowMatchEditing,
-          announcements: announcements.length > 0 ? announcements : null,
-        }),
-      });
-
-      if (res.ok) {
-        notificationHelper.update(notificationId, {
-          type: 'success',
-          message: 'Tournament updated successfully!',
-        });
-        navigate(`/tournaments/${tournamentId}`);
-      } else {
-        const err = await res.json();
-        notificationHelper.update(notificationId, {
-          type: 'error',
-          message: err.error || 'Failed to save changes',
-        });
-      }
+      await apiPut(`/api/tournaments/${tournamentId}`, {
+        name: name.trim(),
+        description: description || null,
+        startDate,
+        startTime,
+        livestreamLink: livestreamLink || null,
+        playerNotifications,
+        allowMatchEditing,
+        announcements: announcements.length > 0 ? announcements : null,
+      }, 'Failed to save changes');
+      notificationHelper.update(notificationId, { type: 'success', message: 'Tournament updated successfully!' });
+      navigate(`/tournaments/${tournamentId}`);
     } catch (error) {
       logger.error('Error saving tournament:', error);
-      notificationHelper.update(notificationId, {
-        type: 'error',
-        message: 'An error occurred while saving',
-      });
+      notificationHelper.update(notificationId, { type: 'error', message: errorMessage(error, 'An error occurred while saving') });
     } finally {
       setSaving(false);
     }

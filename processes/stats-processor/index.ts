@@ -12,6 +12,7 @@ import { StatImageGenerator } from './modules/stat-image-generator';
 
 // Small pool unless PG_POOL_MAX says otherwise (one extraction / image job at a time); see setDefaultPoolMax in lib/db.
 setDefaultPoolMax(3);
+process.env.MATCHEXEC_LOG_SERVICE ??= 'stats'; // tags this process's log lines
 
 class StatsProcessor {
   private isRunning = false;
@@ -38,10 +39,10 @@ class StatsProcessor {
   );
 
   async start() {
-    logger.debug('📊 Starting MatchExec Stats Processor...');
+    logger.debug('Starting MatchExec Stats Processor...');
 
     try {
-      logger.debug('⏳ Waiting for database to be ready...');
+      logger.debug('Waiting for database to be ready...');
       await waitForSystemReady();
 
       this.isRunning = true;
@@ -59,7 +60,7 @@ class StatsProcessor {
       try {
         const now = new Date().toISOString();
         await setAppSetting('stats_processor_last_heartbeat', now);
-        logger.debug('💓 Initial stats processor heartbeat sent');
+        logger.debug('Initial stats processor heartbeat sent');
       } catch (error) {
         logger.error('Failed to send initial stats processor heartbeat:', error);
       }
@@ -85,7 +86,7 @@ class StatsProcessor {
         try {
           const now = new Date().toISOString();
           await setAppSetting('stats_processor_last_heartbeat', now);
-          logger.debug('💓 Stats processor heartbeat sent');
+          logger.debug('Stats processor heartbeat sent');
         } catch (error) {
           logger.error('Failed to persist stats processor heartbeat:', error);
         }
@@ -93,14 +94,14 @@ class StatsProcessor {
 
       this.intervals = [extractionInterval, imageInterval, heartbeatInterval];
 
-      logger.debug('✅ Stats Processor started successfully');
+      logger.debug('Stats Processor started successfully');
 
       // Keep alive
       process.stdin.resume();
 
     } catch (error) {
       const errorMessage = error instanceof Error ? error.message : String(error);
-      logger.error('❌ Failed to start stats processor:', { message: errorMessage });
+      logger.error('Failed to start stats processor:', { message: errorMessage });
       process.exit(1);
     }
   }
@@ -126,7 +127,7 @@ class StatsProcessor {
       return false;
     }
 
-    logger.debug(`🤖 Processing AI extraction for submission: ${item.submission_id}`);
+    logger.debug(`Processing AI extraction for submission: ${item.submission_id}`);
     await this.aiExtractor.processSubmission(item.submission_id, item.id);
     return true;
   }
@@ -140,13 +141,13 @@ class StatsProcessor {
       return false;
     }
 
-    logger.debug(`🖼️ Processing image generation for match: ${item.match_id}`);
+    logger.debug(`Processing image generation for match: ${item.match_id}`);
     await this.imageGenerator.generateMatchStatImages(item.id, item.match_id);
     return true;
   }
 
   private shutdown() {
-    logger.debug('👋 Stats Processor shutting down...');
+    logger.debug('Stats Processor shutting down...');
     this.isRunning = false;
     for (const interval of this.intervals) {
       clearInterval(interval);

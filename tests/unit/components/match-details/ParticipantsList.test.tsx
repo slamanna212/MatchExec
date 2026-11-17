@@ -27,7 +27,6 @@ function renderWithMantine(element: React.ReactElement): HTMLDivElement {
   return container;
 }
 
-const parseDbTimestamp = () => new Date('2024-01-01');
 
 function makeParticipant(id: string, username: string, team?: 'blue' | 'red' | 'reserve') {
   return {
@@ -61,7 +60,6 @@ describe('ParticipantsList', () => {
         participants={participants}
         loading={false}
         signupConfig={null}
-        parseDbTimestamp={parseDbTimestamp}
       />
     );
     expect(container.textContent).toContain('Alice');
@@ -74,7 +72,6 @@ describe('ParticipantsList', () => {
         participants={[]}
         loading={false}
         signupConfig={null}
-        parseDbTimestamp={parseDbTimestamp}
       />
     );
     expect(container.textContent).toContain('No participants');
@@ -87,7 +84,6 @@ describe('ParticipantsList', () => {
         loading={false}
         matchStatus="complete"
         signupConfig={null}
-        parseDbTimestamp={parseDbTimestamp}
       />
     );
     expect(container.textContent).toContain('No participants data');
@@ -99,7 +95,6 @@ describe('ParticipantsList', () => {
         participants={[]}
         loading={true}
         signupConfig={null}
-        parseDbTimestamp={parseDbTimestamp}
       />
     );
     // Skeletons are rendered — no "No participants" text
@@ -116,7 +111,6 @@ describe('ParticipantsList', () => {
         participants={participants}
         loading={false}
         signupConfig={null}
-        parseDbTimestamp={parseDbTimestamp}
       />
     );
     expect(container.textContent).toContain('Blue Team');
@@ -132,7 +126,6 @@ describe('ParticipantsList', () => {
         participants={participants}
         loading={false}
         signupConfig={null}
-        parseDbTimestamp={parseDbTimestamp}
       />
     );
     expect(container.textContent).toContain('Unassigned');
@@ -148,7 +141,6 @@ describe('ParticipantsList', () => {
         participants={[participant]}
         loading={false}
         signupConfig={{ fields: [{ id: 'role', label: 'Role', type: 'text' }] }}
-        parseDbTimestamp={parseDbTimestamp}
       />
     );
     expect(container.textContent).toContain('Role');
@@ -169,7 +161,6 @@ describe('ParticipantsList', () => {
         loading={false}
         scoringType="FFA"
         signupConfig={null}
-        parseDbTimestamp={parseDbTimestamp}
       />
     );
     for (const name of ['FFAPlayer1', 'FFAPlayer2', 'FFAPlayer3', 'FFAPlayer4']) expect(container.textContent).toContain(name);
@@ -186,7 +177,6 @@ describe('ParticipantsList', () => {
         loading={false}
         scoringType="Position"
         signupConfig={null}
-        parseDbTimestamp={parseDbTimestamp}
       />
     );
     expect(container.textContent).toContain('Driver1');
@@ -208,7 +198,6 @@ describe('ParticipantsList', () => {
         loading={false}
         scoringType="Position"
         signupConfig={null}
-        parseDbTimestamp={parseDbTimestamp}
       />
     );
     expect(container.textContent).toContain('Team 1');
@@ -230,7 +219,6 @@ describe('ParticipantsList', () => {
         loading={false}
         scoringType="Normal"
         signupConfig={null}
-        parseDbTimestamp={parseDbTimestamp}
       />
     );
     expect(container.textContent).toContain('Team 1');
@@ -246,7 +234,6 @@ describe('ParticipantsList', () => {
         participants={participants}
         loading={false}
         signupConfig={null}
-        parseDbTimestamp={parseDbTimestamp}
       />
     );
     expect(container.textContent).toContain('Alpha');
@@ -261,7 +248,6 @@ describe('ParticipantsList', () => {
         participants={participants}
         loading={false}
         signupConfig={null}
-        parseDbTimestamp={parseDbTimestamp}
       />
     );
     expect(container.textContent).toContain('Blue Team');

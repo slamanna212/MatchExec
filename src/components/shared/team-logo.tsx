@@ -3,6 +3,7 @@ import type { JSX } from 'react';
 import { Avatar, Button, FileButton, Group } from '@mantine/core';
 import { IconTrash, IconUpload } from '@tabler/icons-react';
 import { logger } from '@/lib/logger/client';
+import { uploadImage } from '@/hooks/useImageUpload';
 
 interface TeamMarkProps {
   logoUrl?: string | null;
@@ -34,15 +35,6 @@ export function TeamMark({ logoUrl, color, size = 24 }: TeamMarkProps): JSX.Elem
   );
 }
 
-/** Uploads an image through the shared event-image endpoint and returns its `/uploads/...` URL. */
-export async function uploadTeamLogoFile(file: File): Promise<string> {
-  const body = new FormData();
-  body.append('image', file);
-  const res = await fetch('/api/upload/event-image', { method: 'POST', body });
-  const result = await res.json().catch(() => ({}));
-  if (!res.ok || !result.imageUrl) throw new Error(result.error || 'Failed to upload logo');
-  return result.imageUrl as string;
-}
 
 interface TeamLogoControlProps {
   logoUrl: string | null | undefined;
@@ -71,7 +63,7 @@ export function TeamLogoControl({ logoUrl, onChange, onError, size = 'xs' }: Tea
   return (
     <Group gap="xs" wrap="nowrap">
       <Avatar src={logoUrl || null} size="md" radius="md" />
-      <FileButton onChange={(f) => f && run(() => uploadTeamLogoFile(f))} accept="image/png,image/jpeg,image/webp,image/gif">
+      <FileButton onChange={(f) => f && run(() => uploadImage(f))} accept="image/png,image/jpeg,image/webp,image/gif">
         {(props) => (
           <Button {...props} variant="light" size={size} leftSection={<IconUpload size={14} />} loading={busy}>
             {logoUrl ? 'Replace logo' : 'Upload logo'}

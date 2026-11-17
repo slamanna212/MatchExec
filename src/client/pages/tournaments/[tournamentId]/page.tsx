@@ -14,59 +14,23 @@ import {
   Anchor
 } from '@mantine/core';
 import { modals } from '@mantine/modals';
-import type { Tournament, TournamentProgressHint, TournamentTeam, TournamentTeamMember } from '@/shared/types';
+import type { TournamentWithGameDetails } from '@/shared/types';
 import { TournamentInfoPanel } from '@/components/tournament-details/TournamentInfoPanel';
 import { TournamentContentPanel } from '@/components/tournament-details/TournamentContentPanel';
 import type { CumulativeStanding } from '@/components/tournament/leaderboard-view';
 import { showError, notificationHelper } from '@/lib/notifications';
-import { parseDbTimestamp } from '@/lib/utils/dates';
 import { usePolling } from '@/hooks/usePolling';
 import { useRefreshInterval } from '@/lib/ui-settings-client';
 import { createConditionalFetch } from '@/lib/conditional-fetch';
+import { ApiError, apiConditional, apiDelete, apiGet, apiPost, errorMessage } from '@/lib/api';
+import { generateTournamentBracket, progressTournament, runStatusTransition } from '@/lib/status-transition';
+import type { BracketAssignment, BracketMatch, TeamStanding, TournamentTeamWithMembers as TeamWithMembers } from '@/shared/types';
 
-interface TournamentWithGame extends Omit<Tournament, 'created_at' | 'updated_at' | 'start_date' | 'start_time'> {
-  game_name?: string;
-  game_icon?: string;
-  game_color?: string;
-  participant_count?: number;
-  event_image_url?: string;
-  created_at: string;
-  updated_at: string;
-  start_time?: string;
-  teams?: TeamWithMembers[];
-  progress_hint?: TournamentProgressHint | null;
-}
+type TournamentWithGame = TournamentWithGameDetails & { teams?: TeamWithMembers[] };
 
-interface TeamWithMembers extends TournamentTeam {
-  members: TournamentTeamMember[];
-}
 
-interface BracketMatch {
-  id: string;
-  round: number;
-  bracket_type: 'winners' | 'losers' | 'final';
-  team1?: { id: string; name: string };
-  team2?: { id: string; name: string };
-  winner?: string;
-  team1_score?: number;
-  team2_score?: number;
-  status: 'pending' | 'ongoing' | 'complete';
-  rawStatus: string;
-  match_order: number;
-}
 
-interface BracketAssignment {
-  position: number;
-  teamId: string;
-}
 
-interface TeamStanding {
-  team_id: string;
-  team_name: string;
-  matches_played: number;
-  wins: number;
-  losses: number;
-}
 
 export default function TournamentPage() {
   const { tournamentId } = useParams() as { tournamentId: string };
@@ -89,11 +53,8 @@ export default function TournamentPage() {
     if (!silent) setContentLoading(true);
     const url = `/api/tournaments/${tournamentId}/matches`;
     try {
-      const response = await cfetch(url, { conditional: silent });
-      if (response?.ok) {
-        const data = await response.json();
-        setMatches(data.matches || []);
-      }
+      const data = await apiConditional<{ matches?: BracketMatch[] }>(cfetch, url, silent);
+      if (data) setMatches(data.matches || []);
     } catch (err) {
       logger.error('Error fetching tournament matches:', err);
       cfetch.forget(url);
@@ -106,11 +67,8 @@ export default function TournamentPage() {
   const fetchStandings = useCallback(async (silent = false) => {
     const url = `/api/tournaments/${tournamentId}/standings`;
     try {
-      const response = await cfetch(url, { conditional: silent });
-      if (response?.ok) {
-        const data = await response.json();
-        setStandings(data.standings || []);
-      }
+      const data = await apiConditional<{ standings?: Array<TeamStanding | CumulativeStanding> }>(cfetch, url, silent);
+      if (data) setStandings(data.standings || []);
     } catch (err) {
       logger.error('Error fetching tournament standings:', err);
       cfetch.forget(url);
@@ -121,9 +79,8 @@ export default function TournamentPage() {
   const fetchTournament = useCallback(async (silent = false) => {
     const url = `/api/tournaments/${tournamentId}`;
     try {
-      const response = await cfetch(url, { conditional: silent });
-      if (response?.ok) {
-        const data = await response.json();
+      const data = await apiConditional<TournamentWithGame>(cfetch, url, silent);
+      if (data) {
         setTournament(data);
         setTeams(data.teams || []);
       }
@@ -133,39 +90,23 @@ export default function TournamentPage() {
     }
   }, [tournamentId, cfetch]);
 
-
   // Initial data fetch
   useEffect(() => {
     const fetchData = async () => {
       try {
         setLoading(true);
-        const [tournamentRes, matchesRes, standingsRes] = await Promise.all([
-          fetch(`/api/tournaments/${tournamentId}`),
-          fetch(`/api/tournaments/${tournamentId}/matches`),
-          fetch(`/api/tournaments/${tournamentId}/standings`)
+        const [tournamentData, matchesData, standingsData] = await Promise.all([
+          apiGet<TournamentWithGame>(`/api/tournaments/${tournamentId}`, 'Failed to load tournament'),
+          apiGet<{ matches?: BracketMatch[] }>(`/api/tournaments/${tournamentId}/matches`).catch(() => null),
+          apiGet<{ standings?: Array<TeamStanding | CumulativeStanding> }>(`/api/tournaments/${tournamentId}/standings`).catch(() => null),
         ]);
-
-        if (!tournamentRes.ok) {
-          setError(tournamentRes.status === 404 ? 'Tournament not found' : 'Failed to load tournament');
-          return;
-        }
-
-        const tournamentData = await tournamentRes.json();
         setTournament(tournamentData);
         setTeams(tournamentData.teams || []);
-
-        if (matchesRes.ok) {
-          const matchesData = await matchesRes.json();
-          setMatches(matchesData.matches || []);
-        }
-
-        if (standingsRes.ok) {
-          const standingsData = await standingsRes.json();
-          setStandings(standingsData.standings || []);
-        }
+        if (matchesData) setMatches(matchesData.matches || []);
+        if (standingsData) setStandings(standingsData.standings || []);
       } catch (err) {
         logger.error('Error fetching tournament data:', err);
-        setError('An error occurred while loading the tournament');
+        setError(err instanceof ApiError && err.status === 404 ? 'Tournament not found' : 'Failed to load tournament');
       } finally {
         setLoading(false);
       }
@@ -187,47 +128,8 @@ export default function TournamentPage() {
   // Handle status transition
   const handleStatusTransition = useCallback(async (newStatus: string) => {
     if (!tournament) return;
-
-    const notificationId = `tournament-transition-${tournament.id}`;
-    const actionMessages: Record<string, { loading: string; success: string }> = {
-      gather: { loading: 'Opening signups...', success: 'Signups opened successfully!' },
-      assign: { loading: 'Closing signups...', success: 'Signups closed successfully!' },
-      battle: { loading: 'Starting tournament...', success: 'Tournament started successfully!' },
-      complete: { loading: 'Ending tournament...', success: 'Tournament ended successfully!' },
-    };
-
-    const messages = actionMessages[newStatus] || {
-      loading: 'Processing...',
-      success: 'Status updated successfully!'
-    };
-
-    notificationHelper.loading({ id: notificationId, message: messages.loading });
-
-    try {
-      const response = await fetch(`/api/tournaments/${tournament.id}/transition`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ newStatus }),
-      });
-
-      if (response.ok) {
-        const updatedTournament = await response.json();
-        setTournament(prev => prev ? { ...prev, ...updatedTournament } : updatedTournament);
-        notificationHelper.update(notificationId, { type: 'success', message: messages.success });
-      } else {
-        const errorData = await response.json();
-        notificationHelper.update(notificationId, {
-          type: 'error',
-          message: errorData.error || 'Failed to update tournament status'
-        });
-      }
-    } catch (err) {
-      logger.error('Error transitioning tournament status:', err);
-      notificationHelper.update(notificationId, {
-        type: 'error',
-        message: 'An error occurred while updating the tournament status'
-      });
-    }
+    const updated = await runStatusTransition<Partial<TournamentWithGame>>('tournament', tournament.id, newStatus);
+    if (updated) setTournament(prev => prev ? { ...prev, ...updated } : (updated as TournamentWithGame));
   }, [tournament]);
 
   // Handle delete
@@ -258,15 +160,11 @@ export default function TournamentPage() {
       confirmProps: { color: 'red' },
       onConfirm: async () => {
         try {
-          const response = await fetch(`/api/tournaments/${tournament.id}`, { method: 'DELETE' });
-          if (response.ok) {
-            navigate('/tournaments');
-          } else {
-            showError('Failed to delete tournament. Please try again.');
-          }
+          await apiDelete(`/api/tournaments/${tournament.id}`, undefined, 'Failed to delete tournament. Please try again.');
+          navigate('/tournaments');
         } catch (err) {
           logger.error('Error deleting tournament:', err);
-          showError('An error occurred while deleting the tournament.');
+          showError(errorMessage(err, 'An error occurred while deleting the tournament.'));
         }
       },
     });
@@ -275,71 +173,13 @@ export default function TournamentPage() {
   // Handle generate bracket
   const handleGenerateBracket = useCallback(async () => {
     if (!tournament) return;
-
-    const notificationId = `bracket-generation-${tournament.id}`;
-    notificationHelper.loading({ id: notificationId, message: 'Generating tournament bracket...' });
-
-    try {
-      const response = await fetch(`/api/tournaments/${tournament.id}/generate-matches`, {
-        method: 'POST',
-      });
-
-      if (response.ok) {
-        const result = await response.json();
-        notificationHelper.update(notificationId, {
-          type: 'success',
-          title: 'Bracket Generated',
-          message: result.message || 'Tournament bracket generated successfully'
-        });
-        await fetchMatches();
-      } else {
-        const errorData = await response.json();
-        notificationHelper.update(notificationId, {
-          type: 'error',
-          title: 'Bracket Generation Failed',
-          message: errorData.error || 'Failed to generate bracket'
-        });
-      }
-    } catch (err) {
-      logger.error('Error generating bracket:', err);
-      notificationHelper.update(notificationId, {
-        type: 'error',
-        title: 'Connection Error',
-        message: 'Failed to generate bracket'
-      });
-    }
+    if (await generateTournamentBracket(tournament.id)) await fetchMatches();
   }, [tournament, fetchMatches]);
 
   // Handle progress tournament
   const handleProgressTournament = useCallback(async () => {
     if (!tournament) return;
-
-    try {
-      const response = await fetch(`/api/tournaments/${tournament.id}/progress`, {
-        method: 'POST',
-      });
-
-      if (response.ok) {
-        const result = await response.json();
-        notificationHelper.success({
-          title: 'Round Advanced',
-          message: result.message
-        });
-        await Promise.all([fetchTournament(), fetchMatches()]);
-      } else {
-        const errorData = await response.json();
-        notificationHelper.error({
-          title: 'Progress Failed',
-          message: errorData.error || 'Failed to progress tournament'
-        });
-      }
-    } catch (err) {
-      logger.error('Error progressing tournament:', err);
-      notificationHelper.error({
-        title: 'Connection Error',
-        message: 'Failed to progress tournament'
-      });
-    }
+    if (await progressTournament(tournament.id)) await Promise.all([fetchTournament(), fetchMatches()]);
   }, [tournament, fetchTournament, fetchMatches]);
 
   // Handle bracket assignment
@@ -347,17 +187,10 @@ export default function TournamentPage() {
     if (!tournament) return;
 
     try {
-      const response = await fetch(`/api/tournaments/${tournament.id}/bracket-assignments`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ assignments })
-      });
-
-      if (!response.ok) {
-        logger.error('Failed to save bracket assignments');
-      }
+      await apiPost(`/api/tournaments/${tournament.id}/bracket-assignments`, { assignments }, 'Failed to save bracket assignments');
     } catch (err) {
       logger.error('Error saving bracket assignments:', err);
+      showError(errorMessage(err, 'Failed to save bracket assignments'));
     }
   }, [tournament]);
 
@@ -370,67 +203,32 @@ export default function TournamentPage() {
       return;
     }
 
-    const notificationId = `start-match-${matchId}`;
-    notificationHelper.loading({ id: notificationId, message: 'Starting match...' });
-
-    try {
-      const response = await fetch(`/api/matches/${matchId}/transition`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ newStatus: 'battle' }),
-      });
-
-      if (response.ok) {
-        notificationHelper.update(notificationId, { type: 'success', message: 'Match started!' });
-        await fetchMatches(true);
-      } else {
-        const errorData = await response.json();
-        notificationHelper.update(notificationId, {
-          type: 'error',
-          message: errorData.error || 'Failed to start match'
-        });
-      }
-    } catch (err) {
-      logger.error('Error starting match:', err);
-      notificationHelper.update(notificationId, {
-        type: 'error',
-        message: 'An error occurred while starting the match'
-      });
-    }
+    if (await runStatusTransition('match', matchId, 'battle')) await fetchMatches(true);
   }, [fetchMatches, tournament, handleStatusTransition]);
 
   // Handle starting all gather-phase matches at once
   const handleStartAllMatches = useCallback(async (matchIds: string[]) => {
     // If tournament hasn't been started yet, start it (which auto-starts all round-1 matches)
     if (tournament?.status === 'assign') {
-      const notificationId = `start-all-matches-${tournamentId}`;
-      notificationHelper.loading({ id: notificationId, message: 'Starting tournament...' });
       await handleStatusTransition('battle');
-      notificationHelper.update(notificationId, { type: 'success', message: 'Tournament started and all matches launched!' });
       await fetchMatches(true);
       return;
     }
 
     const notificationId = `start-all-matches-${tournamentId}`;
     notificationHelper.loading({ id: notificationId, message: `Starting ${matchIds.length} matches...` });
-
-    try {
-      await Promise.all(matchIds.map(id =>
-        fetch(`/api/matches/${id}/transition`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ newStatus: 'battle' }),
-        })
-      ));
+    const results = await Promise.allSettled(matchIds.map(id => apiPost(`/api/matches/${id}/transition`, { newStatus: 'battle' })));
+    const failed = results.filter((r) => r.status === 'rejected');
+    if (failed.length === 0) {
       notificationHelper.update(notificationId, { type: 'success', message: 'All matches started!' });
-      await fetchMatches(true);
-    } catch (err) {
-      logger.error('Error starting all matches:', err);
+    } else {
+      logger.error('Error starting matches:', failed.map((r) => (r as PromiseRejectedResult).reason));
       notificationHelper.update(notificationId, {
         type: 'error',
-        message: 'An error occurred while starting matches'
+        message: `${failed.length} of ${matchIds.length} matches could not be started`,
       });
     }
+    await fetchMatches(true);
   }, [tournamentId, fetchMatches, tournament, handleStatusTransition]);
 
   if (loading) {
@@ -546,7 +344,6 @@ export default function TournamentPage() {
           <TournamentInfoPanel
             tournament={tournament}
             hasBracket={hasBracket}
-            parseDbTimestamp={parseDbTimestamp}
             onAssignTeams={() => navigate(`/tournaments/${tournamentId}/assign`)}
             onDelete={handleDelete}
             onEdit={() => navigate(`/tournaments/${tournamentId}/edit`)}

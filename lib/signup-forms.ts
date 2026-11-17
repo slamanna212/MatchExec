@@ -42,7 +42,7 @@ export class SignupFormLoader {
       try {
         await fs.access(signupPath);
       } catch {
-        logger.warning(`⚠️ No signup form found for game: ${gameId}`);
+        logger.warning(`No signup form found for game: ${gameId}`);
         return this.getDefaultSignupForm();
       }
 
@@ -50,17 +50,17 @@ export class SignupFormLoader {
       
       // Validate the signup form structure
       if (!this.isValidSignupForm(signupData)) {
-        logger.error(`❌ Invalid signup form structure for game: ${gameId}`);
+        logger.error(`Invalid signup form structure for game: ${gameId}`);
         return this.getDefaultSignupForm();
       }
 
       // Cache the form
       this.cache.set(gameId, signupData);
-      logger.debug(`✅ Loaded signup form for game: ${gameId}`);
+      logger.debug(`Loaded signup form for game: ${gameId}`);
       return signupData;
 
     } catch (error) {
-      logger.error(`❌ Error loading signup form for ${gameId}:`, error);
+      logger.error(`Error loading signup form for ${gameId}:`, error);
       return this.getDefaultSignupForm();
     }
   }

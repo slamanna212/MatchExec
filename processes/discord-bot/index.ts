@@ -27,9 +27,11 @@ import { beginJob, isPaused, startWorkerControl, type WorkerControl } from '../.
 import { BOT_MAIN_QUEUES, nonOverlapping, QUEUE_NOTIFY_CHANNEL, QueueWakeup } from '../../src/lib/discord-queues';
 import { startListener, type Listener } from '../../lib/db/listen';
 import { listGames } from '../../src/lib/games';
+import type { EventAnnouncementData } from '../../shared/discord-announcements';
 
 // Small pool unless PG_POOL_MAX says otherwise (interactions + queue, voice and bot-request ticks); see setDefaultPoolMax in lib/db.
 setDefaultPoolMax(5);
+process.env.MATCHEXEC_LOG_SERVICE ??= 'bot'; // tags this process's log lines
 
 class MatchExecBot {
   private client: Client;
@@ -63,18 +65,18 @@ class MatchExecBot {
   private readonly voiceWake = new QueueWakeup(15_000, this.isListening);
   private runQueueTick = nonOverlapping(
     async () => { if (await this.queueProcessor?.processAllQueues()) this.mainWake.wake(); }, // found work: poll again next tick
-    (error) => logger.error('❌ Error processing queues:', error),
+    (error) => logger.error('Error processing queues:', error),
   );
   // Bot requests (voice channel creation, member search) are waited on by API calls such as starting a match, so they
   // get their own loop too and never queue behind slower work in the main tick.
   private runBotRequestTick = nonOverlapping(
     async () => { if (await this.queueProcessor?.processDiscordBotRequests()) this.botRequestWake.wake(); }, // found work: poll again next tick
-    (error) => logger.error('❌ Error processing bot requests:', error),
+    (error) => logger.error('Error processing bot requests:', error),
   );
   // Voice announcements play audio (seconds to minutes each), so they get their own loop and never delay the other queues.
   private runVoiceQueueTick = nonOverlapping(
     async () => { if (await this.queueProcessor?.processVoiceAnnouncementQueue()) this.voiceWake.wake(); }, // found work: poll again next tick
-    (error) => logger.error('❌ Error processing voice announcement queue:', error),
+    (error) => logger.error('Error processing voice announcement queue:', error),
   );
 
   constructor() {
@@ -118,7 +120,7 @@ class MatchExecBot {
         try {
           await this.interactionHandler.registerSlashCommands();
         } catch (error) {
-          logger.error('❌ Error registering slash commands:', error);
+          logger.error('Error registering slash commands:', error);
           // Don't crash if slash command registration fails
         }
       }
@@ -184,12 +186,12 @@ class MatchExecBot {
     
     // Add global error handlers to prevent crashes
     process.on('uncaughtException', (error) => {
-      logger.critical('❌ Uncaught Exception:', error);
+      logger.critical('Uncaught Exception:', error);
       // Don't exit, just log the error
     });
 
     process.on('unhandledRejection', (reason, promise) => {
-      logger.critical('❌ Unhandled Rejection at:', promise, 'reason:', reason);
+      logger.critical('Unhandled Rejection at:', promise, 'reason:', reason);
       // Don't exit, just log the error
     });
   }
@@ -198,7 +200,7 @@ class MatchExecBot {
     try {
       return (await getAppSetting('welcome_flow_completed')) === 'true';
     } catch (error) {
-      logger.error('❌ Error checking welcome flow status:', error);
+      logger.error('Error checking welcome flow status:', error);
       return false;
     }
   }
@@ -208,22 +210,22 @@ class MatchExecBot {
       // Get all games from the database
       const games = await listGames(pgDb);
 
-      logger.info(`📋 Pre-loading signup forms for ${games.length} games...`);
+      logger.info(`Pre-loading signup forms for ${games.length} games...`);
 
       // Pre-load signup forms for all games
       const loadPromises = games.map(async (game) => {
         try {
           await SignupFormLoader.loadSignupForm(game.id);
-          logger.debug(`✅ Pre-loaded signup form for: ${game.name}`);
+          logger.debug(`Pre-loaded signup form for: ${game.name}`);
         } catch (error) {
-          logger.warning(`⚠️ Failed to pre-load signup form for ${game.name}:`, error);
+          logger.warning(`Failed to pre-load signup form for ${game.name}:`, error);
         }
       });
 
       await Promise.all(loadPromises);
-      logger.info('✅ All signup forms pre-loaded successfully');
+      logger.info('All signup forms pre-loaded successfully');
     } catch (error) {
-      logger.error('❌ Error pre-loading signup forms:', error);
+      logger.error('Error pre-loading signup forms:', error);
       // Don't crash if pre-loading fails, forms will be loaded on-demand
     }
   }
@@ -240,7 +242,7 @@ class MatchExecBot {
       this.workerControl ??= startWorkerControl({
         service: 'bot',
         onResume: async () => {
-          logger.info('♻️ Restore finished: reloading Discord settings');
+          logger.info('Restore finished: reloading Discord settings');
           await this.reloadSettings();
         },
         log: (message, error) => logger.debug(`[worker-control] ${message}`, error),
@@ -249,7 +251,7 @@ class MatchExecBot {
       // Check if welcome flow is completed
       const welcomeCompleted = await this.checkWelcomeFlowCompleted();
       if (!welcomeCompleted) {
-        logger.info('⏳ Welcome flow not completed yet, waiting...');
+        logger.info('Welcome flow not completed yet, waiting...');
         return false;
       }
 
@@ -258,7 +260,7 @@ class MatchExecBot {
       this.settings = await this.settingsManager.loadSettings();
 
       if (!this.settings?.bot_token) {
-        logger.warning('⚠️ Bot token not configured');
+        logger.warning('Bot token not configured');
         return false;
       }
 
@@ -303,7 +305,7 @@ class MatchExecBot {
       try {
         const now = new Date().toISOString();
         await setAppSetting('discord_bot_last_heartbeat', now);
-        logger.debug('💓 Initial Discord bot heartbeat sent');
+        logger.debug('Initial Discord bot heartbeat sent');
       } catch (error) {
         logger.error('Failed to send initial Discord bot heartbeat:', error);
       }
@@ -313,7 +315,7 @@ class MatchExecBot {
     } catch (error) {
       const errorMessage = error instanceof Error ? error.message : String(error);
       const errorStack = error instanceof Error ? error.stack : undefined;
-      logger.error('❌ Failed to initialize bot:', { message: errorMessage, stack: errorStack });
+      logger.error('Failed to initialize bot:', { message: errorMessage, stack: errorStack });
       return false;
     }
   }
@@ -348,7 +350,7 @@ class MatchExecBot {
         try {
           const now = new Date().toISOString();
           await setAppSetting('discord_bot_last_heartbeat', now);
-          logger.debug('💓 Discord bot heartbeat sent');
+          logger.debug('Discord bot heartbeat sent');
         } catch (error) {
           logger.error('Failed to persist Discord bot heartbeat:', error);
         }
@@ -418,7 +420,7 @@ class MatchExecBot {
     try {
       await this.voiceChannelEmptinessMonitor.runCheck();
     } catch (error) {
-      logger.error('❌ Error processing voice channel emptiness monitor:', error);
+      logger.error('Error processing voice channel emptiness monitor:', error);
     }
   }
 
@@ -460,7 +462,7 @@ class MatchExecBot {
         await this.reminderHandler.sendSignupNotification(eventId, signupInfo);
       }
     } catch (error) {
-      logger.error('❌ Error sending signup notification:', error);
+      logger.error('Error sending signup notification:', error);
     }
   }
 
@@ -472,19 +474,7 @@ class MatchExecBot {
     return await this.voiceHandler.testVoiceLineForUser(userId, voiceId);
   }
 
-  async postEventAnnouncement(eventData: {
-    id: string;
-    name: string;
-    description: string;
-    game_id: string;
-    type: 'competitive' | 'casual';
-    maps?: string[];
-    max_participants: number;
-    guild_id: string;
-    livestream_link?: string;
-    event_image_url?: string;
-    start_date?: string;
-  }) {
+  async postEventAnnouncement(eventData: EventAnnouncementData) {
     if (!this.announcementHandler) {
       return false;
     }
@@ -492,7 +482,7 @@ class MatchExecBot {
   }
 
   private async shutdown() {
-    logger.info('🛑 Discord bot shutting down gracefully...');
+    logger.info('Discord bot shutting down gracefully...');
 
     if (this.voiceChannelMonitorInterval) {
       clearInterval(this.voiceChannelMonitorInterval);
@@ -518,12 +508,12 @@ class MatchExecBot {
     // Close database connection
     try {
       await closeDb();
-      logger.info('✅ Database connection closed');
+      logger.info('Database connection closed');
     } catch (error) {
       logger.error('Error closing database connection:', error);
     }
 
-    logger.info('✅ Discord bot shutdown complete');
+    logger.info('Discord bot shutdown complete');
     process.exit(0);
   }
 
@@ -533,8 +523,8 @@ class MatchExecBot {
 
     // Wait for welcome flow to complete instead of exiting
     while (!initialized) {
-      logger.info('⏸️  Waiting for welcome flow to be completed...');
-      logger.info('💡 Complete the setup wizard at the web interface to activate the bot');
+      logger.info(' Waiting for welcome flow to be completed...');
+      logger.info('Complete the setup wizard at the web interface to activate the bot');
 
       // Wait 30 seconds before checking again
       await new Promise(resolve => setTimeout(resolve, 30000));
@@ -546,25 +536,25 @@ class MatchExecBot {
     // Keep trying to log in — handles invalid/expired tokens without crash-looping
     while (true) {
       if (!this.settings?.bot_token) {
-        logger.error('❌ No bot token available, cannot start bot');
-        logger.info('💡 Configure Discord settings in the web interface');
+        logger.error('No bot token available, cannot start bot');
+        logger.info('Configure Discord settings in the web interface');
         process.exit(0);
       }
 
       try {
         await this.client.login(this.settings.bot_token);
-        logger.info('✅ Discord bot successfully connected');
+        logger.info('Discord bot successfully connected');
         break;
       } catch (error) {
         const isTokenInvalid = (error as { code?: string }).code === 'TokenInvalid';
 
         if (isTokenInvalid) {
-          logger.error('❌ Invalid Discord bot token - please update your bot token in the web settings');
-          logger.info('💡 The bot will retry in 30 seconds');
+          logger.error('Invalid Discord bot token - please update your bot token in the web settings');
+          logger.info('The bot will retry in 30 seconds');
           await new Promise(resolve => setTimeout(resolve, 30000));
           this.settings = await this.settingsManager!.loadSettings();
         } else {
-          logger.error('❌ Failed to login to Discord:', error);
+          logger.error('Failed to login to Discord:', error);
           process.exit(1);
         }
       }
@@ -580,7 +570,7 @@ const bot = new MatchExecBot();
   try {
     await bot.start();
   } catch (error) {
-    logger.critical('❌ Failed to start Discord bot:', error);
+    logger.critical('Failed to start Discord bot:', error);
     logger.critical('Full error:', error);
     process.exit(1);
   }
@@ -592,18 +582,6 @@ export const testVoiceLineForUser = async (userId: string, voiceId?: string) => 
   return await bot.testVoiceLineForUser(userId, voiceId);
 };
 
-export const postEventAnnouncement = async (eventData: {
-  id: string;
-  name: string;
-  description: string;
-  game_id: string;
-  type: 'competitive' | 'casual';
-  maps?: string[];
-  max_participants: number;
-  guild_id: string;
-  livestream_link?: string;
-  event_image_url?: string;
-  start_date?: string;
-}) => {
+export const postEventAnnouncement = async (eventData: EventAnnouncementData) => {
   return await bot.postEventAnnouncement(eventData);
 };

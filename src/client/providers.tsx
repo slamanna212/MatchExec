@@ -80,15 +80,6 @@ const theme = createTheme({
     cardHoverTransform: 'translateY(-3px)',
     cardHoverShadow: '0 8px 24px rgba(0,0,0,0.25)',
 
-    // Match status colours (used by match dashboard and badges)
-    statusColors: {
-      created:   '#6c757d',
-      gather:    '#3b82f6',
-      assign:    '#f59e0b',
-      battle:    '#22c55e',
-      complete:  '#8b5cf6',
-      cancelled: '#ef4444',
-    },
 
     // Settings page category colours (used by settings/page.tsx)
     settingsColors: {

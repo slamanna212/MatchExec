@@ -15,6 +15,7 @@ import { STRUCTURE_LOCKED_HINT } from './series-schedule-helpers';
 import { EVENT_ROLE_LABEL } from './series-shared';
 import type { SeriesEventView } from './series-shared';
 import { defaultPlacement, placementPayload } from './series-template';
+import { apiPatch, apiPost, errorMessage } from '@/lib/api';
 
 interface AddSeriesEventModalProps {
   opened: boolean;
@@ -65,26 +66,17 @@ export function AddSeriesEventModal({
     const nid = `series-add-event-${seriesId}`;
     notificationHelper.loading({ id: nid, message: 'Adding event...' });
     try {
-      const res = await fetch(`/api/series/${seriesId}/events`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          event_type: type,
-          ...(type === 'match' ? { match_id: selectedId } : { tournament_id: selectedId }),
-          ...placementPayload(placement),
-        }),
-      });
-      if (!res.ok) {
-        const data = await res.json().catch(() => ({}));
-        notificationHelper.update(nid, { type: 'error', message: data.error ?? 'Failed to add event' });
-        return;
-      }
+      await apiPost(`/api/series/${seriesId}/events`, {
+        event_type: type,
+        ...(type === 'match' ? { match_id: selectedId } : { tournament_id: selectedId }),
+        ...placementPayload(placement),
+      }, 'Failed to add event');
       notificationHelper.update(nid, { type: 'success', message: 'Event added to series' });
       onClose();
       onAdded();
     } catch (err) {
       logger.error('Error adding series event:', err);
-      notificationHelper.update(nid, { type: 'error', message: 'An error occurred while adding the event' });
+      notificationHelper.update(nid, { type: 'error', message: errorMessage(err, 'An error occurred while adding the event') });
     } finally {
       setSaving(false);
     }
@@ -186,16 +178,7 @@ export function EditSeriesEventModal({ seriesId, event, level, onClose, onSaved 
     const nid = `series-edit-event-${event.id}`;
     notificationHelper.loading({ id: nid, message: 'Saving event...' });
     try {
-      const res = await fetch(`/api/series/${seriesId}/events/${event.id}`, {
-        method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(changes),
-      });
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok) {
-        notificationHelper.update(nid, { type: 'error', message: data.error ?? 'Failed to update event' });
-        return;
-      }
+      const data = await apiPatch<{ swapped_with?: string | null }>(`/api/series/${seriesId}/events/${event.id}`, changes, 'Failed to update event');
       notificationHelper.update(nid, {
         type: 'success',
         message: data.swapped_with ? 'Event updated (swapped places with the event that had that number)' : 'Event updated',
@@ -204,7 +187,7 @@ export function EditSeriesEventModal({ seriesId, event, level, onClose, onSaved 
       onSaved();
     } catch (err) {
       logger.error('Error updating series event:', err);
-      notificationHelper.update(nid, { type: 'error', message: 'An error occurred while saving the event' });
+      notificationHelper.update(nid, { type: 'error', message: errorMessage(err, 'An error occurred while saving the event') });
     } finally {
       setSaving(false);
     }

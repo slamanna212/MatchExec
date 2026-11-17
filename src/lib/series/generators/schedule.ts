@@ -1,13 +1,13 @@
+import { DomainError } from '../../../../shared/errors';
 /**
  * Pure scheduling helpers for the series generators: wall-clock + IANA timezone -> UTC (Intl only, DST-safe), Monday-based
  * week numbers and the greedy slot scheduler. No I/O.
  */
 
 /** A generator config that cannot be satisfied (the service layer turns it into a 400). */
-export class GeneratorConfigError extends Error {
+export class GeneratorConfigError extends DomainError {
   constructor(message: string) {
-    super(message);
-    this.name = 'GeneratorConfigError';
+    super(message, 400);
   }
 }
 

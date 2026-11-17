@@ -18,17 +18,17 @@ import path from 'node:path';
 import { Readable } from 'node:stream';
 import { Hono, type Context } from 'hono';
 import { logger } from '@/lib/logger';
-import { BackupDecryptError, decryptBackup, encryptBackup, isEncryptedBackup } from '@lib/backup-crypto';
+import { decryptBackup, encryptBackup, isEncryptedBackup } from '@lib/backup-crypto';
 import {
-  dumpDatabase, detectBackupFileFormat, detectBackupFormat, InvalidBackupNameError, deleteBackup, listBackups, pgToolsAvailable,
+  dumpDatabase, detectBackupFileFormat, detectBackupFormat, deleteBackup, listBackups, pgToolsAvailable,
   PgToolError, resolveBackupDir, resolveBackupFile,
 } from '@lib/backup';
 import { getMaintenance, listFreshWorkers } from '@lib/maintenance';
 import { getPool } from '@lib/db';
-import { restoreBackup, RestoreError, type RestoreFormat } from '@lib/restore';
+import { restoreBackup, type RestoreFormat } from '@lib/restore';
 import { runAutoBackup } from '@/lib/backup-service';
-import { BackupSettingsError, getBackupSettings, updateBackupSettings } from '@/lib/backup-settings';
-import { HttpError, jsonError } from '../http';
+import { getBackupSettings, updateBackupSettings } from '@/lib/backup-settings';
+import { DomainError, HttpError, readJsonObject, readOptionalJsonObject } from '../http';
 import { checkRateLimit, clientKey, refundRateLimit } from '../middleware/rate-limit';
 import { releaseInflight } from '../middleware/maintenance';
 
@@ -50,11 +50,9 @@ function attachment(filename: string, size: number): Record<string, string> {
   };
 }
 
-function toHttpError(error: unknown, fallback: string): HttpError {
-  if (error instanceof HttpError) return error;
-  if (error instanceof RestoreError) return new HttpError(error.status, error.message);
-  if (error instanceof InvalidBackupNameError) return HttpError.badRequest(error.message);
-  if (error instanceof BackupSettingsError) return HttpError.badRequest(error.message);
+/** Domain errors (RestoreError, InvalidBackupNameError, ...) keep their status; pg_dump/pg_restore failures say what broke. */
+function toHttpError(error: unknown, fallback: string): DomainError {
+  if (error instanceof DomainError) return error;
   if (error instanceof PgToolError) return new HttpError(500, `${fallback}: ${error.message}`);
   return new HttpError(500, fallback);
 }
@@ -75,7 +73,7 @@ async function restoreFromFile(c: Context, file: string, format: RestoreFormat) 
 export const backupRoutes = new Hono()
   .post('/', async (c) => {
     checkRateLimit(clientKey(c, 'backup'), 10, TEN_MINUTES);
-    const body = (await c.req.json().catch(() => ({}))) as { password?: unknown };
+    const body = await readOptionalJsonObject<{ password: unknown }>(c);
     const password = typeof body.password === 'string' ? body.password.trim() || undefined : undefined;
 
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'matchexec-backup-'));
@@ -96,7 +94,7 @@ export const backupRoutes = new Hono()
     } catch (error) {
       cleanup();
       logger.error('Backup failed:', error);
-      throw error instanceof PgToolError ? new HttpError(500, `Backup failed: ${error.message}`) : new HttpError(500, 'Backup failed');
+      throw toHttpError(error, 'Backup failed');
     }
   })
   .get('/config', async (c) => {
@@ -104,25 +102,21 @@ export const backupRoutes = new Hono()
     return c.json({ ...settings, backupDir: resolveBackupDir(), pgToolsAvailable: await pgToolsAvailable() });
   })
   .put('/config', async (c) => {
-    const body = (await c.req.json().catch(() => null)) as Record<string, any> | null;
-    if (!body || typeof body !== 'object') return jsonError(c, 'Invalid request body', 400);
-    try {
-      await updateBackupSettings({
-        enabled: typeof body.enabled === 'boolean' ? body.enabled : undefined,
-        schedule: typeof body.schedule === 'string' ? body.schedule : undefined,
-        retention: body.retention && typeof body.retention === 'object'
-          ? { daily: body.retention.daily, weekly: body.retention.weekly }
-          : undefined,
-      });
-    } catch (error) {
-      throw toHttpError(error, 'Failed to update backup settings');
-    }
+    const body = await readJsonObject<Record<string, any>>(c);
+    // BackupSettingsError (a DomainError) renders as a 400
+    await updateBackupSettings({
+      enabled: typeof body.enabled === 'boolean' ? body.enabled : undefined,
+      schedule: typeof body.schedule === 'string' ? body.schedule : undefined,
+      retention: body.retention && typeof body.retention === 'object'
+        ? { daily: body.retention.daily, weekly: body.retention.weekly }
+        : undefined,
+    });
     return c.json({ success: true, ...(await getBackupSettings()) });
   })
   .post('/run', async (c) => {
     checkRateLimit(clientKey(c, 'backup-run'), 10, TEN_MINUTES);
     const outcome = await runAutoBackup('manual');
-    if (!outcome.ok) return jsonError(c, `Backup failed: ${outcome.error}`, 500);
+    if (!outcome.ok) throw new HttpError(500, `Backup failed: ${outcome.error}`);
     const { backup } = outcome;
     return c.json({ success: true, backup: { id: backup.id, kind: backup.kind, filename: backup.filename, size: backup.size, createdAt: backup.createdAt.toISOString() } });
   })
@@ -132,34 +126,20 @@ export const backupRoutes = new Hono()
     });
   })
   .get('/files/:kind/:filename', (c) => {
-    let file: string;
-    try {
-      file = resolveBackupFile(c.req.param('kind'), c.req.param('filename'));
-    } catch (error) {
-      throw toHttpError(error, 'Invalid backup');
-    }
-    if (!fs.existsSync(file)) return jsonError(c, 'Backup not found', 404);
+    const file = resolveBackupFile(c.req.param('kind'), c.req.param('filename')); // InvalidBackupNameError -> 400
+    if (!fs.existsSync(file)) throw HttpError.notFound('Backup not found');
     return new Response(fileStream(file, () => undefined), { headers: attachment(path.basename(file), fs.statSync(file).size) });
   })
   .delete('/files/:kind/:filename', (c) => {
-    try {
-      if (!deleteBackup(c.req.param('kind'), c.req.param('filename'))) return jsonError(c, 'Backup not found', 404);
-    } catch (error) {
-      throw toHttpError(error, 'Failed to delete the backup');
-    }
+    if (!deleteBackup(c.req.param('kind'), c.req.param('filename'))) throw HttpError.notFound('Backup not found');
     return c.json({ success: true });
   })
   .post('/files/:kind/:filename/restore', async (c) => {
     checkRateLimit(clientKey(c, 'restore'), 5, TEN_MINUTES);
-    let file: string;
-    try {
-      file = resolveBackupFile(c.req.param('kind'), c.req.param('filename'));
-    } catch (error) {
-      throw toHttpError(error, 'Invalid backup');
-    }
-    if (!fs.existsSync(file)) return jsonError(c, 'Backup not found', 404);
+    const file = resolveBackupFile(c.req.param('kind'), c.req.param('filename'));
+    if (!fs.existsSync(file)) throw HttpError.notFound('Backup not found');
     const format = detectBackupFileFormat(file);
-    if (format !== 'pgdump') return jsonError(c, 'Invalid file — not a valid PostgreSQL backup.', 400);
+    if (format !== 'pgdump') throw HttpError.badRequest('Invalid file — not a valid PostgreSQL backup.');
     try {
       return await restoreFromFile(c, file, 'pgdump');
     } catch (error) {
@@ -190,9 +170,9 @@ export const restoreRoutes = new Hono()
     checkRateLimit(limiterKey, 5, TEN_MINUTES);
     // The limit exists to stop password guessing and repeated restores. A request refused before either (no file, wrong
     // kind of file, password forgotten) is refunded, so a few typos do not lock the page for ten minutes.
-    const rejected = (message: string): Response => {
+    const rejected = (message: string): never => {
       refundRateLimit(limiterKey);
-      return jsonError(c, message, 400);
+      throw HttpError.badRequest(message);
     };
 
     const declared = Number.parseInt(c.req.header('content-length') ?? '', 10);
@@ -208,12 +188,7 @@ export const restoreRoutes = new Hono()
     let buffer: Buffer = Buffer.from(await upload.arrayBuffer());
     if (isEncryptedBackup(buffer)) {
       if (!password) return rejected('This backup is encrypted — please provide the password.');
-      try {
-        buffer = decryptBackup(buffer, password);
-      } catch (error) {
-        if (error instanceof BackupDecryptError) return jsonError(c, error.message, 400);
-        throw error;
-      }
+      buffer = decryptBackup(buffer, password); // BackupDecryptError -> 400
     }
 
     const format = detectBackupFormat(buffer.subarray(0, 16));

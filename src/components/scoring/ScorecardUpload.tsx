@@ -3,6 +3,7 @@ import type { JSX } from 'react';
 import { Button, Group, Text, Stack, SegmentedControl, Paper, Alert, Loader } from '@mantine/core';
 import { IconUpload, IconPhoto, IconCheck, IconX } from '@tabler/icons-react';
 import { showSuccess, showError } from '@/lib/notifications';
+import { apiFetch } from '@/lib/api';
 
 interface ScorecardUploadProps {
   matchId: string;
@@ -48,17 +49,7 @@ export function ScorecardUpload({ matchId, matchGameId, onUploadComplete, onUplo
       formData.append('matchGameId', matchGameId);
       formData.append('teamSide', teamSide);
 
-      const res = await fetch(`/api/matches/${matchId}/scorecard`, {
-        method: 'POST',
-        body: formData,
-      });
-
-      if (!res.ok) {
-        const data = await res.json() as { error?: string };
-        throw new Error(data.error || 'Upload failed');
-      }
-
-      const data = await res.json() as { submissionId: string };
+      const data = await apiFetch<{ submissionId: string }>(`/api/matches/${matchId}/scorecard`, { method: 'POST', body: formData }, 'Upload failed');
       showSuccess('Scorecard uploaded! Processing stats...');
       onUploadComplete(data.submissionId);
       onUploadSuccess?.();

@@ -5,6 +5,7 @@ import { games, matchParticipants, matchTeams, matches, seriesEntrantMembers, se
 import { genId } from './ids';
 import { lockMatch } from './teams';
 import { caseOf, lastWins } from '../utils/bulk';
+import { DomainError } from '../../../shared/errors';
 
 export type ParticipantRow = typeof matchParticipants.$inferSelect;
 
@@ -144,10 +145,9 @@ export async function listSetupParticipants(ex: Executor, matchId: string) {
     .orderBy(sql`${matchParticipants.grid_position} ASC NULLS LAST`, asc(matchParticipants.joined_at), asc(matchParticipants.id));
 }
 
-export class SetupStatusError extends Error {
-  constructor(public status: string) {
-    super(`Setup can only be changed while the match is in gather or assign (current: ${status})`);
-    this.name = 'SetupStatusError';
+export class SetupStatusError extends DomainError {
+  constructor(readonly matchStatus: string) {
+    super(`Setup can only be changed while the match is in gather or assign (current: ${matchStatus})`, 409);
   }
 }
 

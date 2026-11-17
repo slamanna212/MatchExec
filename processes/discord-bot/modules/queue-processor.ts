@@ -154,7 +154,7 @@ async function createVoiceChannels(processor: QueueProcessor, request: BotReques
           const row = (await listAutoVoiceChannels(ex, matchId)).find((r) => r.channel_id === created.id)!;
           await deleteTrackedVoiceChannel(processor['client'], ex, row);
         } catch (cleanupError) {
-          logger.warning(`⚠️ Failed to clean up voice channel ${created.id} after partial failure:`, cleanupError instanceof Error ? cleanupError.message : 'Unknown');
+          logger.warning(`Failed to clean up voice channel ${created.id} after partial failure:`, cleanupError instanceof Error ? cleanupError.message : 'Unknown');
         }
       }
       throw createError;
@@ -173,13 +173,13 @@ async function createVoiceChannels(processor: QueueProcessor, request: BotReques
       }
     });
 
-    logger.debug(`✅ Voice channel(s) created: ${channelIds.join(', ')}`);
+    logger.debug(`Voice channel(s) created: ${channelIds.join(', ')}`);
 
     await processor['finish']('botRequest', request.id, {
       set: { result: { success: true, channelIds, blueChannelId: channelIds[0], redChannelId: channelIds[1] } },
     });
   } catch (error) {
-    logger.error(`❌ Error creating voice channels:`, error);
+    logger.error(`Error creating voice channels:`, error);
     // Never replayed: creating channels twice would orphan the first set.
     await processor['fail']('botRequest', request.id, error, {
       permanent: true,
@@ -224,7 +224,7 @@ async function handleVoiceTest(processor: QueueProcessor, request: BotRequest): 
         permanent: true,
         set: { result: { success: false, message: 'Voice handler not available' } },
       });
-      logger.error(`❌ Voice handler not available for request ${request.id}`);
+      logger.error(`Voice handler not available for request ${request.id}`);
       return;
     }
 
@@ -315,9 +315,9 @@ function buildClosedSignupEmbed(existingEmbed: EmbedBuilder | null): EmbedBuilde
       value: '🔒 **Team signups are now closed**',
       inline: false
     }]);
-    logger.debug(`📝 Added signup closure field to tournament embed`);
+    logger.debug(`Added signup closure field to tournament embed`);
   } else {
-    logger.debug(`📋 Signup status field already exists, not adding duplicate`);
+    logger.debug(`Signup status field already exists, not adding duplicate`);
   }
 
   return updatedEmbed;
@@ -334,7 +334,7 @@ async function recreateAttachment(eventImageUrl: string | null | undefined, upda
   try {
     const image = await loadImage(eventImageUrl);
     if (!image) {
-      logger.warning(`⚠️ Tournament image not found for reattachment: ${eventImageUrl}`);
+      logger.warning(`Tournament image not found for reattachment: ${eventImageUrl}`);
       return undefined;
     }
 
@@ -344,11 +344,11 @@ async function recreateAttachment(eventImageUrl: string | null | undefined, upda
     });
 
     updatedEmbed.setImage(`attachment://tournament_image.${ext}`);
-    logger.debug(`📎 Recreated attachment for tournament image: ${eventImageUrl}`);
+    logger.debug(`Recreated attachment for tournament image: ${eventImageUrl}`);
 
     return attachment;
   } catch (error) {
-    logger.error(`❌ Error recreating attachment for ${eventImageUrl}:`, error);
+    logger.error(`Error recreating attachment for ${eventImageUrl}:`, error);
     return undefined;
   }
 }
@@ -429,7 +429,7 @@ export class QueueProcessor {
         await this.processSingleAnnouncement(announcement);
       }
     } catch (error) {
-      logger.error('❌ Error processing announcement queue:', error);
+      logger.error('Error processing announcement queue:', error);
     }
   }
 
@@ -461,10 +461,10 @@ export class QueueProcessor {
   private async processSingleAnnouncement(queued: QueueRow<'announcement'>) {
     const announcementId = queued.id;
     try {
-      logger.debug(`🚀 Processing announcement ${announcementId} for match ${queued.match_id} (type: ${queued.announcement_type})`);
+      logger.debug(`Processing announcement ${announcementId} for match ${queued.match_id} (type: ${queued.announcement_type})`);
 
       if (alreadyPosted(queued)) {
-        logger.debug(`⏭️ Announcement ${announcementId} was already posted (message ${queued.external_message_id}); completing`);
+        logger.debug(`Announcement ${announcementId} was already posted (message ${queued.external_message_id}); completing`);
         await this.markAnnouncementAsCompleted(announcementId);
         return;
       }
@@ -491,7 +491,7 @@ export class QueueProcessor {
         await this.markAnnouncementAsFailed(announcementId, 'Failed to post announcement', true);
       }
     } catch (error) {
-      logger.error(`❌ Error processing announcement ${announcementId}:`, error);
+      logger.error(`Error processing announcement ${announcementId}:`, error);
       await this.markAnnouncementAsFailed(
         announcementId,
         error instanceof Error ? error.message : 'Unknown error'
@@ -571,7 +571,7 @@ export class QueueProcessor {
         threadId, discordEventId, type: 'announcement',
       });
     } catch (error) {
-      logger.error('❌ Error storing Discord message tracking:', error);
+      logger.error('Error storing Discord message tracking:', error);
     }
   }
 
@@ -611,7 +611,7 @@ export class QueueProcessor {
   }
 
   private async markAnnouncementAsFailed(announcementId: string, errorMessage: string, permanent = false) {
-    logger.error(`❌ ${errorMessage}`);
+    logger.error(`${errorMessage}`);
     await this.fail('announcement', announcementId, errorMessage, { permanent, set: { posted_at: new Date() } });
   }
 
@@ -635,7 +635,7 @@ export class QueueProcessor {
         await thread.delete();
       }
     } catch (error) {
-      logger.warning(`⚠️ Could not delete thread ${threadId}:`, (error as Error)?.message);
+      logger.warning(`Could not delete thread ${threadId}:`, (error as Error)?.message);
     }
   }
 
@@ -663,7 +663,7 @@ export class QueueProcessor {
         await this.eventHandler.deleteDiscordEvent(record.discord_event_id);
       }
     } catch (error) {
-      logger.warning(`⚠️ Could not delete message ${record.message_id}:`, (error as Error)?.message);
+      logger.warning(`Could not delete message ${record.message_id}:`, (error as Error)?.message);
     }
   }
 
@@ -699,12 +699,12 @@ export class QueueProcessor {
         try {
           await this.processSingleDeletion(deletion);
         } catch (error) {
-          logger.error(`❌ Error processing deletion ${deletion.id}:`, error);
+          logger.error(`Error processing deletion ${deletion.id}:`, error);
           await this.fail('deletion', deletion.id, error);
         }
       }
     } catch (error) {
-      logger.error('❌ Error processing deletion queue:', error);
+      logger.error('Error processing deletion queue:', error);
     }
   }
 
@@ -720,7 +720,7 @@ export class QueueProcessor {
         success = true;
       }
     } catch (error) {
-      logger.error(`❌ Error updating Discord messages for status ${update.new_status}:`, error);
+      logger.error(`Error updating Discord messages for status ${update.new_status}:`, error);
     }
 
     if (success) {
@@ -740,12 +740,12 @@ export class QueueProcessor {
         try {
           await this.processSingleStatusUpdate(update);
         } catch (error) {
-          logger.error(`❌ Error processing status update ${update.id}:`, error);
+          logger.error(`Error processing status update ${update.id}:`, error);
           await this.fail('statusUpdate', update.id, error);
         }
       }
     } catch (error) {
-      logger.error('❌ Error processing status update queue:', error);
+      logger.error('Error processing status update queue:', error);
     }
   }
 
@@ -775,26 +775,26 @@ export class QueueProcessor {
     };
 
     if (matchData.status === 'complete' || matchData.status === 'cancelled') {
-      logger.debug(`⏭️ Skipping stale reminder for match ${matchData.name} (status: ${matchData.status})`);
+      logger.debug(`Skipping stale reminder for match ${matchData.name} (status: ${matchData.status})`);
       await this.finish('reminder', reminder.id, { set: { sent_at: new Date() } });
       return;
     }
 
     if (new Date(matchData.start_date) <= new Date()) {
-      logger.debug(`⏭️ Skipping stale reminder for match ${matchData.name} (start time has passed)`);
+      logger.debug(`Skipping stale reminder for match ${matchData.name} (start time has passed)`);
       await this.finish('reminder', reminder.id, { set: { sent_at: new Date() } });
       return;
     }
 
-    logger.debug(`📨 Sending reminder for match: ${matchData.name}`);
+    logger.debug(`Sending reminder for match: ${matchData.name}`);
     const result = await this.announcementHandler.postTimedReminder({ ...matchData, _timingInfo: this.calcTimingInfo(matchData.start_date) });
 
     if (result) {
-      logger.debug(`✅ Reminder sent successfully for match: ${matchData.name}`);
+      logger.debug(`Reminder sent successfully for match: ${matchData.name}`);
       await this.recordPosted('reminder', reminder.id, typeof result === 'object' ? result.messageId : undefined);
       await this.finish('reminder', reminder.id, { set: { sent_at: new Date() } });
     } else {
-      logger.warning(`⚠️ Failed to send reminder for match: ${matchData.name}`);
+      logger.warning(`Failed to send reminder for match: ${matchData.name}`);
       await this.fail('reminder', reminder.id, 'Failed to send reminder', { permanent: true, set: { sent_at: new Date() } });
     }
   }
@@ -805,19 +805,19 @@ export class QueueProcessor {
     try {
       const reminders = await this.claim('reminder', 5); // only due ones (registry readiness condition)
 
-      if (reminders.length === 0) { logger.debug('ℹ️ No reminders ready to send'); return; }
-      logger.debug(`📬 Processing ${reminders.length} reminder(s)`);
+      if (reminders.length === 0) { logger.debug('No reminders ready to send'); return; }
+      logger.debug(`Processing ${reminders.length} reminder(s)`);
 
       for (const reminder of reminders) {
         try {
           await this.processSingleReminder(reminder);
         } catch (error) {
-          logger.error(`❌ Error processing reminder ${reminder.id}:`, error);
+          logger.error(`Error processing reminder ${reminder.id}:`, error);
           await this.fail('reminder', reminder.id, error, { set: { sent_at: new Date() } });
         }
       }
     } catch (error) {
-      logger.error('❌ Error processing reminder queue:', error);
+      logger.error('Error processing reminder queue:', error);
     }
   }
 
@@ -835,11 +835,11 @@ export class QueueProcessor {
 
     if (!matchSettings.player_notifications) { await markCompleted(); return; }
     if (matchSettings.status === 'complete' || matchSettings.status === 'cancelled') {
-      logger.debug(`⏭️ Skipping stale player reminder for match ${matchSettings.name} (status: ${matchSettings.status})`);
+      logger.debug(`Skipping stale player reminder for match ${matchSettings.name} (status: ${matchSettings.status})`);
       await markCompleted(); return;
     }
     if (new Date(matchSettings.start_date) <= new Date()) {
-      logger.debug(`⏭️ Skipping stale player reminder for match ${matchSettings.name} (start time has passed)`);
+      logger.debug(`Skipping stale player reminder for match ${matchSettings.name} (start time has passed)`);
       await markCompleted(); return;
     }
 
@@ -862,12 +862,12 @@ export class QueueProcessor {
         try {
           await this.processSinglePlayerReminder(reminder);
         } catch (error) {
-          logger.error(`❌ Error processing player reminder ${reminder.id}:`, error);
+          logger.error(`Error processing player reminder ${reminder.id}:`, error);
           await this.fail('playerReminder', reminder.id, error, { permanent: true, set: { sent_at: new Date() } });
         }
       }
     } catch (error) {
-      logger.error('❌ Error processing player reminder queue:', error);
+      logger.error('Error processing player reminder queue:', error);
     }
   }
 
@@ -896,7 +896,7 @@ export class QueueProcessor {
           if (handler) {
             await handler(this, request);
           } else {
-            logger.warning(`⚠️ Unknown request type: ${request.type}`);
+            logger.warning(`Unknown request type: ${request.type}`);
             await this.fail('botRequest', request.id, `Unknown request type: ${request.type}`, {
               permanent: true,
               set: { result: { success: false, message: `Unknown request type: ${request.type}` } },
@@ -904,7 +904,7 @@ export class QueueProcessor {
           }
 
         } catch (error) {
-          logger.error(`❌ Error processing request ${request.id}:`, error);
+          logger.error(`Error processing request ${request.id}:`, error);
 
           // Bot requests are RPC calls the web side stopped waiting for: fail, never replay
           await this.fail('botRequest', request.id, error, {
@@ -915,7 +915,7 @@ export class QueueProcessor {
       }
       return requests.length > 0;
     } catch (error) {
-      logger.error('❌ Error processing Discord bot requests:', error);
+      logger.error('Error processing Discord bot requests:', error);
       return false;
     }
   }
@@ -934,7 +934,7 @@ export class QueueProcessor {
           }
 
           if (!this.announcementHandler) {
-            logger.error('❌ AnnouncementHandler not available');
+            logger.error('AnnouncementHandler not available');
             await this.fail('scoreNotification', notification.id, 'AnnouncementHandler not available', { set: { sent_at: new Date() } });
             continue;
           }
@@ -965,19 +965,19 @@ export class QueueProcessor {
             await this.recordPosted('scoreNotification', notification.id, result.messageId);
             await this.finish('scoreNotification', notification.id, { set: { sent_at: new Date() } });
 
-            logger.debug(`✅ Score notification sent for match ${notification.match_id}, game ${notification.game_number}`);
+            logger.debug(`Score notification sent for match ${notification.match_id}, game ${notification.game_number}`);
           } else {
             await this.fail('scoreNotification', notification.id, 'Failed to post score notification', { permanent: true });
 
-            logger.error(`❌ Failed to post score notification for ${notification.id}`);
+            logger.error(`Failed to post score notification for ${notification.id}`);
           }
         } catch (error) {
-          logger.error(`❌ Error processing score notification ${notification.id}:`, error);
+          logger.error(`Error processing score notification ${notification.id}:`, error);
           await this.fail('scoreNotification', notification.id, error);
         }
       }
     } catch (error) {
-      logger.error('❌ Error processing score notification queue:', error);
+      logger.error('Error processing score notification queue:', error);
     }
   }
 
@@ -994,7 +994,7 @@ export class QueueProcessor {
     try {
       const skipReason = await this.voiceAnnouncementSkipReason(announcement);
       if (skipReason) {
-        logger.debug(`⏭️ Skipping ${announcement.announcement_type} voice announcement for match ${announcement.match_id}: ${skipReason}`);
+        logger.debug(`Skipping ${announcement.announcement_type} voice announcement for match ${announcement.match_id}: ${skipReason}`);
         await this.finish('voiceAnnouncement', announcement.id, { set: { completed_at: new Date(), last_error: `Skipped: ${skipReason}` } });
         return;
       }
@@ -1005,18 +1005,18 @@ export class QueueProcessor {
         const elapsedSecs = (Date.now() - announcement.created_at.getTime()) / 1000;
         if (elapsedSecs < delaySecs) {
           await this.release('voiceAnnouncement', announcement.id, Math.ceil(delaySecs - elapsedSecs) * 1000);
-          logger.debug(`⏰ Welcome announcement for match ${announcement.match_id} delayed (${Math.ceil(delaySecs - elapsedSecs)}s remaining)`);
+          logger.debug(`Welcome announcement for match ${announcement.match_id} delayed (${Math.ceil(delaySecs - elapsedSecs)}s remaining)`);
           return;
         }
       }
 
       if (!this.voiceHandler) {
-        logger.error('❌ VoiceHandler not available');
+        logger.error('VoiceHandler not available');
         await this.fail('voiceAnnouncement', announcement.id, 'VoiceHandler not available', { set: { completed_at: new Date() } });
         return;
       }
 
-      logger.debug(`🔊 Processing ${announcement.announcement_type} voice announcement for match ${announcement.match_id}${announcement.attempts > 1 ? ` (attempt ${announcement.attempts})` : ''}`);
+      logger.debug(`Processing ${announcement.announcement_type} voice announcement for match ${announcement.match_id}${announcement.attempts > 1 ? ` (attempt ${announcement.attempts})` : ''}`);
 
       const firstTeam = (announcement.first_team ?? 'blue') as 'blue' | 'red';
       const result = await this.voiceHandler.playTeamAnnouncements(
@@ -1030,13 +1030,13 @@ export class QueueProcessor {
       if (result.success) {
         await this.voiceHandler.updateFirstTeam(announcement.match_id, firstTeam);
         await this.finish('voiceAnnouncement', announcement.id, { set: { completed_at: new Date() } });
-        logger.debug(`✅ Voice announcement completed for match ${announcement.match_id}: ${announcement.announcement_type}`);
+        logger.debug(`Voice announcement completed for match ${announcement.match_id}: ${announcement.announcement_type}`);
       } else {
         await this.fail('voiceAnnouncement', announcement.id, result.message, { permanent: true, set: { completed_at: new Date() } });
-        logger.error(`❌ Failed to play voice announcement for ${announcement.id}: ${result.message}`);
+        logger.error(`Failed to play voice announcement for ${announcement.id}: ${result.message}`);
       }
     } catch (error) {
-      logger.error(`❌ Error processing voice announcement ${announcement.id}:`, error);
+      logger.error(`Error processing voice announcement ${announcement.id}:`, error);
       // Audio may have partially played: do not replay (a timeout / crash is retried by the abandoned-claim reset)
       await this.fail('voiceAnnouncement', announcement.id, error, { permanent: true, set: { completed_at: new Date() } });
     }
@@ -1062,7 +1062,7 @@ export class QueueProcessor {
       }
       return voiceAnnouncements.length > 0;
     } catch (error) {
-      logger.error('❌ Error processing voice announcement queue:', error);
+      logger.error('Error processing voice announcement queue:', error);
       return false;
     }
   }
@@ -1073,16 +1073,16 @@ export class QueueProcessor {
       return;
     }
 
-    logger.debug(`📱 Processing map code PMs for match ${mapCodeRequest.match_id}, map: ${mapCodeRequest.map_name}`);
+    logger.debug(`Processing map code PMs for match ${mapCodeRequest.match_id}, map: ${mapCodeRequest.map_name}`);
     const result = await this.reminderHandler.sendMapCodePMs(mapCodeRequest.match_id, mapCodeRequest.map_name ?? '', mapCodeRequest.map_code ?? '');
 
     if (result) {
       await this.finish('mapCode', mapCodeRequest.id);
-      logger.debug(`✅ Map code PMs sent for match ${mapCodeRequest.match_id}, map: ${mapCodeRequest.map_name}`);
+      logger.debug(`Map code PMs sent for match ${mapCodeRequest.match_id}, map: ${mapCodeRequest.map_name}`);
     } else {
       // DM fan-out is not idempotent: never replay a partially delivered batch
       await this.fail('mapCode', mapCodeRequest.id, 'Failed to send map code PMs', { permanent: true });
-      logger.error(`❌ Failed to send map code PMs for ${mapCodeRequest.id}`);
+      logger.error(`Failed to send map code PMs for ${mapCodeRequest.id}`);
     }
   }
 
@@ -1096,12 +1096,12 @@ export class QueueProcessor {
         try {
           await this.processSingleMapCode(mapCodeRequest);
         } catch (error) {
-          logger.error(`❌ Error processing map code request ${mapCodeRequest.id}:`, error);
+          logger.error(`Error processing map code request ${mapCodeRequest.id}:`, error);
           await this.fail('mapCode', mapCodeRequest.id, error, { permanent: true });
         }
       }
     } catch (error) {
-      logger.error('❌ Error processing map code queue:', error);
+      logger.error('Error processing map code queue:', error);
     }
   }
 
@@ -1121,7 +1121,7 @@ export class QueueProcessor {
           }
 
           if (!this.announcementHandler) {
-            logger.error('❌ AnnouncementHandler not available');
+            logger.error('AnnouncementHandler not available');
             await this.fail('matchWinner', notification.id, 'AnnouncementHandler not available', { set: { sent_at: new Date() } });
             continue;
           }
@@ -1146,7 +1146,7 @@ export class QueueProcessor {
               totalParticipants: notification.team1_score ?? 0 // Stored in team1_score
             };
 
-            logger.debug(`🏆 Sending tournament winner notification for ${tournamentData.tournamentName}`);
+            logger.debug(`Sending tournament winner notification for ${tournamentData.tournamentName}`);
 
             // Post the tournament winner notification (no delay needed for tournaments)
             result = await this.announcementHandler.postTournamentWinnerNotification(tournamentData);
@@ -1168,7 +1168,7 @@ export class QueueProcessor {
             // held up every other queue (voice channel creation included). Hand the claim back until the delay has passed.
             const remainingMs = WINNER_NOTIFICATION_DELAY_MS - (Date.now() - notification.created_at.getTime());
             if (remainingMs > 0) {
-              logger.debug(`⏱️ Delaying match winner notification for ${matchName} by ${Math.ceil(remainingMs / 1000)}s`);
+              logger.debug(`Delaying match winner notification for ${matchName} by ${Math.ceil(remainingMs / 1000)}s`);
               await this.release('matchWinner', notification.id, remainingMs);
               continue;
             }
@@ -1181,19 +1181,19 @@ export class QueueProcessor {
             await this.recordPosted('matchWinner', notification.id, result.messageId);
             await this.finish('matchWinner', notification.id, { set: { sent_at: new Date() } });
 
-            logger.debug(`🏆 Match winner notification sent: ${notification.winning_team_name} wins ${notification.match_name}`);
+            logger.debug(`Match winner notification sent: ${notification.winning_team_name} wins ${notification.match_name}`);
           } else {
             await this.fail('matchWinner', notification.id, 'Failed to post match winner notification', { permanent: true });
 
-            logger.error(`❌ Failed to post match winner notification for ${notification.id}`);
+            logger.error(`Failed to post match winner notification for ${notification.id}`);
           }
         } catch (error) {
-          logger.error(`❌ Error processing match winner notification ${notification.id}:`, error);
+          logger.error(`Error processing match winner notification ${notification.id}:`, error);
           await this.fail('matchWinner', notification.id, error, { set: { sent_at: new Date() } });
         }
       }
     } catch (error) {
-      logger.error('❌ Error processing match winner notification queue:', error);
+      logger.error('Error processing match winner notification queue:', error);
     }
   }
 
@@ -1275,10 +1275,10 @@ export class QueueProcessor {
           scheduledStartTime: startTime,
           scheduledEndTime: endTime
         });
-        logger.debug(`✅ Updated Discord scheduled event for match ${matchId}`);
+        logger.debug(`Updated Discord scheduled event for match ${matchId}`);
       }
     } catch (eventError) {
-      logger.warning(`⚠️ Could not update Discord scheduled event for match ${matchId}:`, (eventError as Error)?.message);
+      logger.warning(`Could not update Discord scheduled event for match ${matchId}:`, (eventError as Error)?.message);
     }
   }
 
@@ -1316,7 +1316,7 @@ export class QueueProcessor {
         files: attachment ? [attachment] : []
       });
 
-      logger.debug(`✅ Updated Discord embed for match ${matchId}`);
+      logger.debug(`Updated Discord embed for match ${matchId}`);
 
       if (mapsChanged) {
         if (messageRecord.thread_id) {
@@ -1338,7 +1338,7 @@ export class QueueProcessor {
         await setAnnouncementThread(this.queueDb, matchId, newThreadId);
       }
     } catch (embedError) {
-      logger.error(`❌ Error updating embed for match ${matchId}:`, embedError);
+      logger.error(`Error updating embed for match ${matchId}:`, embedError);
     }
   }
 
@@ -1375,12 +1375,12 @@ export class QueueProcessor {
         try {
           await this.processSingleMatchEdit(edit);
         } catch (error) {
-          logger.error(`❌ Error processing match edit ${edit.id}:`, error);
+          logger.error(`Error processing match edit ${edit.id}:`, error);
           await this.fail('matchEdit', edit.id, error);
         }
       }
     } catch (error) {
-      logger.error('❌ Error processing match edit queue:', error);
+      logger.error('Error processing match edit queue:', error);
     }
   }
 
@@ -1391,7 +1391,7 @@ export class QueueProcessor {
   /** Returns true when at least one queue had claimable work (the caller polls again soon: there may be more). */
   async processAllQueues(): Promise<boolean> {
     if (this.ticking) {
-      logger.debug('⏭️ Queue tick skipped: previous tick still running');
+      logger.debug('Queue tick skipped: previous tick still running');
       return false;
     }
     this.ticking = true;
@@ -1401,7 +1401,7 @@ export class QueueProcessor {
           await resetAbandonedClaims(this.queueDb);
           this.lastAbandonReset = Date.now();
         } catch (error) {
-          logger.error('❌ Error resetting abandoned queue claims:', error);
+          logger.error('Error resetting abandoned queue claims:', error);
         }
       }
 
@@ -1411,7 +1411,7 @@ export class QueueProcessor {
       try {
         ready = await readyQueues(this.queueDb, MAIN_TICK_QUEUES);
       } catch (error) {
-        logger.error('❌ Error probing queues for work:', error);
+        logger.error('Error probing queues for work:', error);
         ready = new Set(MAIN_TICK_QUEUES);
       }
       if (ready.size === 0) return false;
@@ -1460,7 +1460,7 @@ export class QueueProcessor {
         }
       }
     } catch (error) {
-      logger.error('❌ Error processing stats report queue:', error);
+      logger.error('Error processing stats report queue:', error);
     }
   }
 
@@ -1491,7 +1491,7 @@ export class QueueProcessor {
         }
       }
     } catch (error) {
-      logger.error('❌ Error processing health alert queue:', error);
+      logger.error('Error processing health alert queue:', error);
     }
   }
 
@@ -1518,7 +1518,7 @@ export class QueueProcessor {
         }
       }
     } catch (error) {
-      logger.error('❌ Error processing series update queue:', error);
+      logger.error('Error processing series update queue:', error);
     }
   }
 
@@ -1550,7 +1550,7 @@ export class QueueProcessor {
         }
       }
     } catch (error) {
-      logger.error('❌ Error processing scorecard prompt queue:', error);
+      logger.error('Error processing scorecard prompt queue:', error);
     }
   }
 
@@ -1584,7 +1584,7 @@ export class QueueProcessor {
         }
       }
     } catch (error) {
-      logger.error('❌ Error processing winner vote queue:', error);
+      logger.error('Error processing winner vote queue:', error);
     }
   }
 
@@ -1604,13 +1604,13 @@ export class QueueProcessor {
       const successCount = await this.updateMessagesForClosure(messages, matchData?.event_image_url);
 
       if (successCount === 0) {
-        logger.error(`❌ Failed to update any Discord messages for match ${matchId}`);
+        logger.error(`Failed to update any Discord messages for match ${matchId}`);
         return false;
       }
 
       return true;
     } catch (error) {
-      logger.error(`❌ Error updating Discord messages for signup closure:`, error);
+      logger.error(`Error updating Discord messages for signup closure:`, error);
       return false;
     }
   }
@@ -1637,7 +1637,7 @@ export class QueueProcessor {
 
         const message = await channel.messages.fetch(messageRecord.message_id);
         if (!message) {
-          logger.warning(`⚠️ Message ${messageRecord.message_id} not found in channel ${messageRecord.channel_id}`);
+          logger.warning(`Message ${messageRecord.message_id} not found in channel ${messageRecord.channel_id}`);
           continue;
         }
 
@@ -1653,7 +1653,7 @@ export class QueueProcessor {
 
         successCount++;
       } catch (error) {
-        logger.error(`❌ Failed to update Discord message ${messageRecord.message_id}:`, error);
+        logger.error(`Failed to update Discord message ${messageRecord.message_id}:`, error);
       }
     }
 
@@ -1664,7 +1664,7 @@ export class QueueProcessor {
     const channel = await this.client.channels.fetch(channelId);
 
     if (!channel?.isTextBased() || !('messages' in channel)) {
-      logger.warning(`⚠️ Channel ${channelId} is not a text channel`);
+      logger.warning(`Channel ${channelId} is not a text channel`);
       return null;
     }
 
@@ -1701,9 +1701,9 @@ export class QueueProcessor {
         embed.setImage(`attachment://${fileName}`);
         return new AttachmentBuilder(image.buffer, { name: fileName });
       }
-      logger.warning(`⚠️ Event image not found for reattachment: ${eventImageUrl}`);
+      logger.warning(`Event image not found for reattachment: ${eventImageUrl}`);
     } catch (error) {
-      logger.error(`❌ Error recreating attachment for ${eventImageUrl}:`, error);
+      logger.error(`Error recreating attachment for ${eventImageUrl}:`, error);
     }
 
     return undefined;
@@ -1715,12 +1715,12 @@ export class QueueProcessor {
     }
 
     try {
-      logger.debug(`🔄 Updating tournament messages for signup closure: ${tournamentId}`);
+      logger.debug(`Updating tournament messages for signup closure: ${tournamentId}`);
 
       const tournamentData = await this.fetchTournamentImageData(tournamentId);
       const messages = await fetchTournamentMessages(tournamentId);
 
-      logger.debug(`📝 Found ${messages.length} tournament messages to update`);
+      logger.debug(`Found ${messages.length} tournament messages to update`);
 
       if (messages.length === 0) {
         return true; // Not an error if no messages exist
@@ -1730,7 +1730,7 @@ export class QueueProcessor {
 
       return this.evaluateUpdateSuccess(successCount, messages.length, tournamentId);
     } catch (error) {
-      logger.error(`❌ Error updating Discord tournament messages for signup closure:`, error);
+      logger.error(`Error updating Discord tournament messages for signup closure:`, error);
       return false;
     }
   }
@@ -1759,17 +1759,17 @@ export class QueueProcessor {
         return false;
       }
 
-      logger.debug(`🔄 Updating tournament message ${messageRecord.message_id}`);
+      logger.debug(`Updating tournament message ${messageRecord.message_id}`);
 
       const updatedEmbed = this.buildUpdatedTournamentEmbed(message);
       const attachment = await recreateAttachment(tournamentData?.event_image_url, updatedEmbed);
 
       await this.editTournamentMessage(message, updatedEmbed, attachment);
 
-      logger.debug(`✅ Successfully updated tournament message ${messageRecord.message_id}`);
+      logger.debug(`Successfully updated tournament message ${messageRecord.message_id}`);
       return true;
     } catch (error) {
-      logger.error(`❌ Failed to update Discord tournament message ${messageRecord.message_id}:`, error);
+      logger.error(`Failed to update Discord tournament message ${messageRecord.message_id}:`, error);
       return false;
     }
   }
@@ -1778,14 +1778,14 @@ export class QueueProcessor {
     const channel = await this.client.channels.fetch(messageRecord.channel_id);
 
     if (!channel?.isTextBased() || !('messages' in channel)) {
-      logger.warning(`⚠️ Channel ${messageRecord.channel_id} is not a text channel`);
+      logger.warning(`Channel ${messageRecord.channel_id} is not a text channel`);
       return null;
     }
 
     const message = await channel.messages.fetch(messageRecord.message_id);
 
     if (!message) {
-      logger.warning(`⚠️ Message ${messageRecord.message_id} not found in channel ${messageRecord.channel_id}`);
+      logger.warning(`Message ${messageRecord.message_id} not found in channel ${messageRecord.channel_id}`);
       return null;
     }
 
@@ -1805,18 +1805,18 @@ export class QueueProcessor {
       files: attachment ? [attachment] : []
     };
 
-    logger.debug(`🔄 Editing tournament message with ${attachment ? 'attachment' : 'no attachment'}`);
+    logger.debug(`Editing tournament message with ${attachment ? 'attachment' : 'no attachment'}`);
 
     await message.edit(editOptions);
   }
 
   private evaluateUpdateSuccess(successCount: number, totalCount: number, tournamentId: string): boolean {
     if (successCount === 0) {
-      logger.error(`❌ Failed to update any Discord messages for tournament ${tournamentId}`);
+      logger.error(`Failed to update any Discord messages for tournament ${tournamentId}`);
       return false;
     }
 
-    logger.debug(`✅ Successfully updated ${successCount}/${totalCount} tournament messages for ${tournamentId}`);
+    logger.debug(`Successfully updated ${successCount}/${totalCount} tournament messages for ${tournamentId}`);
     return true;
   }
 

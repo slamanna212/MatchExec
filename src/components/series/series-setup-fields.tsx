@@ -15,6 +15,7 @@ import {
 } from './series-setup';
 import type { GameCatalog } from './series-setup';
 import type { SeriesSummary } from './series-shared';
+import { apiGet } from '@/lib/api';
 
 interface GameListRow { id: string; name: string; iconUrl?: string | null; color?: string | null }
 interface ModeRow { id: string; name: string; scoring_type?: string; team_size?: number | null }
@@ -28,14 +29,11 @@ export function useGameCatalog(): { catalog: GameCatalog; loaded: boolean } {
     let cancelled = false;
     const load = async () => {
       try {
-        const res = await fetch('/api/games');
-        if (!res.ok) return;
-        const rows = (await res.json()) as GameListRow[];
+        const rows = await apiGet<GameListRow[]>('/api/games');
         const games = Array.isArray(rows) ? rows : [];
         const entries = await Promise.all(games.map(async (g) => {
           try {
-            const mres = await fetch(`/api/games/${encodeURIComponent(g.id)}/modes`);
-            const modes = mres.ok ? ((await mres.json()) as ModeRow[]) : [];
+            const modes = await apiGet<ModeRow[]>(`/api/games/${encodeURIComponent(g.id)}/modes`);
             return [g.id, (Array.isArray(modes) ? modes : []).map((m) => ({
               id: m.id, name: m.name, scoring_type: m.scoring_type ?? 'Normal', team_size: m.team_size ?? null,
             }))] as const;
@@ -256,9 +254,7 @@ export function SeriesMatchDefaultsFields({ form, update }: { form: SeriesFormDa
     let cancelled = false;
     const load = async () => {
       try {
-        const res = await fetch(`/api/games/${encodeURIComponent(form.game_id as string)}/modes/${encodeURIComponent(form.game_mode_id as string)}/maps`);
-        if (!res.ok) return;
-        const rows = (await res.json()) as MapRow[];
+        const rows = await apiGet<MapRow[]>(`/api/games/${encodeURIComponent(form.game_id as string)}/modes/${encodeURIComponent(form.game_mode_id as string)}/maps`);
         if (!cancelled) setMaps(Array.isArray(rows) ? rows : []);
       } catch (err) {
         logger.error('Error loading maps for series defaults:', err);
@@ -343,9 +339,7 @@ export function SeriesCopyEntrantsFields({ form, update }: { form: SeriesFormDat
     let cancelled = false;
     const load = async () => {
       try {
-        const res = await fetch('/api/series');
-        if (!res.ok) return;
-        const data = (await res.json()) as { series?: SeriesSummary[] };
+        const data = await apiGet<{ series?: SeriesSummary[] }>('/api/series');
         if (!cancelled) setCandidates(data.series ?? []);
       } catch (err) {
         logger.error('Error loading series for copy entrants:', err);

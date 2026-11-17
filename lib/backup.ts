@@ -14,6 +14,7 @@ import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { BACKUP_MAGIC } from './backup-crypto';
+import { DomainError } from '../shared/errors';
 
 // ─── Locations ───────────────────────────────────────────────────────────────
 
@@ -243,10 +244,9 @@ export function listBackups(kinds: readonly BackupKind[] = BACKUP_KINDS): Backup
   return out.sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime() || b.filename.localeCompare(a.filename));
 }
 
-export class InvalidBackupNameError extends Error {
+export class InvalidBackupNameError extends DomainError {
   constructor(message = 'Invalid backup name') {
-    super(message);
-    this.name = 'InvalidBackupNameError';
+    super(message, 400);
   }
 }
 

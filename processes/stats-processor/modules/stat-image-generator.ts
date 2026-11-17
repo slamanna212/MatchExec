@@ -59,7 +59,7 @@ export class StatImageGenerator {
       try {
         // Generate team stat image
         const teamImagePath = await this.generateTeamStatImage(matchId, matchStats, statDefs, scoringType);
-        logger.debug(`🖼️ Generated team stat image: ${teamImagePath}`);
+        logger.debug(`Generated team stat image: ${teamImagePath}`);
 
         // Generate individual player images
         for (const playerStat of matchStats) {
@@ -75,10 +75,10 @@ export class StatImageGenerator {
 
       await completeJob(this.ex, 'statsImage', queueId);
 
-      logger.debug(`✅ Stat image generation completed for match ${matchId}`);
+      logger.debug(`Stat image generation completed for match ${matchId}`);
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
-      logger.error(`❌ Image generation failed for match ${matchId}:`, message);
+      logger.error(`Image generation failed for match ${matchId}:`, message);
       // Back to 'pending' with backoff while attempts remain, otherwise 'failed'
       await failJob(this.ex, 'statsImage', queueId, message);
     }

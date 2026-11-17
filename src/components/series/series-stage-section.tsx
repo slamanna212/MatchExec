@@ -7,14 +7,14 @@ import {
 } from '@tabler/icons-react';
 import { EmptyState } from '@/components/EmptyState';
 import { SectionLabel } from '@/components/SectionLabel';
-import type { SeriesBatchDto, SeriesStageDto, SeriesStageStatus } from '@/shared/series-types';
+import type { SeriesBatchDto, SeriesStageDto } from '@/shared/series-types';
 import { SeriesEventRow } from './series-event-row';
 import { PlannedBatchRow } from './series-planned-batch-row';
 import { STRUCTURE_LOCKED_HINT, byEventOrder, mergeRows } from './series-schedule-helpers';
 import type { ScheduleSection, SeriesEditLevel } from './series-schedule-helpers';
 import type { SeriesEventView } from './series-shared';
+import { StatusBadge } from '@/components/shared/StatusBadge';
 
-const STAGE_STATUS_COLOR: Record<SeriesStageStatus, string> = { upcoming: 'gray', active: 'green', complete: 'blue' };
 
 /** Callbacks the schedule rows and stage headers use (supplied by `SeriesSchedulePanel`, kept referentially stable). */
 export interface ScheduleHandlers {
@@ -203,7 +203,7 @@ function StageHeader({ stage, count, index, total, actions }: {
     <Group justify="space-between" wrap="nowrap" align="center">
       <Group gap="xs" wrap="wrap" style={{ minWidth: 0 }}>
         <Text fw={600} size="lg" truncate>{stage.name}</Text>
-        <Badge size="sm" variant="light" color={STAGE_STATUS_COLOR[stage.status]}>{stage.status}</Badge>
+        <StatusBadge status={stage.status} />
         {!stage.counts_toward_season && (
           <Tooltip label="This stage's results do not feed the season table" withArrow>
             <Badge size="sm" variant="outline" color="gray" leftSection={<IconCalendarOff size={10} />}>Not in season</Badge>

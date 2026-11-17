@@ -22,6 +22,7 @@ import type { SeriesBatchDto } from '@/shared/series-types';
 import { usePolling } from '@/hooks/usePolling';
 import { useRefreshInterval } from '@/lib/ui-settings-client';
 import { createConditionalFetch } from '@/lib/conditional-fetch';
+import { apiPost, errorMessage } from '@/lib/api';
 
 export type SeriesTab = 'overview' | 'schedule' | 'standings' | 'entrants';
 const TABS: SeriesTab[] = ['overview', 'schedule', 'standings', 'entrants'];
@@ -131,21 +132,12 @@ export function SeriesDetailPage({ seriesId }: { seriesId: string }): JSX.Elemen
     const nid = `series-transition-${seriesId}`;
     notificationHelper.loading({ id: nid, message: msgs.loading });
     try {
-      const res = await fetch(`/api/series/${seriesId}/transition`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ status }),
-      });
-      if (!res.ok) {
-        const data = await res.json().catch(() => ({}));
-        notificationHelper.update(nid, { type: 'error', message: data.error ?? 'Failed to update series status' });
-        return;
-      }
+      await apiPost(`/api/series/${seriesId}/transition`, { status }, 'Failed to update series status');
       notificationHelper.update(nid, { type: 'success', message: msgs.success });
       await fetchData();
     } catch (err) {
       logger.error('Error transitioning series:', err);
-      notificationHelper.update(nid, { type: 'error', message: 'An error occurred while updating the series' });
+      notificationHelper.update(nid, { type: 'error', message: errorMessage(err, 'An error occurred while updating the series') });
     }
   }, [seriesId, fetchData]);
 

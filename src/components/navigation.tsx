@@ -43,6 +43,7 @@ import {
 } from '@tabler/icons-react'
 import type { VersionInfo } from '@/lib/version-client';
 import { getVersionInfo } from '@/lib/version-client';
+import { apiGet, apiPost } from '@/lib/api';
 
 interface NavItemData {
   href: string;
@@ -219,14 +220,13 @@ interface NavigationProps {
 function LogoutButton({ compact }: { compact?: boolean }): JSX.Element | null {
   const [enabled, setEnabled] = useState(false)
   useEffect(() => {
-    fetch('/api/auth/status')
-      .then(r => r.json())
+    apiGet<{ enabled?: boolean; authenticated?: boolean }>('/api/auth/status')
       .then(d => setEnabled(!!d.enabled && !!d.authenticated))
       .catch(() => setEnabled(false))
   }, [])
   if (!enabled) return null
   const logout = async () => {
-    await fetch('/api/auth/logout', { method: 'POST' }).catch(() => undefined)
+    await apiPost('/api/auth/logout').catch(() => undefined)
     window.location.href = '/login'
   }
   return (
@@ -234,6 +234,63 @@ function LogoutButton({ compact }: { compact?: boolean }): JSX.Element | null {
       {compact ? '⎋' : 'Log out'}
     </UnstyledButton>
   )
+}
+
+/** Version label (update dot / build details tooltip) and the sun-moon theme toggle at the bottom of the sidebar. */
+function VersionThemeRow({ versionInfo, onOpenFeed, colorScheme, onToggleColorScheme }: {
+  versionInfo: VersionInfo | null;
+  onOpenFeed: () => void;
+  colorScheme: string;
+  onToggleColorScheme: () => void;
+}): JSX.Element {
+  const toggleSide = (active: boolean, activeBg: string, activeColor: string): React.CSSProperties => ({
+    display: 'flex', alignItems: 'center', justifyContent: 'center',
+    width: '24px', height: '24px', borderRadius: '50%',
+    background: active ? activeBg : 'transparent',
+    color: active ? activeColor : 'rgba(245, 245, 245, 0.28)',
+    transition: 'all 200ms ease',
+  });
+  const versionText = { fontSize: '11px', fontFamily: 'monospace', color: '#f7cc02', userSelect: 'none' } as const;
+  let version: JSX.Element = <div />;
+  if (versionInfo?.updateAvailable) {
+    version = (
+      <Tooltip label={`Update available: ${versionInfo.latestVersion}`} position="top" withArrow>
+        <div onClick={onOpenFeed} style={{ display: 'flex', alignItems: 'center', gap: '5px', cursor: 'pointer', userSelect: 'none' }}>
+          <span style={versionText}>{versionInfo.version}</span>
+          <span className="nav-update-badge-dot" />
+        </div>
+      </Tooltip>
+    );
+  } else if (versionInfo) {
+    const details = versionInfo.isDev
+      ? `Branch: ${versionInfo.branch} | Commit: ${versionInfo.commitHash}`
+      : `Branch: ${versionInfo.branch} | Env: ${versionInfo.platform ?? 'unknown'}`;
+    version = (
+      <Tooltip label={details} position="top" withArrow>
+        <div style={{ ...versionText, cursor: 'help' }}>{versionInfo.version}</div>
+      </Tooltip>
+    );
+  }
+  return (
+    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px' }}>
+      {version}
+      {/* Sun / Moon pill toggle */}
+      <div
+        onClick={onToggleColorScheme}
+        role="button"
+        aria-label="Toggle color scheme"
+        style={{
+          display: 'flex', alignItems: 'center',
+          background: 'rgba(0, 0, 0, 0.3)',
+          border: '1px solid rgba(124, 58, 237, 0.4)',
+          borderRadius: '20px', padding: '3px', gap: '2px', cursor: 'pointer',
+        }}
+      >
+        <div style={toggleSide(colorScheme === 'light', 'rgba(247, 204, 2, 0.22)', '#f7cc02')}><IconSun size="14" /></div>
+        <div style={toggleSide(colorScheme === 'dark', 'rgba(124, 58, 237, 0.4)', '#c084fc')}><IconMoon size="14" /></div>
+      </div>
+    </div>
+  );
 }
 
 export function Navigation({ children }: NavigationProps): JSX.Element {
@@ -434,60 +491,7 @@ export function Navigation({ children }: NavigationProps): JSX.Element {
           }} />
 
           {/* Version + theme toggle row */}
-          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px' }}>
-            {versionInfo ? (
-              versionInfo.updateAvailable ? (
-                <Tooltip label={`Update available: ${versionInfo.latestVersion}`} position="top" withArrow>
-                  <div
-                    onClick={() => navigate('/feed')}
-                    style={{ display: 'flex', alignItems: 'center', gap: '5px', cursor: 'pointer', userSelect: 'none' }}
-                  >
-                    <span style={{ fontSize: '11px', fontFamily: 'monospace', color: '#f7cc02' }}>{versionInfo.version}</span>
-                    <span className="nav-update-badge-dot" />
-                  </div>
-                </Tooltip>
-              ) : (
-                <div
-                  title={versionInfo.isDev ? `Branch: ${versionInfo.branch} | Commit: ${versionInfo.commitHash}` : `Branch: ${versionInfo.branch} | Env: ${versionInfo.platform ?? 'unknown'}`}
-                  style={{ fontSize: '11px', fontFamily: 'monospace', color: '#f7cc02', cursor: 'help', userSelect: 'none' }}
-                >
-                  {versionInfo.version}
-                </div>
-              )
-            ) : <div />}
-
-            {/* Sun / Moon pill toggle */}
-            <div
-              onClick={() => toggleColorScheme()}
-              role="button"
-              aria-label="Toggle color scheme"
-              style={{
-                display: 'flex', alignItems: 'center',
-                background: 'rgba(0, 0, 0, 0.3)',
-                border: '1px solid rgba(124, 58, 237, 0.4)',
-                borderRadius: '20px', padding: '3px', gap: '2px', cursor: 'pointer',
-              }}
-            >
-              <div style={{
-                display: 'flex', alignItems: 'center', justifyContent: 'center',
-                width: '24px', height: '24px', borderRadius: '50%',
-                background: colorScheme === 'light' ? 'rgba(247, 204, 2, 0.22)' : 'transparent',
-                color: colorScheme === 'light' ? '#f7cc02' : 'rgba(245, 245, 245, 0.28)',
-                transition: 'all 200ms ease',
-              }}>
-                <IconSun size="14" />
-              </div>
-              <div style={{
-                display: 'flex', alignItems: 'center', justifyContent: 'center',
-                width: '24px', height: '24px', borderRadius: '50%',
-                background: colorScheme === 'dark' ? 'rgba(124, 58, 237, 0.4)' : 'transparent',
-                color: colorScheme === 'dark' ? '#c084fc' : 'rgba(245, 245, 245, 0.28)',
-                transition: 'all 200ms ease',
-              }}>
-                <IconMoon size="14" />
-              </div>
-            </div>
-          </div>
+          <VersionThemeRow versionInfo={versionInfo} onOpenFeed={() => navigate('/feed')} colorScheme={colorScheme} onToggleColorScheme={toggleColorScheme} />
 
           {/* User card */}
           <div style={{
@@ -549,63 +553,7 @@ export function Navigation({ children }: NavigationProps): JSX.Element {
 
             {/* Version + theme toggle row (expanded) */}
             {!desktopCollapsed && (
-              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px' }}>
-                {versionInfo ? (
-                  versionInfo.updateAvailable ? (
-                    <Tooltip label={`Update available: ${versionInfo.latestVersion}`} position="top" withArrow>
-                      <div
-                        onClick={() => navigate('/feed')}
-                        style={{ display: 'flex', alignItems: 'center', gap: '5px', cursor: 'pointer', userSelect: 'none' }}
-                      >
-                        <span style={{ fontSize: '11px', fontFamily: 'monospace', color: '#f7cc02' }}>{versionInfo.version}</span>
-                        <span className="nav-update-badge-dot" />
-                      </div>
-                    </Tooltip>
-                  ) : (
-                    <Tooltip label={versionInfo.isDev ? `Branch: ${versionInfo.branch} | Commit: ${versionInfo.commitHash}` : `Branch: ${versionInfo.branch} | Env: ${versionInfo.platform ?? 'unknown'}`} position="top" withArrow>
-                      <div style={{ fontSize: '11px', fontFamily: 'monospace', color: '#f7cc02', cursor: 'help', userSelect: 'none' }}>
-                        {versionInfo.version}
-                      </div>
-                    </Tooltip>
-                  )
-                ) : <div />}
-
-                {/* Sun / Moon pill toggle */}
-                <div
-                  onClick={() => toggleColorScheme()}
-                  role="button"
-                  aria-label="Toggle color scheme"
-                  style={{
-                    display: 'flex',
-                    alignItems: 'center',
-                    background: 'rgba(0, 0, 0, 0.3)',
-                    border: '1px solid rgba(124, 58, 237, 0.4)',
-                    borderRadius: '20px',
-                    padding: '3px',
-                    gap: '2px',
-                    cursor: 'pointer',
-                  }}
-                >
-                  <div style={{
-                    display: 'flex', alignItems: 'center', justifyContent: 'center',
-                    width: '24px', height: '24px', borderRadius: '50%',
-                    background: colorScheme === 'light' ? 'rgba(247, 204, 2, 0.22)' : 'transparent',
-                    color: colorScheme === 'light' ? '#f7cc02' : 'rgba(245, 245, 245, 0.28)',
-                    transition: 'all 200ms ease',
-                  }}>
-                    <IconSun size="14" />
-                  </div>
-                  <div style={{
-                    display: 'flex', alignItems: 'center', justifyContent: 'center',
-                    width: '24px', height: '24px', borderRadius: '50%',
-                    background: colorScheme === 'dark' ? 'rgba(124, 58, 237, 0.4)' : 'transparent',
-                    color: colorScheme === 'dark' ? '#c084fc' : 'rgba(245, 245, 245, 0.28)',
-                    transition: 'all 200ms ease',
-                  }}>
-                    <IconMoon size="14" />
-                  </div>
-                </div>
-              </div>
+              <VersionThemeRow versionInfo={versionInfo} onOpenFeed={() => navigate('/feed')} colorScheme={colorScheme} onToggleColorScheme={toggleColorScheme} />
             )}
 
             {/* Collapsed: update badge dot */}

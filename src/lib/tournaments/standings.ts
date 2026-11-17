@@ -5,6 +5,7 @@ import { gameModes, matchGamePlacements, matchGames, matchParticipants, matches,
 import { determineMatchWinner } from '../matches';
 import { getTeamWinsForMatches } from '../matches/scoreboard';
 import { winnerByWins } from '../scoring/winners';
+import type { BracketMatch } from '../../../shared/types';
 
 export interface CumulativeStandingRow {
   rank: number;
@@ -135,20 +136,8 @@ export async function getBracketStandings(ex: Executor, tournamentId: string): P
     .orderBy(sql`${wins} desc`, sql`${losses} asc`, asc(tournamentTeams.team_name), asc(tournamentTeams.id));
 }
 
-export interface BracketMatchDto {
-  id: string;
-  round: number;
-  bracket_type: 'winners' | 'losers' | 'final';
-  team1?: { id: string; name: string };
-  team2?: { id: string; name: string };
-  winner?: string;
-  /** Maps won by each side so far (set once the match is in battle or complete). */
-  team1_score?: number;
-  team2_score?: number;
-  status: 'pending' | 'ongoing' | 'complete';
-  rawStatus: string;
-  match_order: number;
-}
+/** Shared with the client (shared/types.ts). */
+export type BracketMatchDto = BracketMatch;
 
 export function bracketStatusOf(status: string): BracketMatchDto['status'] {
   if (status === 'battle') return 'ongoing';

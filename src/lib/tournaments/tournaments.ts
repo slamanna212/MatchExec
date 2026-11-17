@@ -5,16 +5,17 @@ import { games, matches, seriesEvents, tournamentParticipants, tournaments } fro
 import type { AnnouncementConfig, PositionScoringConfig } from '../../../lib/db/schema/types';
 import { genId } from '../matches/ids';
 import { listSeriesRefsForTournaments } from '../series/refs';
+import { DomainError } from '../../../shared/errors';
 
 export type TournamentRow = typeof tournaments.$inferSelect;
 export type TournamentStatus = TournamentRow['status'];
 export type TournamentFormat = TournamentRow['format'];
 
 /** Domain error carrying the HTTP status the API should answer with. */
-export class TournamentError extends Error {
-  constructor(message: string, public status: 400 | 404 | 409 = 400) {
-    super(message);
-    this.name = 'TournamentError';
+export class TournamentError extends DomainError {
+  declare readonly status: 400 | 404 | 409;
+  constructor(message: string, status: 400 | 404 | 409 = 400) {
+    super(message, status);
   }
 }
 

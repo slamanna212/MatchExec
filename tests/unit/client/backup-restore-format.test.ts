@@ -3,6 +3,7 @@ import {
   formatBackupDate,
   formatBackupDateProse,
   formatBytes,
+  nextRunAt,
   nextRunLabel,
 } from '../../../src/client/pages/settings/backup-restore/format';
 
@@ -30,20 +31,33 @@ describe('formatBackupDate / prose', () => {
   });
 });
 
-describe('nextRunLabel', () => {
+describe('nextRunAt (presets are UTC times)', () => {
+  const utc = (y: number, m: number, d: number, h = 0, min = 0) => new Date(Date.UTC(y, m - 1, d, h, min));
   it('daily', () => {
-    expect(nextRunLabel('daily', at(2026, 11, 5, 3, 0))).toBe('today at 04:00');
-    expect(nextRunLabel('daily', at(2026, 11, 5, 21, 0))).toBe('tomorrow at 04:00');
+    expect(nextRunAt('daily', utc(2026, 11, 5, 3, 0))).toEqual(utc(2026, 11, 5, 4));
+    expect(nextRunAt('daily', utc(2026, 11, 5, 21, 0))).toEqual(utc(2026, 11, 6, 4));
   });
   it('12h', () => {
-    expect(nextRunLabel('12h', at(2026, 11, 5, 2, 0))).toBe('today at 04:00');
-    expect(nextRunLabel('12h', at(2026, 11, 5, 10, 0))).toBe('today at 16:00');
-    expect(nextRunLabel('12h', at(2026, 11, 5, 17, 0))).toBe('tomorrow at 04:00');
+    expect(nextRunAt('12h', utc(2026, 11, 5, 2, 0))).toEqual(utc(2026, 11, 5, 4));
+    expect(nextRunAt('12h', utc(2026, 11, 5, 10, 0))).toEqual(utc(2026, 11, 5, 16));
+    expect(nextRunAt('12h', utc(2026, 11, 5, 17, 0))).toEqual(utc(2026, 11, 6, 4));
   });
   it('weekly (Nov 8 2026 is a Sunday)', () => {
-    expect(nextRunLabel('weekly', at(2026, 11, 8, 3, 0))).toBe('today at 04:00');
-    expect(nextRunLabel('weekly', at(2026, 11, 8, 5, 0))).toBe('Sunday at 04:00');
-    expect(nextRunLabel('weekly', at(2026, 11, 5, 5, 0))).toBe('Sunday at 04:00');
+    expect(nextRunAt('weekly', utc(2026, 11, 8, 3, 0))).toEqual(utc(2026, 11, 8, 4));
+    expect(nextRunAt('weekly', utc(2026, 11, 8, 5, 0))).toEqual(utc(2026, 11, 15, 4));
+    expect(nextRunAt('weekly', utc(2026, 11, 5, 5, 0))).toEqual(utc(2026, 11, 8, 4));
+  });
+  it('is null for custom cron', () => {
+    expect(nextRunAt('custom', utc(2026, 11, 5))).toBeNull();
+  });
+});
+
+describe('nextRunLabel (local time)', () => {
+  const pad = (n: number) => String(n).padStart(2, '0');
+  it('shows the next UTC run in the viewer time zone', () => {
+    const now = new Date(Date.UTC(2026, 10, 5, 3, 0));
+    const next = new Date(Date.UTC(2026, 10, 5, 4, 0));
+    expect(nextRunLabel('daily', now)).toMatch(new RegExp(`at ${pad(next.getHours())}:${pad(next.getMinutes())}$`));
   });
   it('is null for custom cron', () => {
     expect(nextRunLabel('custom', at(2026, 11, 5))).toBeNull();

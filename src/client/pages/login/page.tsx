@@ -3,6 +3,7 @@ import type { FormEvent } from 'react';
 import { useSearchParams } from 'react-router';
 import { Alert, Button, Card, Center, PasswordInput, Stack, Title } from '@mantine/core';
 import { sanitizeNext } from '@/lib/auth-shared';
+import { apiPost, errorMessage } from '@/lib/api';
 
 export default function LoginPage() {
   const [searchParams] = useSearchParams();
@@ -15,19 +16,10 @@ export default function LoginPage() {
     setLoading(true);
     setError(null);
     try {
-      const res = await fetch('/api/auth/login', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ password }),
-      });
-      if (res.ok) {
-        window.location.href = sanitizeNext(searchParams.get('next'));
-        return;
-      }
-      const data = await res.json().catch(() => ({}));
-      setError(data.error || 'Login failed');
-    } catch {
-      setError('Network error');
+      await apiPost('/api/auth/login', { password }, 'Login failed');
+      window.location.href = sanitizeNext(searchParams.get('next'));
+    } catch (err) {
+      setError(errorMessage(err, 'Network error'));
     } finally {
       setLoading(false);
     }

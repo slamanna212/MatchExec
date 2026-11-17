@@ -15,6 +15,7 @@ import { SeriesSetupFields, useGameCatalog } from './series-setup-fields';
 import type { SetupLocks } from './series-setup-fields';
 import { validateRosterInputs } from './series-setup';
 import type { SeriesSummary } from './series-shared';
+import { ApiError, apiGet, apiPatch, errorMessage } from '@/lib/api';
 
 export function EditSeriesPage({ seriesId }: { seriesId: string }): JSX.Element {
   const navigate = useNavigate();
@@ -35,9 +36,13 @@ export function EditSeriesPage({ seriesId }: { seriesId: string }): JSX.Element 
   useEffect(() => {
     const load = async () => {
       try {
-        const res = await fetch(`/api/series/${seriesId}`);
-        if (!res.ok) { setError(res.status === 404 ? 'Series not found' : 'Failed to load series'); return; }
-        const { series: s }: { series: SeriesSummary } = await res.json();
+        let s: SeriesSummary;
+        try {
+          ({ series: s } = await apiGet<{ series: SeriesSummary }>(`/api/series/${seriesId}`, 'Failed to load series'));
+        } catch (err) {
+          setError(err instanceof ApiError && err.status === 404 ? 'Series not found' : 'Failed to load series');
+          return;
+        }
         setSavedName(s.name);
         const loaded = formFromSeries(s);
         initialForm.current = loaded;
@@ -46,8 +51,8 @@ export function EditSeriesPage({ seriesId }: { seriesId: string }): JSX.Element 
         // The server refuses to change the entrant type once entrants exist and the scoring type once events exist.
         let hasEntrants = false;
         try {
-          const entrantsRes = await fetch(`/api/series/${seriesId}/entrants?include_left=true`);
-          if (entrantsRes.ok) hasEntrants = ((await entrantsRes.json()).entrants ?? []).length > 0;
+          const data = await apiGet<{ entrants?: unknown[] }>(`/api/series/${seriesId}/entrants?include_left=true`);
+          hasEntrants = (data.entrants ?? []).length > 0;
         } catch (err) {
           logger.error('Error loading series entrants:', err);
         }
@@ -70,21 +75,12 @@ export function EditSeriesPage({ seriesId }: { seriesId: string }): JSX.Element 
     const nid = `series-save-${seriesId}`;
     notificationHelper.loading({ id: nid, message: 'Saving series...' });
     try {
-      const res = await fetch(`/api/series/${seriesId}`, {
-        method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(buildSeriesPayload(form, initialForm.current ?? undefined)),
-      });
-      if (!res.ok) {
-        const data = await res.json().catch(() => ({}));
-        notificationHelper.update(nid, { type: 'error', message: data.error ?? 'Failed to update series' });
-        return;
-      }
+      await apiPatch(`/api/series/${seriesId}`, buildSeriesPayload(form, initialForm.current ?? undefined), 'Failed to update series');
       notificationHelper.update(nid, { type: 'success', message: 'Series updated' });
       navigate(`/series/${seriesId}`);
     } catch (err) {
       logger.error('Error saving series:', err);
-      notificationHelper.update(nid, { type: 'error', message: 'An error occurred while saving' });
+      notificationHelper.update(nid, { type: 'error', message: errorMessage(err, 'An error occurred while saving') });
     } finally {
       setSaving(false);
     }

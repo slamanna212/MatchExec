@@ -5,8 +5,6 @@ import { DatePickerInput } from '@mantine/dates';
 // Date picker styles load with the components that use them (not in the entry bundle)
 import '@mantine/dates/styles.css';
 import { EventImageUpload } from '@/components/create-match/EventImageUpload';
-import { showError } from '@/lib/notifications';
-import { logger } from '@/lib/logger/client';
 import type {
   SeriesDiscordConfig, SeriesEntrantType, SeriesMatchDefaults, SeriesScoringConfig, SeriesScoringType,
 } from '@/shared/series-types';
@@ -19,6 +17,7 @@ import { parseScoringConfig } from './series-shared';
 import type { SeriesSummary } from './series-shared';
 import { EMPTY_LAYOUT } from './series-layout';
 import type { DraftLayout } from './series-layout';
+import { useImageUpload } from '@/hooks/useImageUpload';
 
 export { SeriesFormCard };
 
@@ -282,57 +281,6 @@ export function useSeriesForm(): UseSeriesFormResult {
   return { form, setForm, update, clear };
 }
 
-/** Upload/remove handlers for the series cover, reusing the event-image endpoint. */
-export function useSeriesImageUpload(
-  imageUrl: string | null,
-  onChange: (url: string | null) => void,
-  /**
-   * When false (edit page), removing only clears the field and leaves the file on disk:
-   * the saved series still points at it until the user clicks Save.
-   */
-  deleteOnRemove = true
-): { uploading: boolean; upload: (file: File | null) => Promise<void>; remove: () => Promise<void> } {
-  const [uploading, setUploading] = useState(false);
-
-  const upload = async (file: File | null) => {
-    if (!file) return;
-    if (file.size > 5 * 1024 * 1024) {
-      showError('File size must be less than 5MB');
-      return;
-    }
-    setUploading(true);
-    try {
-      const body = new FormData();
-      body.append('image', file);
-      const res = await fetch('/api/upload/event-image', { method: 'POST', body });
-      if (res.ok) {
-        const result = await res.json();
-        onChange(result.imageUrl);
-      } else {
-        const err = await res.json().catch(() => ({}));
-        showError(err.error || 'Failed to upload image');
-      }
-    } catch (err) {
-      logger.error('Error uploading series image:', err);
-      showError('Failed to upload image');
-    } finally {
-      setUploading(false);
-    }
-  };
-
-  const remove = async () => {
-    if (imageUrl && deleteOnRemove) {
-      try {
-        await fetch(`/api/upload/event-image?imageUrl=${encodeURIComponent(imageUrl)}`, { method: 'DELETE' });
-      } catch (err) {
-        logger.error('Error deleting series image:', err);
-      }
-    }
-    onChange(null);
-  };
-
-  return { uploading, upload, remove };
-}
 
 export function SeriesDetailsFields({
   form,
@@ -343,7 +291,7 @@ export function SeriesDetailsFields({
   update: UpdateSeriesForm;
   deleteImageOnRemove?: boolean;
 }): JSX.Element {
-  const image = useSeriesImageUpload(form.event_image_url, (url) => update('event_image_url', url), deleteImageOnRemove);
+  const image = useImageUpload(form.event_image_url, (url) => update('event_image_url', url), deleteImageOnRemove);
 
   return (
     <SeriesFormCard title="Details">

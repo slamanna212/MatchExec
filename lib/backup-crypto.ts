@@ -5,6 +5,7 @@
  * File format: [MAGIC 8B "MEXECBAK"][SALT 32B][IV 12B][AUTH_TAG 16B][CIPHERTEXT]. Key = PBKDF2-SHA256(password, salt, 100k, 32B).
  */
 import * as crypto from 'crypto';
+import { DomainError } from '../shared/errors';
 
 export const BACKUP_MAGIC = Buffer.from('MEXECBAK');
 const PBKDF2_ITERATIONS = 100_000;
@@ -14,10 +15,9 @@ const IV_LEN = 12;
 const TAG_LEN = 16;
 const HEADER_LEN = BACKUP_MAGIC.length + SALT_LEN + IV_LEN + TAG_LEN; // 68
 
-export class BackupDecryptError extends Error {
+export class BackupDecryptError extends DomainError {
   constructor(message: string) {
-    super(message);
-    this.name = 'BackupDecryptError';
+    super(message, 400);
   }
 }
 

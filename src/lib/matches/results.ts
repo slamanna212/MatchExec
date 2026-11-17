@@ -19,12 +19,12 @@ import { calculatePositionPoints, determineMatchWinner } from './scoreboard';
 import { casMatchStatus } from './matches';
 import { createMatchTeams, lockMatch } from './teams';
 import { runMatchCompletionSideEffects } from './completion';
+import { DomainError } from '../../../shared/errors';
 
 /** Thrown by saveMatchResult when the game is already scored and the caller didn't ask to rescore. */
-export class GameAlreadyScoredError extends Error {
-  constructor(public matchGameId: string) {
-    super(`Game ${matchGameId} is already scored; pass rescore: true to correct its result`);
-    this.name = 'GameAlreadyScoredError';
+export class GameAlreadyScoredError extends DomainError {
+  constructor(readonly matchGameId: string) {
+    super(`Game ${matchGameId} is already scored; pass rescore: true to correct its result`, 409);
   }
 }
 

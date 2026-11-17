@@ -1,0 +1,51 @@
+/* Shared card shell for the match / tournament / series dashboards and their history pages. */
+
+.card {
+  cursor: pointer;
+  transition: transform 0.25s ease, box-shadow 0.25s ease;
+  background-color: light-dark(var(--mantine-color-white), var(--mantine-color-body));
+  border-color: light-dark(var(--mantine-color-gray-3), var(--event-card-border, var(--mantine-color-dark-4)));
+}
+
+/* Active cards lift and glow in the game's accent colour. */
+.active:hover {
+  transform: translateY(-3px);
+  box-shadow: 0 12px 32px var(--event-card-glow, rgba(0, 0, 0, 0.25));
+}
+
+/* History cards get a quieter lift. */
+.history:hover {
+  transform: translateY(-2px);
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.15);
+}
+
+.cover {
+  height: 140px;
+  overflow: hidden;
+}
+
+.coverImage {
+  object-fit: cover;
+  transition: transform 0.3s ease;
+}
+
+.active:hover .coverImage {
+  transform: scale(1.04);
+}
+
+.grayscale {
+  filter: grayscale(1) brightness(0.7);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .card,
+  .coverImage {
+    transition: none;
+  }
+
+  .active:hover,
+  .history:hover,
+  .active:hover .coverImage {
+    transform: none;
+  }
+}

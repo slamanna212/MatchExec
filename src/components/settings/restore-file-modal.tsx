@@ -3,6 +3,7 @@ import { IconAlertTriangle, IconFile } from '@tabler/icons-react';
 import { useState } from 'react';
 import { notificationHelper } from '@/lib/notifications';
 import { logger } from '@/lib/logger/client';
+import { ApiError, apiFetch } from '@/lib/api';
 
 interface RestoreFileModalProps {
   opened: boolean;
@@ -43,16 +44,11 @@ export function RestoreFileModal({ opened, onClose, onRestored, warning = DEFAUL
       formData.append('file', file);
       if (password) formData.append('password', password);
 
-      const response = await fetch('/api/settings/restore', { method: 'POST', body: formData });
-      const data = await response.json().catch(() => ({})) as { error?: string };
-
-      if (!response.ok) {
-        notificationHelper.update(notifId, {
-          type: 'error',
-          title: 'Restore Failed',
-          message: data.error || 'An unexpected error occurred.',
-          autoClose: 8000,
-        });
+      try {
+        await apiFetch('/api/settings/restore', { method: 'POST', body: formData }, 'An unexpected error occurred.');
+      } catch (error) {
+        if (!(error instanceof ApiError)) throw error;
+        notificationHelper.update(notifId, { type: 'error', title: 'Restore Failed', message: error.message, autoClose: 8000 });
         return;
       }
 

@@ -6,6 +6,7 @@ import type { MatchPlayerStats, GameStatDefinition, MatchParticipant, PerMapStat
 import { StatCallouts, type PlayerStatEntry } from './StatCallouts';
 import { TeamDonutCharts } from './TeamDonutCharts';
 import { PlayerLeaderboard } from './PlayerLeaderboard';
+import { apiGet } from '@/lib/api';
 
 export interface MapTab {
   id: string;
@@ -65,10 +66,10 @@ export function StatsVisualization({ matchId, gameId, games = [] }: Props): JSX.
 
   useEffect(() => {
     Promise.all([
-      fetch(`/api/matches/${matchId}/stats`).then(r => r.json()) as Promise<MatchPlayerStats[]>,
-      fetch(`/api/matches/${matchId}/stats/per-map`).then(r => r.json()).catch(() => []) as Promise<PerMapStatRow[]>,
-      fetch(`/api/matches/${matchId}/participants`).then(r => r.json()) as Promise<{ participants: MatchParticipant[] }>,
-      fetch(`/api/games/${gameId}/stats`).then(r => r.json()) as Promise<GameStatDefinition[]>,
+      apiGet<MatchPlayerStats[]>(`/api/matches/${matchId}/stats`),
+      apiGet<PerMapStatRow[]>(`/api/matches/${matchId}/stats/per-map`).catch(() => [] as PerMapStatRow[]),
+      apiGet<{ participants: MatchParticipant[] }>(`/api/matches/${matchId}/participants`),
+      apiGet<GameStatDefinition[]>(`/api/games/${gameId}/stats`),
     ]).then(([overallData, perMapData, participantsData, defsData]) => {
       setOverallStats(overallData ?? []);
       setPerMapStats(perMapData ?? []);

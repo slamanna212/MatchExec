@@ -6,6 +6,7 @@ import { motion } from 'framer-motion';
 import { logger } from '@/lib/logger/client';
 import { RestoreFileModal } from '@/components/settings/restore-file-modal';
 import styles from './welcome.module.css';
+import { apiPut } from '@/lib/api';
 
 const RESOURCES = [
   {
@@ -40,14 +41,8 @@ export default function WelcomePage() {
 
   const completeWelcomeFlow = async () => {
     try {
-      const response = await fetch('/api/welcome-flow', {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ setupType: 'pro_mode' }),
-      });
-      if (response.ok) {
-        window.location.href = '/';
-      }
+      await apiPut('/api/welcome-flow', { setupType: 'pro_mode' });
+      window.location.href = '/';
     } catch (error) {
       logger.error('Error completing welcome flow:', error);
     }

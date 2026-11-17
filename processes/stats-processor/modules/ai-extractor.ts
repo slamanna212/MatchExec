@@ -171,11 +171,11 @@ export class AIExtractor {
         await completeJob(tx, 'statsProcessing', queueId);
       });
 
-      logger.debug(`✅ AI extraction completed for submission ${submissionId}, extracted ${extractionResult.players.length} players`);
+      logger.debug(`AI extraction completed for submission ${submissionId}, extracted ${extractionResult.players.length} players`);
 
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
-      logger.error(`❌ AI extraction failed for submission ${submissionId}:`, message);
+      logger.error(`AI extraction failed for submission ${submissionId}:`, message);
 
       // Back to 'pending' with backoff while attempts remain, otherwise 'failed'
       const outcome = await failJob(this.ex, 'statsProcessing', queueId, message, { backoffBaseMs: RETRY_BACKOFF_BASE_MS });

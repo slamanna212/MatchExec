@@ -6,6 +6,7 @@ import { PageHeader } from '@/components/PageHeader';
 import { MapStatCard } from '@/components/stats/MapStatCard';
 import { StatsVisualization } from '@/components/stats/StatsVisualization';
 import type { ScorecardSubmission } from '@/shared/types';
+import { apiGet } from '@/lib/api';
 
 interface Match {
   id: string;
@@ -33,10 +34,10 @@ export default function MatchStatsPage() {
 
   useEffect(() => {
     Promise.all([
-      fetch(`/api/matches/${matchId}`).then(r => r.json()),
-      fetch(`/api/matches/${matchId}/games`).then(r => r.json()).catch(() => ({ games: [] })),
-      fetch(`/api/matches/${matchId}/scorecard`).then(r => r.json()).catch(() => []),
-    ]).then(([matchData, gamesData, scorecardData]: [Match, { games?: MatchGame[] }, ScorecardSubmission[]]) => {
+      apiGet<Match>(`/api/matches/${matchId}`),
+      apiGet<{ games?: MatchGame[] }>(`/api/matches/${matchId}/games`).catch(() => ({ games: [] as MatchGame[] })),
+      apiGet<ScorecardSubmission[]>(`/api/matches/${matchId}/scorecard`).catch(() => [] as ScorecardSubmission[]),
+    ]).then(([matchData, gamesData, scorecardData]) => {
       setMatch(matchData);
       const games = gamesData.games ?? [];
       setMatchGames(games);

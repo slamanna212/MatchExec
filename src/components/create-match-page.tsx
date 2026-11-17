@@ -14,6 +14,9 @@ import { GameSelectionStep } from './create-match/GameSelectionStep';
 import { EventInfoStep } from './create-match/EventInfoStep';
 import { AnnouncementsStep } from './create-match/AnnouncementsStep';
 import { MapConfigurationStep } from './create-match/MapConfigurationStep';
+import { useStatsCapability } from '@/hooks/useStatsCapability';
+import { useImageUpload } from '@/hooks/useImageUpload';
+import { apiGet, apiPost, errorMessage } from '@/lib/api';
 
 export function CreateMatchPage(): JSX.Element {
   const navigate = useNavigate();
@@ -40,25 +43,17 @@ export function CreateMatchPage(): JSX.Element {
   const [showMapSelector, setShowMapSelector] = useState(false);
   const [selectedMode, setSelectedMode] = useState<string>('');
   const [mapsForMode, setMapsForMode] = useState<GameMapWithMode[]>([]);
-  const [uploadingImage, setUploadingImage] = useState(false);
   const [currentGameSupportsAllModes, setCurrentGameSupportsAllModes] = useState(false);
   const [allMaps, setAllMaps] = useState<GameMapWithMode[]>([]);
   const [mapNoteModalOpen, setMapNoteModalOpen] = useState(false);
   const [selectedMapForNote, setSelectedMapForNote] = useState<SelectedMapCard | null>(null);
-  const [hasStatDefs, setHasStatDefs] = useState(false);
-  const [aiProvidersConfigured, setAiProvidersConfigured] = useState(false);
+  const { hasStatDefs, aiProvidersConfigured } = useStatsCapability(formData.gameId);
 
   // Load games on mount
   useEffect(() => {
     const fetchGames = async () => {
       try {
-        const response = await fetch('/api/games');
-        if (response.ok) {
-          const gamesData = await response.json();
-          setGames(gamesData);
-        } else {
-          showError('Failed to load games. Please refresh the page.');
-        }
+        setGames(await apiGet<GameWithIcon[]>('/api/games'));
       } catch (error) {
         logger.error('Error fetching games:', error);
         showError('Failed to load games. Please refresh the page.');
@@ -74,24 +69,8 @@ export function CreateMatchPage(): JSX.Element {
     navigate(`/matches/create?${params.toString()}`);
   };
 
-  const handleGameSelect = async (gameId: string) => {
+  const handleGameSelect = (gameId: string) => {
     updateFormData('gameId', gameId);
-
-    // Check if the selected game supports stats and if AI providers are configured
-    try {
-      const [statDefsRes, statsSettingsRes] = await Promise.all([
-        fetch(`/api/games/${encodeURIComponent(gameId)}/stats`),
-        fetch('/api/settings/stats'),
-      ]);
-      const statDefs = statDefsRes.ok ? await statDefsRes.json() : [];
-      const statsSettings = statsSettingsRes.ok ? await statsSettingsRes.json() : { enabled: false };
-      setHasStatDefs(Array.isArray(statDefs) && statDefs.length > 0);
-      setAiProvidersConfigured(Boolean(statsSettings.enabled));
-    } catch {
-      setHasStatDefs(false);
-      setAiProvidersConfigured(false);
-    }
-
     navigateToStep(2);
   };
 
@@ -117,27 +96,19 @@ export function CreateMatchPage(): JSX.Element {
       const supportsAllModes = selectedGame?.supportsAllModes || false;
       setCurrentGameSupportsAllModes(supportsAllModes);
 
-      const modesResponse = await fetch(`/api/games/${formData.gameId}/modes`);
-      if (modesResponse.ok) {
-        const modes = await modesResponse.json();
-        setAvailableModes(modes);
-      }
+      setAvailableModes(await apiGet<GameMode[]>(`/api/games/${formData.gameId}/modes`));
 
       if (supportsAllModes) {
-        const mapsResponse = await fetch(`/api/games/${formData.gameId}/maps`);
-        if (mapsResponse.ok) {
-          const maps = await mapsResponse.json();
-          const uniqueMaps: GameMapWithMode[] = [];
-          const seenMapNames = new Set<string>();
-
-          for (const map of maps) {
-            if (!seenMapNames.has(map.name)) {
-              uniqueMaps.push(map);
-              seenMapNames.add(map.name);
-            }
+        const maps = await apiGet<GameMapWithMode[]>(`/api/games/${formData.gameId}/maps`);
+        const uniqueMaps: GameMapWithMode[] = [];
+        const seenMapNames = new Set<string>();
+        for (const map of maps) {
+          if (!seenMapNames.has(map.name)) {
+            uniqueMaps.push(map);
+            seenMapNames.add(map.name);
           }
-          setAllMaps(uniqueMaps);
         }
+        setAllMaps(uniqueMaps);
       }
     } catch (error) {
       logger.error('Error fetching game data:', error);
@@ -159,69 +130,19 @@ export function CreateMatchPage(): JSX.Element {
     }
   };
 
-  const handleImageUpload = async (file: File | null) => {
-    if (!file) return;
-
-    const allowedTypes = ['image/jpeg', 'image/png', 'image/webp', 'image/gif'];
-    if (!allowedTypes.includes(file.type)) {
-      showError('Invalid file type. Only JPEG, PNG, WebP, and GIF are allowed.');
-      return;
-    }
-
-    if (file.size > 5 * 1024 * 1024) {
-      showError('File too large. Maximum size is 5MB.');
-      return;
-    }
-
-    setUploadingImage(true);
-    try {
-      const formDataUpload = new FormData();
-      formDataUpload.append('image', file);
-
-      const response = await fetch('/api/upload/event-image', {
-        method: 'POST',
-        body: formDataUpload,
-      });
-
-      if (response.ok) {
-        const result = await response.json();
-        updateFormData('eventImageUrl', result.imageUrl);
-        setImagePreview(result.imageUrl);
-      } else {
-        const error = await response.json();
-        showError(error.error || 'Failed to upload image');
-      }
-    } catch (error) {
-      logger.error('Error uploading image:', error);
-      showError('Failed to upload image');
-    } finally {
-      setUploadingImage(false);
-    }
-  };
-
-  const handleRemoveImage = async () => {
-    if (formData.eventImageUrl) {
-      try {
-        await fetch(`/api/upload/event-image?imageUrl=${encodeURIComponent(formData.eventImageUrl)}`, {
-          method: 'DELETE',
-        });
-      } catch (error) {
-        logger.error('Error deleting image:', error);
-      }
-    }
-    updateFormData('eventImageUrl', undefined);
-    setImagePreview(null);
-  };
+  const eventImage = useImageUpload(formData.eventImageUrl, (url) => {
+    updateFormData('eventImageUrl', url ?? undefined);
+    setImagePreview(url);
+  });
+  const uploadingImage = eventImage.uploading;
+  const handleImageUpload = eventImage.upload;
+  const handleRemoveImage = eventImage.remove;
 
   const handleModeSelect = async (modeId: string) => {
     setSelectedMode(modeId);
     setLoadingMaps(true);
     try {
-      const response = await fetch(`/api/games/${formData.gameId}/modes/${modeId}/maps`);
-      if (response.ok) {
-        const maps = await response.json();
-        setMapsForMode(maps);
-      }
+      setMapsForMode(await apiGet<GameMapWithMode[]>(`/api/games/${formData.gameId}/modes/${modeId}/maps`));
     } catch (error) {
       logger.error('Error fetching maps for mode:', error);
     } finally {
@@ -286,20 +207,14 @@ export function CreateMatchPage(): JSX.Element {
     try {
       const matchData = buildMatchPayload(formData);
 
-      const response = await fetch('/api/matches', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(matchData),
-      });
-
-      if (!response.ok) {
-        const errorData = await response.json();
-        logger.error('Failed to create match:', errorData.error);
-        showError(errorData.error || 'Failed to create match. Please try again.');
+      let newMatch: { id: string };
+      try {
+        newMatch = await apiPost<{ id: string }>('/api/matches', matchData, 'Failed to create match. Please try again.');
+      } catch (error) {
+        logger.error('Failed to create match:', error);
+        showError(errorMessage(error, 'Failed to create match. Please try again.'));
         return;
       }
-
-      const newMatch = await response.json();
 
       try {
         await saveMapNotes(newMatch.id, selectedMaps);

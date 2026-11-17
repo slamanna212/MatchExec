@@ -72,16 +72,16 @@ export class EventHandler {
     try {
       const image = await loadImage(imageUrl);
       if (!image) {
-        logger.warning(`⚠️ Event image not found for Discord event: ${imageUrl}`);
+        logger.warning(`Event image not found for Discord event: ${imageUrl}`);
         return undefined;
       }
       if (image.buffer.length > 10 * 1024 * 1024) {
-        logger.error(`❌ Event image too large (${image.buffer.length} bytes): ${imageUrl}`);
+        logger.error(`Event image too large (${image.buffer.length} bytes): ${imageUrl}`);
         return undefined;
       }
       return image.buffer;
     } catch (error) {
-      logger.error(`❌ Error adding cover image to Discord event:`, error);
+      logger.error(`Error adding cover image to Discord event:`, error);
     }
 
     return undefined;
@@ -100,7 +100,7 @@ export class EventHandler {
     try {
       const guild = this.client.guilds.cache.get(this.settings?.guild_id || '');
       if (!guild) {
-        logger.warning('⚠️ Guild not found for Discord event creation');
+        logger.warning('Guild not found for Discord event creation');
         return null;
       }
 
@@ -132,7 +132,7 @@ export class EventHandler {
       return discordEvent.id;
 
     } catch (error) {
-      logger.error('❌ Error creating Discord event:', error);
+      logger.error('Error creating Discord event:', error);
       return null;
     }
   }
@@ -141,7 +141,7 @@ export class EventHandler {
     try {
       const guild = this.client.guilds.cache.get(this.settings?.guild_id || '');
       if (!guild) {
-        logger.warning('⚠️ Guild not found for Discord event deletion');
+        logger.warning('Guild not found for Discord event deletion');
         return false;
       }
 
@@ -150,11 +150,11 @@ export class EventHandler {
         await event.delete();
         return true;
       } 
-        logger.warning(`⚠️ Discord event not found: ${eventId}`);
+        logger.warning(`Discord event not found: ${eventId}`);
         return false;
       
     } catch (error) {
-      logger.warning(`⚠️ Could not delete Discord event ${eventId}:`, (error as Error)?.message);
+      logger.warning(`Could not delete Discord event ${eventId}:`, (error as Error)?.message);
       return false;
     }
   }

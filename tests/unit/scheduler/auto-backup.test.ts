@@ -1,12 +1,12 @@
 // @vitest-environment node
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-const cronState = vi.hoisted(() => ({ tasks: [] as Array<{ expr: string; stop: ReturnType<typeof vi.fn>; fire: () => void }> }));
+const cronState = vi.hoisted(() => ({ tasks: [] as Array<{ expr: string; timezone?: string; stop: ReturnType<typeof vi.fn>; fire: () => void }> }));
 
 vi.mock('node-cron', () => ({
   validate: () => true,
-  schedule: (expr: string, fn: () => void) => {
-    const task = { expr, stop: vi.fn(), fire: fn };
+  schedule: (expr: string, fn: () => void, opts?: { timezone?: string }) => {
+    const task = { expr, timezone: opts?.timezone, stop: vi.fn(), fire: fn };
     cronState.tasks.push(task);
     return task;
   },
@@ -35,6 +35,7 @@ describe('AutoBackupJob', () => {
   it('schedules the configured cron when enabled and runs the backup on every tick', async () => {
     await job.start();
     expect(cronState.tasks.map((t) => t.expr)).toEqual(['0 4 * * *']);
+    expect(cronState.tasks[0].timezone).toBe('UTC');
     cronState.tasks[0].fire();
     await vi.waitFor(() => expect(run).toHaveBeenCalledWith('schedule'));
   });

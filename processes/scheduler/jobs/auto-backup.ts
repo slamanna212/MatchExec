@@ -9,7 +9,8 @@ const REFRESH_MS = 60_000;
 /**
  * Automatic database backups (plan 6.2). The schedule, the enabled flag and the retention come from the backup settings; they are
  * re-read every minute (and after a restore) so changes made on the settings page apply without restarting the scheduler.
- * The cron runs in the container's local timezone (no `timezone` option), unlike the other scheduler jobs which use UTC.
+ * Like every other scheduler job, the cron is evaluated in UTC (MatchExec schedules everything in UTC; the settings page
+ * shows the times with the viewer's local equivalent).
  */
 export class AutoBackupJob {
   private task: cron.ScheduledTask | null = null;
@@ -37,7 +38,7 @@ export class AutoBackupJob {
         logger.info(`Automatic backups are disabled${settings.enabledIsDefault ? ` (default for ${settings.embedded ? 'the embedded' : 'an external'} database)` : ''}`);
         return;
       }
-      this.task = cron.schedule(wanted, () => { void this.run(); });
+      this.task = cron.schedule(wanted, () => { void this.run(); }, { timezone: 'UTC' });
       this.scheduledCron = wanted;
       logger.info(`Automatic backups scheduled: ${wanted} (${settings.enabledIsDefault ? 'default: embedded database' : 'enabled in settings'})`);
     } catch (error) {

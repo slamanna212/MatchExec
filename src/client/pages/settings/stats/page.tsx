@@ -12,6 +12,8 @@ import { showSuccess, showError } from '@/lib/notifications';
 import { PROVIDER_REGISTRY, type ProviderDescriptor } from '@/components/settings/stats/ai-provider-registry';
 import { PageLayout } from '@/components/PageLayout';
 import { PageHeader } from '@/components/PageHeader';
+import { apiGet, apiPut, errorMessage } from '@/lib/api';
+import { logger } from '@/lib/logger/client';
 
 interface StatsSettings {
   enabled: boolean;
@@ -209,9 +211,8 @@ export default function StatsSettingsPage() {
   });
 
   useEffect(() => {
-    fetch('/api/settings/stats')
-      .then((r) => r.json())
-      .then((data: StatsSettings) => {
+    apiGet<StatsSettings>('/api/settings/stats')
+      .then((data) => {
         form.setValues({
           enabled: data.enabled,
           winner_vote_enabled: data.winner_vote_enabled ?? true,
@@ -327,17 +328,11 @@ export default function StatsSettingsPage() {
         })),
       };
 
-      const res = await fetch('/api/settings/stats', {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(body),
-      });
-
-      if (!res.ok) throw new Error('Save failed');
+      await apiPut('/api/settings/stats', body, 'Failed to save stats settings');
       showSuccess('Stats settings saved');
 
       // Refresh key-configured state
-      const updated = await fetch('/api/settings/stats').then((r) => r.json()) as StatsSettings;
+      const updated = await apiGet<StatsSettings>('/api/settings/stats');
       setProviders(prev =>
         prev.map(p => {
           const savedProvider = (updated.providers ?? []).find(s => s.instanceId === p.instanceId);
@@ -345,8 +340,9 @@ export default function StatsSettingsPage() {
         })
       );
 
-    } catch {
-      showError('Failed to save stats settings');
+    } catch (error) {
+      logger.error('Error saving stats settings:', error);
+      showError(errorMessage(error, 'Failed to save stats settings'));
     } finally {
       setSaving(false);
     }

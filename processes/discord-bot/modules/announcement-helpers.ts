@@ -11,6 +11,7 @@ import { db as pgDb } from '../../../lib/db';
 import { findMapByIdOrName, getGameDisplay, getModeScoringType } from '../../../src/lib/games';
 import { getAnnouncementMessage } from '../../../src/lib/discord-messages';
 import { getMatch, getMatchTeams, getTeamAssignments, listTeamsWithParticipants } from '../../../src/lib/matches';
+import { EMBED_COLORS, parseHexColor } from './embed-colors';
 
 /** Winner kinds written by the scoring engine into Discord queue rows. */
 export type WinnerKind = 'team1' | 'team2' | 'tie' | 'team' | 'participant';
@@ -109,7 +110,7 @@ export interface MessageLinkData {
 export async function fetchMatchStartData(matchId: string, gameId: string): Promise<MatchStartData> {
   const defaultData: MatchStartData = {
     gameName: gameId,
-    gameColor: 0xe74c3c, // Red color for match start
+    gameColor: EMBED_COLORS.matchStart,
     blueTeamVoiceChannel: null,
     redTeamVoiceChannel: null
   };
@@ -130,7 +131,7 @@ export async function fetchMatchStartData(matchId: string, gameId: string): Prom
       return {
         gameName: gameRow.name,
         scoringType,
-        gameColor: gameRow.color ? parseInt(gameRow.color.replace('#', ''), 16) : defaultData.gameColor,
+        gameColor: parseHexColor(gameRow.color, defaultData.gameColor),
         blueTeamVoiceChannel: blueTeam?.voice_channel_id || null,
         redTeamVoiceChannel: redTeam?.voice_channel_id || null,
         team1Name: isTeamMode ? (blueTeam?.team_name || matchRow.team1_name || undefined) : undefined,
@@ -270,9 +271,9 @@ export async function attachEventImage(imageUrl: string): Promise<AttachmentBuil
         name: `match_start_image.${imageExtension(image)}`
       });
     }
-    logger.warning(`⚠️ Match start image not found: ${imageUrl}`);
+    logger.warning(`Match start image not found: ${imageUrl}`);
   } catch (error) {
-    logger.error(`❌ Error handling match start image ${imageUrl}:`, error);
+    logger.error(`Error handling match start image ${imageUrl}:`, error);
   }
 
   return undefined;

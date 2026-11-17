@@ -5,14 +5,14 @@ import {
 } from 'discord.js';
 import type { DiscordSettings, DiscordChannel } from '../../../shared/types';
 import { logger } from '../../../src/lib/logger/server';
-import { capTitle } from './utils';
+import { capTitle, getChannelsForNotificationType } from './utils';
 import { db as pgDb } from '../../../lib/db';
 import { eq, getTableColumns } from 'drizzle-orm';
 import { games, matches } from '../../../lib/db/schema';
-import { listChannelsForNotification } from '../../../src/lib/discord-channels';
 import { getAnnouncementMessage } from '../../../src/lib/discord-messages';
 import { getBlueRedChannels, getMatchWithGame, listDmRecipients } from '../../../src/lib/matches';
 import { getTournamentSignupEventData } from '../../../src/lib/tournaments';
+import { EMBED_COLORS, parseHexColor } from './embed-colors';
 
 interface EventData {
   id: string;
@@ -53,15 +53,7 @@ function buildSignupEmbed(
   announcementMessage: AnnouncementMessageData | null,
   guildId: string | undefined
 ): EmbedBuilder {
-  // Parse game color or use default green
-  let gameColor = 0x00ff00;
-  if (eventData.game_color) {
-    try {
-      gameColor = parseInt(eventData.game_color.replace('#', ''), 16);
-    } catch {
-      logger.warning('⚠️ Invalid game color format, using default green:', eventData.game_color);
-    }
-  }
+  const gameColor = parseHexColor(eventData.game_color, EMBED_COLORS.signup);
 
   const eventType = isTournament ? 'Tournament' : 'Match';
   const embed = new EmbedBuilder()
@@ -136,7 +128,7 @@ async function sendEmbedToChannels(
         successCount++;
       }
     } catch (error) {
-      logger.error(`❌ Failed to send notification to channel ${channelConfig.discord_channel_id}:`, error);
+      logger.error(`Failed to send notification to channel ${channelConfig.discord_channel_id}:`, error);
     }
   }
 
@@ -151,7 +143,7 @@ export class ReminderHandler {
 
   async sendPlayerReminders(matchId: string): Promise<boolean> {
     if (!this.client.isReady()) {
-      logger.warning('⚠️ Bot not ready');
+      logger.warning('Bot not ready');
       return false;
     }
 
@@ -171,7 +163,7 @@ export class ReminderHandler {
       } : undefined;
 
       if (!matchData) {
-        logger.error('❌ Match not found for player reminders:', matchId);
+        logger.error('Match not found for player reminders:', matchId);
         return false;
       }
 
@@ -207,7 +199,7 @@ export class ReminderHandler {
 
         } catch (error) {
           // failureCount++; // Commented out unused variable
-          logger.error(`❌ Failed to send player reminder DM to ${participant.username} (${participant.discord_user_id}):`, error);
+          logger.error(`Failed to send player reminder DM to ${participant.username} (${participant.discord_user_id}):`, error);
         }
       }
 
@@ -215,7 +207,7 @@ export class ReminderHandler {
       return successCount > 0; // Success if at least one DM was sent
 
     } catch (error) {
-      logger.error('❌ Error sending player reminders:', error);
+      logger.error('Error sending player reminders:', error);
       return false;
     }
   }
@@ -227,12 +219,12 @@ export class ReminderHandler {
     participantCount: number;
   }): Promise<boolean> {
     if (!this.client.isReady()) {
-      logger.warning('⚠️ Bot not ready');
+      logger.warning('Bot not ready');
       return false;
     }
 
     // Get channels configured for signup updates
-    const signupChannels = await this.getChannelsForNotificationType('signup_updates');
+    const signupChannels = await getChannelsForNotificationType('signup_updates');
 
     if (signupChannels.length === 0) {
       return true; // Not an error, just no channels configured
@@ -246,7 +238,7 @@ export class ReminderHandler {
       const eventData = await getEventDataForSignup(matchId, isTournament);
 
       if (!eventData) {
-        logger.error(`❌ ${isTournament ? 'Tournament' : 'Match'} not found for signup notification:`, matchId);
+        logger.error(`${isTournament ? 'Tournament' : 'Match'} not found for signup notification:`, matchId);
         return false;
       }
 
@@ -261,14 +253,14 @@ export class ReminderHandler {
       const successCount = await sendEmbedToChannels(this.client, signupChannels, embed);
 
       if (successCount === 0) {
-        logger.error('❌ Failed to send signup notification to any channels');
+        logger.error('Failed to send signup notification to any channels');
         return false;
       }
 
       return true;
 
     } catch (error) {
-      logger.error('❌ Error sending signup notification:', error);
+      logger.error('Error sending signup notification:', error);
       return false;
     }
   }
@@ -277,14 +269,7 @@ export class ReminderHandler {
    * Parse game color from match data
    */
   private parseGameColor(gameColor?: string): number {
-    if (!gameColor) return 0x4caf50;
-
-    try {
-      return parseInt(gameColor.replace('#', ''), 16);
-    } catch (error) {
-      logger.error('Error parsing game color:', error);
-      return 0x4caf50;
-    }
+    return parseHexColor(gameColor, EMBED_COLORS.casual);
   }
 
   /**
@@ -423,7 +408,7 @@ export class ReminderHandler {
 
   async sendMapCodePMs(matchId: string, mapName: string, mapCode: string): Promise<boolean> {
     if (!this.client.isReady()) {
-      logger.warning('⚠️ Bot not ready');
+      logger.warning('Bot not ready');
       return false;
     }
 
@@ -433,7 +418,7 @@ export class ReminderHandler {
       const matchData = matchRow ? { ...matchRow, game_name: matchRow.game_name ?? undefined, game_color: matchRow.game_color ?? undefined } : undefined;
 
       if (!matchData) {
-        logger.error('❌ Match not found for map code PMs:', matchId);
+        logger.error('Match not found for map code PMs:', matchId);
         return false;
       }
 
@@ -441,7 +426,7 @@ export class ReminderHandler {
       const participants = await listDmRecipients(pgDb, matchId, { commandersOnly: true });
 
       if (!participants || participants.length === 0) {
-        logger.debug('ℹ️ No participants configured to receive map codes for match:', matchId);
+        logger.debug('No participants configured to receive map codes for match:', matchId);
         return true; // Not an error, just no one to notify
       }
 
@@ -468,15 +453,15 @@ export class ReminderHandler {
 
         } catch (error) {
           // failureCount++; // Commented out unused variable
-          logger.error(`❌ Failed to send map code DM to ${participant.username} (${participant.discord_user_id}):`, error);
+          logger.error(`Failed to send map code DM to ${participant.username} (${participant.discord_user_id}):`, error);
         }
       }
 
-      logger.debug(`📱 Map code PMs sent: ${successCount} successful`);
+      logger.debug(`Map code PMs sent: ${successCount} successful`);
       return successCount > 0; // Success if at least one DM was sent
 
     } catch (error) {
-      logger.error('❌ Error sending map code PMs:', error);
+      logger.error('Error sending map code PMs:', error);
       return false;
     }
   }
@@ -494,15 +479,7 @@ export class ReminderHandler {
     mapName: string,
     mapCode: string
   ): Promise<EmbedBuilder> {
-    // Parse game color or use default
-    let gameColor = 0x2196f3; // default blue for map codes
-    if (matchData.game_color) {
-      try {
-        gameColor = parseInt(matchData.game_color.replace('#', ''), 16);
-      } catch (error) {
-        logger.error('Error parsing game color:', error);
-      }
-    }
+    const gameColor = parseHexColor(matchData.game_color, EMBED_COLORS.mapCodes);
 
     const embed = new EmbedBuilder()
       .setTitle(capTitle(`🗺️ Map Code: ${mapName}`))
@@ -540,31 +517,6 @@ export class ReminderHandler {
     return embed;
   }
 
-  private async getChannelsForNotificationType(notificationType: 'announcements' | 'reminders' | 'match_start' | 'signup_updates'): Promise<DiscordChannel[]> {
-    try {
-      const channels = await listChannelsForNotification(pgDb, notificationType);
-
-      return channels.map(channel => ({
-        id: channel.id,
-        discord_channel_id: channel.discord_channel_id,
-        channel_name: channel.channel_name ?? undefined,
-        channel_type: channel.channel_type as 'text' | 'voice',
-        send_announcements: channel.send_announcements,
-        send_reminders: channel.send_reminders,
-        send_match_start: channel.send_match_start,
-        send_signup_updates: channel.send_signup_updates,
-        send_health_alerts: channel.send_health_alerts,
-        send_series_updates: channel.send_series_updates,
-        last_name_refresh: channel.last_name_refresh?.toISOString(),
-        created_at: channel.created_at.toISOString(),
-        updated_at: channel.updated_at.toISOString()
-      }));
-
-    } catch (error) {
-      logger.error(`Error fetching channels for ${notificationType}:`, error);
-      return [];
-    }
-  }
 
   updateSettings(settings: DiscordSettings | null) {
     this.settings = settings;
