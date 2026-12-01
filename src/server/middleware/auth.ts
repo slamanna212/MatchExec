@@ -175,12 +175,25 @@ export async function isRequestAuthenticated(c: Context): Promise<boolean> {
   return !!internal && timingSafeEqualStr(internal, await getInternalToken());
 }
 
+/**
+ * `GET /api/metrics` with `Authorization: Bearer <METRICS_TOKEN>` (Prometheus scrapes). The token grants nothing else, so a
+ * scraper never holds a credential for the rest of the API. Without METRICS_TOKEN, metrics need a session like everything else.
+ */
+export const METRICS_PATH = '/api/metrics';
+export function isMetricsTokenValid(c: Context): boolean {
+  const token = process.env.METRICS_TOKEN;
+  if (!token) return false;
+  const match = /^Bearer\s+(.+)$/i.exec(c.req.header('authorization') ?? '');
+  return !!match && timingSafeEqualStr(match[1].trim(), token);
+}
+
 /** Gate for every request: 401 JSON for /api/*, redirect to /login?next=... for pages. */
 export const authGate: MiddlewareHandler = async (c, next) => {
   if (!isAuthEnabled()) return next();
   const { pathname, search } = new URL(c.req.url);
   if (isPublicPath(pathname, c.req.method) || isStaticAssetPath(pathname)) return next();
   if (await isRequestAuthenticated(c)) return next();
+  if (pathname === METRICS_PATH && (c.req.method === 'GET' || c.req.method === 'HEAD') && isMetricsTokenValid(c)) return next();
   if (pathname.startsWith('/api/')) return c.json({ error: 'Unauthorized' }, 401);
   const url = new URL('/login', c.req.url);
   url.searchParams.set('next', sanitizeNext(pathname + search));

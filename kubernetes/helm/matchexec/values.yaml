@@ -72,8 +72,8 @@ ingress:
     #   hosts:
     #     - matchexec.example.com
 
-# -- Timezone (auto-backup schedule runs in this TZ)
-timezone: UTC
+# MatchExec always runs with TZ=UTC (every scheduler cron, reminders and match starts are UTC; the browser shows local
+# times). There is no timezone setting: a non-UTC `timezone` or `env.TZ` fails the render.
 
 # -- PUID / PGID the application (and embedded Postgres in aio mode) run as inside the container.
 # The image starts as root (s6-overlay) and drops to this user; see the README.
@@ -211,7 +211,9 @@ backups:
     keep: false
 
 probes:
-  # web / aio (HTTP /api/health)
+  # web / aio. liveness + startup: exec /etc/matchexec/probe-live (passes while the in-container migration / SQLite import
+  # runs, then GET /api/health/live: no database, 200 in degraded mode). readiness: aio GET /api/health/live,
+  # split GET /api/health (database connectivity).
   liveness:
     initialDelaySeconds: 15
     periodSeconds: 30
@@ -226,7 +228,8 @@ probes:
     initialDelaySeconds: 5
     periodSeconds: 5
     timeoutSeconds: 5
-    # -- 5 minutes: aio runs initdb, migrations and (first boot) the SQLite import before serving
+    # -- 5 minutes for the web server to answer once the migration step is done (the migration itself, including a long
+    # first-boot SQLite import, does not count against this)
     failureThreshold: 60
   # bot / scheduler / stats (exec: pgrep -f dist/<process>.js)
   worker:
@@ -249,6 +252,16 @@ metrics:
     scrapeTimeout: 10s
     # -- Additional labels for ServiceMonitor (e.g. for Prometheus selector)
     labels: {}
+    # Needed when ADMIN_PASSWORD is set: /api/metrics then requires a session or `Authorization: Bearer <METRICS_TOKEN>`.
+    # Put METRICS_TOKEN (any long random string) in the app Secret (`secret` or `existingSecret`) so the web pods know it;
+    # Prometheus reads the same key from that Secret. The token grants /api/metrics only.
+    authorization:
+      # -- Send Authorization: Bearer <token> with every scrape
+      enabled: false
+      # -- Secret holding the token (default: the app Secret, i.e. existingSecret or the chart-managed one)
+      secretName: ""
+      # -- Key inside that Secret
+      key: METRICS_TOKEN
 
   grafana:
     # -- Create a ConfigMap with the Grafana dashboard JSON

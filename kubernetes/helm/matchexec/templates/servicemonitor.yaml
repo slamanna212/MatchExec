@@ -17,4 +17,14 @@ spec:
       path: /api/metrics
       interval: {{ .Values.metrics.serviceMonitor.interval }}
       scrapeTimeout: {{ .Values.metrics.serviceMonitor.scrapeTimeout }}
+      {{- with .Values.metrics.serviceMonitor.authorization }}
+      {{- if .enabled }}
+      {{- /* Authorization: Bearer <METRICS_TOKEN>; the web pods read the same key from the app Secret (envFrom). */}}
+      authorization:
+        type: Bearer
+        credentials:
+          name: {{ .secretName | default ($.Values.existingSecret | default (include "matchexec.fullname" $)) }}
+          key: {{ .key | default "METRICS_TOKEN" }}
+      {{- end }}
+      {{- end }}
 {{- end }}

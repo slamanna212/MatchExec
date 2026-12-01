@@ -34,3 +34,14 @@ describe('GET /api/health', () => {
     expect((r as unknown as { rows: unknown[] }).rows).toHaveLength(1);
   });
 });
+
+describe('GET /api/health/live', () => {
+  it('answers 200 without touching the database', async () => {
+    const spy = vi.spyOn(getPgTestDb(), 'execute').mockRejectedValue(new Error('database down'));
+    const res = await appRequest('/api/health/live');
+    expect(spy).not.toHaveBeenCalled();
+    spy.mockRestore();
+    expect(res.status).toBe(200);
+    expect(res.data).toMatchObject({ status: 'alive', degraded: false });
+  });
+});

@@ -27,6 +27,9 @@ function heartbeatStatus(value: string): ServiceStatus {
 const NO_HEARTBEAT: ServiceStatus = { status: 'down', message: 'No heartbeat recorded yet' };
 
 export const health = new Hono()
+  // Liveness: the web process is up and answering. Never touches the database and stays 200 in degraded mode, so a
+  // database outage or a failed migration does not get the container restarted (Kubernetes liveness / startup probes).
+  .get('/live', (c) => c.json({ status: 'alive', degraded: isDegraded(), timestamp: new Date().toISOString() }))
   .get('/', async (c) => {
     if (isDegraded()) {
       return c.json({ status: 'degraded', timestamp: new Date().toISOString(), error: 'Database migration failed; see the web UI for details' }, 503);

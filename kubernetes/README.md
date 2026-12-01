@@ -49,9 +49,12 @@ All options are set via `--set` flags or a custom `values.yaml` file.
 | `database.existingSecret` | `""` | split: existing Secret holding the URL (preferred) |
 | `database.existingSecretKey` | `DATABASE_URL` | key inside `existingSecret` (CloudNativePG: `uri`) |
 | `puid` / `pgid` | `1001` | user the app (and embedded Postgres in aio) runs as inside the container |
-| `timezone` | `UTC` | `TZ` (auto-backup schedule uses it) |
 
 `split` fails to render without `database.url` or `database.existingSecret`.
+
+There is no timezone setting: every pod runs with `TZ=UTC`, because MatchExec stores and schedules everything in UTC
+(scheduler crons, reminders, match starts, auto-backups); the browser shows times in the viewer's local zone. A non-UTC
+`timezone` or `env.TZ` fails the render.
 
 ### Components
 
@@ -84,8 +87,8 @@ The image's init system (s6-overlay) must start as **root**: it creates/chowns `
 
 | Key | Default | Description |
 |-----|---------|-------------|
-| `image.repository` | `matchexec` | Container image repository |
-| `image.tag` | Chart `appVersion` | Image tag |
+| `image.repository` | `ghcr.io/slamanna212/matchexec` | Container image repository |
+| `image.tag` | `v` + Chart `appVersion` | Image tag (release tags are `vX.Y.Z`) |
 | `image.pullPolicy` | `IfNotPresent` | Image pull policy |
 | `imagePullSecrets` | `[]` | Pull secrets for private registries |
 
@@ -113,6 +116,10 @@ existingSecret: "my-matchexec-secret"
 The referenced Secret must exist before installing the chart (e.g. created via Sealed Secrets or External Secrets Operator). All keys in the Secret are mounted as environment variables.
 
 > `existingSecret` takes precedence — `secret` is ignored when it is set.
+
+Pods are restarted automatically when `secret.*` or `database.url` change (`checksum/*` pod annotations). Secrets managed
+outside the chart (`existingSecret`, `database.existingSecret`) are not tracked: after changing one, run
+`kubectl rollout restart deployment -l app.kubernetes.io/instance=<release>`.
 
 **Non-sensitive config** can be passed via `env`:
 ```yaml
@@ -147,6 +154,17 @@ With `ingress.enabled: true` the chart sets `TRUST_PROXY=true`, so the web pods 
 controller's `X-Forwarded-For` (login rate limiting) and accept its `X-Forwarded-Host` (cross-site request check). Override
 it with `env.TRUST_PROXY` (for example `"2"` when a load balancer sits in front of the ingress controller, or `"false"`).
 
+**Request body size:** the app accepts up to 2 MB for JSON, 5 MB event images, 10 MB scorecard screenshots and 100 MB
+backup restores (`MATCHEXEC_RESTORE_MAX_MB`), each plus about 2 MB of multipart overhead. Many ingress controllers default to less (ingress-nginx:
+1 MB), which answers `413 Request Entity Too Large`. Raise the limit on the Ingress:
+
+```yaml
+ingress:
+  annotations:
+    nginx.ingress.kubernetes.io/proxy-body-size: "110m"   # ingress-nginx
+    # Traefik: attach a Buffering middleware with maxRequestBodyBytes: 115343360
+```
+
 Example with cert-manager:
 ```yaml
 ingress:
@@ -175,6 +193,9 @@ ingress:
 | `metrics.serviceMonitor.interval` | `30s` | Scrape interval |
 | `metrics.serviceMonitor.scrapeTimeout` | `10s` | Scrape timeout |
 | `metrics.serviceMonitor.labels` | `{}` | Labels to match your Prometheus selector |
+| `metrics.serviceMonitor.authorization.enabled` | `false` | Scrape with `Authorization: Bearer <METRICS_TOKEN>` (needed when `ADMIN_PASSWORD` is set) |
+| `metrics.serviceMonitor.authorization.secretName` | app Secret | Secret holding the token (default: `existingSecret` or the chart-managed Secret) |
+| `metrics.serviceMonitor.authorization.key` | `METRICS_TOKEN` | Key inside that Secret |
 
 ```yaml
 metrics:
@@ -182,6 +203,21 @@ metrics:
     enabled: true
     labels:
       release: kube-prometheus-stack
+```
+
+With `ADMIN_PASSWORD` set, `/api/metrics` needs a session like the rest of the API, so Prometheus would get `401`. Set
+`METRICS_TOKEN` (any long random string) in the app Secret: the web pods read it, and the ServiceMonitor sends it from the
+same Secret. The token unlocks `GET /api/metrics` only.
+
+```yaml
+secret:
+  ADMIN_PASSWORD: "..."
+  METRICS_TOKEN: "a-long-random-string"
+metrics:
+  serviceMonitor:
+    enabled: true
+    authorization:
+      enabled: true
 ```
 
 **Grafana dashboard:**
@@ -201,21 +237,25 @@ metrics:
 
 | Key | Default | Description |
 |-----|---------|-------------|
-| `nodeSelector` | `{}` | Node selector |
-| `tolerations` | `[]` | Tolerations |
-| `affinity` | `{}` | Affinity rules |
-| `podAnnotations` | `{}` | Pod annotations |
-| `terminationGracePeriodSeconds` | `30` | Seconds to wait for graceful shutdown |
-
-### Scheduling
-
-| Key | Default | Description |
-|-----|---------|-------------|
 | `nodeSelector` | `{}` | Node selector (all pods) |
 | `tolerations` | `[]` | Tolerations |
 | `affinity` | `{}` | Affinity rules |
 | `podAnnotations` | `{}` | Pod annotations |
 | `terminationGracePeriodSeconds` | `30` | split pods (aio: `aio.terminationGracePeriodSeconds`, 60) |
+
+### Health probes
+
+| Probe | aio | split `web` | `bot` / `scheduler` / `stats` |
+|---|---|---|---|
+| startup + liveness | exec `/etc/matchexec/probe-live` | exec `/etc/matchexec/probe-live` | exec `pgrep -f dist/<process>.js` |
+| readiness | `GET /api/health/live` | `GET /api/health` | none (no Service) |
+
+`probe-live` passes while the container's own migration step is running (embedded Postgres initdb, migrations, a
+first-boot SQLite import of any length), then asks `GET /api/health/live`. That endpoint never touches the database and
+answers 200 in degraded mode, so a database hiccup or a failed migration never gets the container restarted. In aio the
+pod stays Ready in degraded mode, so the loading screen can show the migration error; fix the cause and delete the pod to
+retry. In split, readiness uses `/api/health` (database connectivity) so traffic moves away from a web pod that lost the
+database. Timings are under `probes.*`; `probes.startup` (default 5 minutes) only counts once the migration step is done.
 
 ## CloudNativePG example
 
@@ -252,7 +292,7 @@ The Secret must be in the release's namespace. With another operator or a manage
 ## Upgrading
 
 ```bash
-helm upgrade matchexec ./helm/matchexec --reuse-values --set image.tag=0.9.0
+helm upgrade matchexec ./helm/matchexec --reuse-values --set image.tag=v0.9.0
 ```
 
 - `aio` (`Recreate`): brief downtime while the old pod stops (Postgres gets a fast, clean shutdown) and the new one migrates.

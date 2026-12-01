@@ -27,6 +27,9 @@ describe('degraded mode (failed migration in the all-in-one container)', () => {
     const health = await appRequest('/api/health');
     expect(health.status).toBe(503);
     expect(health.data).toMatchObject({ status: 'degraded' });
+    const live = await appRequest('/api/health/live');
+    expect(live.status).toBe(200);
+    expect(live.data).toMatchObject({ status: 'alive', degraded: true });
     const games = await appRequest('/api/games');
     expect(games.status).toBe(503);
     expect(games.data).toMatchObject({ degraded: true });

@@ -22,6 +22,8 @@ for ((i=0; i<120; i++)); do
   sleep 1
 done
 [[ "$ready" == true ]]
+# Kubernetes liveness / startup probe (chart): migrate has finished, so it must reach /api/health/live.
+docker exec "$app" /etc/matchexec/probe-live
 
 # Linked assets remain identical at browser and bot paths; native modules load on this architecture.
 docker exec "$app" node -e '

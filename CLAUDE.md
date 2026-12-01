@@ -136,7 +136,7 @@ Data layout under `/app/app_data`: `postgres/` (PGDATA, `chmod 0700` enforced on
 - **Embedded Postgres**: initdb on first boot (`--username=abc`, builtin `C.UTF-8` collation, data checksums), Unix socket only, URL `postgresql://abc@/matchexec?host=/run/postgresql`. Tuned with `PG_SHARED_BUFFERS` (default 128MB), `PG_MAX_CONNECTIONS` (default 50), `PG_EFFECTIVE_CACHE_SIZE` (default 1GB) and `PG_RANDOM_PAGE_COST` (default 1.1, SSD); `jit = off`; `pg_stat_statements` is preloaded (`postgresql18-contrib`) and `track_io_timing` is on. The container refuses to start if `PG_VERSION` is a different major than the image (see `docs/postgres-major-upgrade.md`); there is no automatic `pg_upgrade`.
 - **Shutdown**: apps stop first, then Postgres gets SIGINT (fast shutdown). `S6_SERVICES_GRACETIME=8000`, `S6_KILL_GRACETIME=1500`; use `--stop-timeout 30`.
 - **Degraded mode**: when `migrate` fails in a multi-service container (for example the SQLite import preflight found problems), the container keeps running, `web` starts with `MATCHEXEC_DEGRADED=true` (`src/server/middleware/degraded.ts`), serves the SPA and `/api/db-status` with the error, `/api/health` returns 503, everything else under `/api` and `/uploads` returns 503. The next start retries. A migrate-only container (`MATCHEXEC_SERVICES=migrate`, the Helm Job) fails hard with exit code 1.
-- **Healthcheck**: `/api/health` (includes DB connectivity), start period 180 s.
+- **Healthcheck**: `/api/health` (includes DB connectivity), start period 180 s. `/api/health/live` is liveness only (no DB, 200 in degraded mode); the Helm chart's liveness / startup probes run `/etc/matchexec/probe-live` (`s6-overlay/matchexec/`), which passes while the migrate oneshot is still running and then asks `/api/health/live`. The chart always runs with `TZ=UTC` (a non-UTC `timezone` / `env.TZ` fails the render).
 - **BIND_HOST**: interface the web server binds to (default `0.0.0.0`). `HOSTNAME` is not used (Kubernetes sets it to the pod name).
 - **Users**: PUID/PGID (default 1001) own the data; embedded Postgres runs as that user. The image starts as root because s6 needs it, then services drop to `abc`.
 - **Kubernetes**: see `kubernetes/README.md` (Helm chart in `kubernetes/helm/matchexec`, `mode: aio | split`).
@@ -284,6 +284,7 @@ Independent of auth: `csrfGuard` refuses cross-origin writes to `/api/*` (`Sec-F
 - `AUTH_SECRET` - cookie signing secret (default: hash of password)
 - `AUTH_SESSION_DAYS` - session lifetime (default 7)
 - `INTERNAL_API_TOKEN` - sent as `x-internal-token` by bot/scheduler when calling the web API (default: derived from the secret)
+- `METRICS_TOKEN` - `Authorization: Bearer <token>` unlocks `GET /api/metrics` (and nothing else) for Prometheus while auth is on
 - `TRUST_PROXY` - `true` (one proxy) or a hop count: read the client IP from `X-Forwarded-For` (rate limits) and accept `X-Forwarded-Host` (CSRF check). Unset, the TCP peer address is used and forwarded headers are ignored. The Helm chart sets it when its Ingress is enabled.
 
 ## Key Features
@@ -357,7 +358,7 @@ Hono routers in `src/server/routes/`, mounted in `src/server/app.ts`:
 - Match management (CRUD, participants, games, scoring, transitions, scorecards, stats)
 - Tournament operations (brackets, teams, matches, standings)
 - Series, game data (modes, maps), channel management, settings (incl. backup/restore), feed, uploads
-- Health (`/api/health`, `/api/health/ready`), `/api/db-status`, `/api/metrics` (Prometheus), `/api/version`
+- Health (`/api/health`, `/api/health/live`, `/api/health/ready`), `/api/db-status`, `/api/metrics` (Prometheus), `/api/version`
 - `AppType` is exported from `app.ts` for typed clients; pages use `fetch`
 
 ### UI Features

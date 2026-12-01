@@ -9,7 +9,7 @@ import {
 
 setupPgTestFile();
 
-const ENV_KEYS = ['ADMIN_PASSWORD', 'AUTH_SECRET', 'AUTH_SESSION_DAYS', 'INTERNAL_API_TOKEN'] as const;
+const ENV_KEYS = ['ADMIN_PASSWORD', 'AUTH_SECRET', 'AUTH_SESSION_DAYS', 'INTERNAL_API_TOKEN', 'METRICS_TOKEN'] as const;
 let saved: Record<string, string | undefined>;
 
 beforeEach(() => {
@@ -137,5 +137,24 @@ describe('auth enabled', () => {
     process.env.INTERNAL_API_TOKEN = 'explicit-token';
     res = await app.request(PROTECTED, { headers: { [INTERNAL_TOKEN_HEADER]: 'explicit-token' } });
     expect(res.status).toBe(404);
+  });
+
+  describe('METRICS_TOKEN', () => {
+    const bearer = (token: string) => ({ headers: { authorization: `Bearer ${token}` } });
+
+    it('needs a session for /api/metrics when METRICS_TOKEN is unset', async () => {
+      expect((await app.request('/api/metrics', bearer('anything'))).status).toBe(401);
+    });
+
+    it('lets a matching bearer token read /api/metrics and nothing else', async () => {
+      process.env.METRICS_TOKEN = 'scrape-me';
+      const ok = await app.request('/api/metrics', bearer('scrape-me'));
+      expect(ok.status).toBe(200);
+      expect(await ok.text()).toContain('matchexec_uptime_seconds');
+      expect((await app.request('/api/metrics', bearer('wrong'))).status).toBe(401);
+      expect((await app.request('/api/metrics')).status).toBe(401);
+      expect((await app.request(PROTECTED, bearer('scrape-me'))).status).toBe(401);
+      expect((await app.request('/api/metrics', { method: 'POST', ...bearer('scrape-me') })).status).toBe(401);
+    });
   });
 });

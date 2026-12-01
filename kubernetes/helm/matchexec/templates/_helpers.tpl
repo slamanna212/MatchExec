@@ -66,6 +66,17 @@ Validate values; fails the render with a readable message.
 {{- if and (eq .Values.mode "split") (not .Values.database.url) (not .Values.database.existingSecret) }}
 {{- fail "mode=split needs an external Postgres: set database.url or database.existingSecret (key DATABASE_URL, or database.existingSecretKey)" }}
 {{- end }}
+{{- /* MatchExec stores and schedules everything in UTC (crons, reminders, match start); the container must run with TZ=UTC. */}}
+{{- if and (hasKey .Values "timezone") (ne (toString .Values.timezone) "UTC") }}
+{{- fail (printf "timezone %q is not supported: MatchExec always runs in UTC (the browser shows local times). Remove the timezone value." (toString .Values.timezone)) }}
+{{- end }}
+{{- if and (hasKey .Values.env "TZ") (ne (toString (get .Values.env "TZ")) "UTC") }}
+{{- fail (printf "env.TZ %q is not supported: MatchExec always runs in UTC. Remove env.TZ." (toString (get .Values.env "TZ"))) }}
+{{- end }}
+{{- $auth := .Values.metrics.serviceMonitor.authorization }}
+{{- if and .Values.metrics.serviceMonitor.enabled $auth.enabled (not $auth.secretName) (not .Values.existingSecret) (not (hasKey .Values.secret ($auth.key | default "METRICS_TOKEN"))) }}
+{{- fail (printf "metrics.serviceMonitor.authorization.enabled needs the token: add secret.%s, or set existingSecret / metrics.serviceMonitor.authorization.secretName to a Secret holding it" ($auth.key | default "METRICS_TOKEN")) }}
+{{- end }}
 {{- end }}
 
 {{/*
@@ -104,7 +115,7 @@ Env vars shared by every MatchExec container. Call with (dict "ctx" . "services"
 - name: NODE_ENV
   value: "production"
 - name: TZ
-  value: {{ .ctx.Values.timezone | quote }}
+  value: "UTC"
 - name: PUID
   value: {{ .ctx.Values.puid | quote }}
 - name: PGID
@@ -121,8 +132,10 @@ Env vars shared by every MatchExec container. Call with (dict "ctx" . "services"
   value: "true"
 {{- end }}
 {{- range $key, $value := .ctx.Values.env }}
+{{- if ne $key "TZ" }}
 - name: {{ $key }}
   value: {{ $value | quote }}
+{{- end }}
 {{- end }}
 {{- end }}
 
@@ -134,6 +147,27 @@ envFrom for the application secret (Discord token etc.).
 envFrom:
   - secretRef:
       name: {{ .Values.existingSecret | default (include "matchexec.fullname" .) }}
+{{- end }}
+{{- end }}
+
+{{/*
+Pod annotations: podAnnotations plus checksums of the chart-managed Secrets, so changing secret.* or database.url rolls
+the pods (env vars from a Secret are only read at container start). Secrets managed outside the chart (existingSecret,
+database.existingSecret) cannot be tracked here; restart the Deployments yourself after changing them.
+*/}}
+{{- define "matchexec.podAnnotations" -}}
+{{- $a := dict }}
+{{- if and (not .Values.existingSecret) .Values.secret }}
+{{- $_ := set $a "checksum/secret" (toJson .Values.secret | sha256sum) }}
+{{- end }}
+{{- if and (eq .Values.mode "split") (not .Values.database.existingSecret) .Values.database.url }}
+{{- $_ := set $a "checksum/database" (.Values.database.url | sha256sum) }}
+{{- end }}
+{{- with .Values.podAnnotations }}
+{{- $a = merge (deepCopy .) $a }}
+{{- end }}
+{{- if $a }}
+{{- toYaml $a }}
 {{- end }}
 {{- end }}
 
@@ -156,29 +190,32 @@ affinity:
 {{- end }}
 
 {{/*
-HTTP probes (web / aio).
+Probes for the pods that serve HTTP (web / aio).
+- liveness + startup: /etc/matchexec/probe-live. Passes while the in-container migrate step (initdb, migrations, a long
+  first-boot SQLite import) is still running, then asks /api/health/live, which never touches the database and stays 200 in
+  degraded mode. A database outage or a failed migration therefore never gets the container restarted.
+- readiness: aio -> /api/health/live (single pod: it must stay reachable in degraded mode so the loading screen can show the
+  migration error); split -> /api/health (database connectivity; traffic moves away from a web pod that lost the database).
 */}}
 {{- define "matchexec.httpProbes" -}}
 livenessProbe:
-  httpGet:
-    path: /api/health
-    port: http
+  exec:
+    command: ["/etc/matchexec/probe-live"]
   initialDelaySeconds: {{ .Values.probes.liveness.initialDelaySeconds }}
   periodSeconds: {{ .Values.probes.liveness.periodSeconds }}
   timeoutSeconds: {{ .Values.probes.liveness.timeoutSeconds }}
   failureThreshold: {{ .Values.probes.liveness.failureThreshold }}
 readinessProbe:
   httpGet:
-    path: /api/health
+    path: {{ if eq .Values.mode "aio" }}/api/health/live{{ else }}/api/health{{ end }}
     port: http
   initialDelaySeconds: {{ .Values.probes.readiness.initialDelaySeconds }}
   periodSeconds: {{ .Values.probes.readiness.periodSeconds }}
   timeoutSeconds: {{ .Values.probes.readiness.timeoutSeconds }}
   failureThreshold: {{ .Values.probes.readiness.failureThreshold }}
 startupProbe:
-  httpGet:
-    path: /api/health
-    port: http
+  exec:
+    command: ["/etc/matchexec/probe-live"]
   initialDelaySeconds: {{ .Values.probes.startup.initialDelaySeconds }}
   periodSeconds: {{ .Values.probes.startup.periodSeconds }}
   timeoutSeconds: {{ .Values.probes.startup.timeoutSeconds }}
@@ -244,9 +281,10 @@ spec:
     metadata:
       labels:
         {{- include "matchexec.selectorLabels" (dict "ctx" $ctx "component" .component) | nindent 8 }}
-      {{- with $ctx.Values.podAnnotations }}
+      {{- $annotations := include "matchexec.podAnnotations" $ctx }}
+      {{- if $annotations }}
       annotations:
-        {{- toYaml . | nindent 8 }}
+        {{- $annotations | nindent 8 }}
       {{- end }}
     spec:
       {{- with $ctx.Values.imagePullSecrets }}
