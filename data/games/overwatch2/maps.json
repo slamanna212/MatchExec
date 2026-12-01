@@ -56,6 +56,13 @@
       "thumbnailUrl": "/public/assets/games/overwatch2/maps/watchpoint-gibraltar.webp"
     },
     {
+      "id": "watchpoint-grimsvotn",
+      "name": "Watchpoint: Grímsvötn",
+      "type": "Escort",
+      "location": "Vatnajökull National Park, Iceland",
+      "thumbnailUrl": "/public/assets/games/overwatch2/maps/watchpoint-grimsvotn.webp"
+    },
+    {
       "id": "blizzard-world",
       "name": "Blizzard World",
       "type": "Hybrid",
