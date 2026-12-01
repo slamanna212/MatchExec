@@ -20,7 +20,7 @@ One codebase, one Docker image, several processes. `MATCHEXEC_SERVICES` selects 
 5. **Stats processor** (`processes/stats-processor/`): scorecard image extraction (AI providers) and stat image generation.
 6. **Migrator** (`lib/db/migrate-cli.ts`, bundle `dist/migrate.js`): oneshot. Applies Drizzle migrations, imports a legacy SQLite database if one is found, seeds game data.
 
-Every non-migrate process waits for the schema (`waitForSchema` / `waitForSystemReady`) before it starts, so start order does not matter. The bot and scheduler take a Postgres advisory-lock leader guard (`lib/db/leader.ts`) and exit if another instance holds it, so they are always exactly one replica.
+Every non-migrate process waits for the schema (`waitForSchema` / `waitForSystemReady`) before it starts, so start order does not matter. The bot and scheduler take a Postgres advisory-lock leader guard (`lib/db/leader.ts`) and exit if another instance holds it, so they are always exactly one replica. The stats processor has no leader lock (queue claims use `SKIP LOCKED`), so it can run several replicas (Helm `stats.replicas`, default 1).
 
 ### Services and `MATCHEXEC_SERVICES`
 

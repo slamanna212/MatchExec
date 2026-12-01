@@ -245,12 +245,14 @@ startupProbe:
 {{/*
 One MatchExec Deployment. Call with
   (dict "ctx" . "component" "bot" "cfg" .Values.bot "services" "bot" "process" "discord-bot")
-component aio and web serve HTTP; bot, scheduler and stats are singletons (Recreate, 1 replica).
+component aio and web serve HTTP. web and stats scale (replicas, RollingUpdate); aio, bot and scheduler are singletons
+(Recreate, 1 replica): aio owns its RWO data volume, bot and scheduler hold a Postgres leader lock.
 */}}
 {{- define "matchexec.deployment" -}}
 {{- $ctx := .ctx -}}
 {{- $http := or (eq .component "aio") (eq .component "web") -}}
 {{- $split := eq $ctx.Values.mode "split" -}}
+{{- $scalable := or (eq .component "web") (eq .component "stats") -}}
 {{- /* split: web (manual backups, restore, listing) and scheduler (auto-backups) share one backups PVC. */}}
 {{- $backups := and $split $ctx.Values.backups.persistence.enabled (or (eq .component "web") (eq .component "scheduler")) -}}
 apiVersion: apps/v1
@@ -260,8 +262,8 @@ metadata:
   labels:
     {{- include "matchexec.labels" (dict "ctx" $ctx "component" .component) | nindent 4 }}
 spec:
-  {{- if eq .component "web" }}
-  replicas: {{ .cfg.replicas }}
+  {{- if $scalable }}
+  replicas: {{ .cfg.replicas | default 1 }}
   strategy:
     type: {{ .cfg.strategy | default "RollingUpdate" }}
     {{- if eq (.cfg.strategy | default "RollingUpdate") "RollingUpdate" }}

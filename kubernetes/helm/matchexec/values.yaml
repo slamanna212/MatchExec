@@ -143,7 +143,8 @@ web:
       memory: 1Gi
       ephemeral-storage: 500Mi
 
-# bot and scheduler are ALWAYS exactly one replica with strategy Recreate (no replicas key on purpose).
+# bot and scheduler are ALWAYS exactly one replica with strategy Recreate (no replicas key on purpose): each holds a
+# Postgres leader lock and a second copy would exit.
 bot:
   enabled: true
   resources:
@@ -168,6 +169,13 @@ scheduler:
 
 stats:
   enabled: true
+  # -- Stats processor replicas (split mode). It reads scorecard screenshots with the configured AI provider and renders
+  # stat images, one job at a time per replica. 1 is plenty for most communities; raise it if scorecards queue up after
+  # busy match nights. Replicas share the queues safely (jobs are claimed with FOR UPDATE SKIP LOCKED). Each replica makes
+  # its own AI provider requests, so keep your provider's rate limits in mind.
+  replicas: 1
+  # -- RollingUpdate or Recreate
+  strategy: RollingUpdate
   resources:
     requests:
       cpu: 50m
@@ -198,10 +206,12 @@ migrations:
 backups:
   persistence:
     # -- split mode: PVC at /app/app_data/backups shared by the web pods (Settings > Backup/Restore:
-    # manual backups, listing, restore) and the scheduler (auto-backups). Without it every pod writes
-    # backups to its own ephemeral disk: the UI cannot see auto-backups and manual backups vanish on restart.
-    # aio mode keeps backups on the aio PVC.
-    enabled: false
+    # manual backups, listing, restore) and the scheduler (auto-backups). aio mode keeps backups on the aio PVC.
+    # It needs a ReadWriteMany storage class (see accessMode). If your cluster has none, the PVC stays Pending and so do
+    # the web and scheduler pods: set enabled: false (or accessMode: ReadWriteOnce on a single-node cluster). Disabled,
+    # every pod writes backups to its own ephemeral disk: the UI cannot see auto-backups, manual backups vanish on restart,
+    # and a large dump can get a pod evicted (ephemeral-storage limit). Rely on your database's own backups then.
+    enabled: true
     existingClaim: ""
     storageClass: ""
     # -- Several pods mount it at once, so it needs ReadWriteMany (NFS, CephFS, Longhorn RWX, EFS, Azure Files, ...).

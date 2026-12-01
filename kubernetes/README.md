@@ -6,8 +6,8 @@ MatchExec is deployed to Kubernetes via a Helm chart located at `helm/matchexec/
 |---|---|---|
 | Pods | one Deployment, one PVC | four Deployments (`web`, `bot`, `scheduler`, `stats`) + a migration Job |
 | Postgres | embedded Postgres 18 inside the pod (`MATCHEXEC_SERVICES=all`, no `DATABASE_URL`) | external (CloudNativePG, managed, ...): `database.url` or `database.existingSecret` |
-| Storage | PVC at `/app/app_data` holds `postgres/` (PGDATA) and `backups/` | no PVC required (uploads live in Postgres); optional backups PVC shared by `web` and `scheduler` (ReadWriteMany) |
-| Strategy | `Recreate`, 1 replica | `web`: N replicas, `RollingUpdate`; `bot`, `scheduler`, `stats`: exactly 1 replica, `Recreate` |
+| Storage | PVC at `/app/app_data` holds `postgres/` (PGDATA) and `backups/` | no PVC required (uploads live in Postgres); a backups PVC shared by `web` and `scheduler` (ReadWriteMany, on by default) |
+| Strategy | `Recreate`, 1 replica | `web`: N replicas, `RollingUpdate`; `stats`: 1 replica by default, scalable, `RollingUpdate`; `bot`, `scheduler`: exactly 1 replica, `Recreate` |
 
 There is no bundled Postgres sub-chart: bring your own database for `split`.
 
@@ -66,11 +66,48 @@ There is no timezone setting: every pod runs with `TZ=UTC`, because MatchExec st
 | `web.replicas` | `2` | web replicas (stateless; the rate limiter is per replica) |
 | `web.strategy` | `RollingUpdate` | `RollingUpdate` or `Recreate` |
 | `bot.enabled`, `scheduler.enabled`, `stats.enabled` | `true` | disable a component (e.g. no Discord) |
-| `bot.*`, `scheduler.*`, `stats.*`, `web.*`, `migrations.resources` | see values.yaml | `resources` per component. Bot and scheduler have no `replicas`: they are always 1 replica with `Recreate` |
+| `stats.replicas` | `1` | stats processor replicas (see [Scaling the stats processor](#scaling-the-stats-processor)) |
+| `stats.strategy` | `RollingUpdate` | `RollingUpdate` or `Recreate` |
+| `bot.*`, `scheduler.*`, `stats.*`, `web.*`, `migrations.resources` | see values.yaml | `resources` per component. Bot and scheduler have no `replicas`: they are always 1 replica with `Recreate` (each holds a Postgres leader lock) |
 | `migrations.job` | `true` | run migrations in a Helm `pre-install,pre-upgrade` hook Job (`MATCHEXEC_SERVICES=migrate`). `false`: the web pods migrate at start, the other services wait for the schema |
 | `migrations.backoffLimit` / `activeDeadlineSeconds` | `3` / `1800` | Job retry / time limits |
 | `migrations.skipPreUpgradeDump` | `true` | skip the migrator's pre-upgrade `pg_dump` (the Job disk is ephemeral; use your database's own backups) |
-| `backups.persistence.*` | disabled, `ReadWriteMany`, `5Gi` | split: PVC at `/app/app_data/backups` (`MATCHEXEC_BACKUP_DIR` is set) mounted on the `web` pods (Settings > Backup/Restore: manual backups, listing, restore) and the `scheduler` (auto-backups). Several pods mount it, so it needs a ReadWriteMany storage class; `ReadWriteOnce` only works when they all run on one node, `ReadWriteOncePod` is refused. Disabled, each pod keeps backups on its own ephemeral disk. `existingClaim`, `storageClass`, `accessMode`, `size`, `keep` |
+| `backups.persistence.*` | enabled, `ReadWriteMany`, `5Gi` | split: PVC at `/app/app_data/backups` (`MATCHEXEC_BACKUP_DIR` is set) mounted on the `web` pods (Settings > Backup/Restore: manual backups, listing, restore) and the `scheduler` (auto-backups). Several pods mount it, so it needs a ReadWriteMany storage class; `ReadWriteOnce` only works when they all run on one node, `ReadWriteOncePod` is refused. See [Backups volume (split)](#backups-volume-split) for clusters without ReadWriteMany storage. `existingClaim`, `storageClass`, `accessMode`, `size`, `keep` |
+
+#### Backups volume (split)
+
+In `split` mode the chart creates a backups PVC by default and mounts it at `/app/app_data/backups` on every `web` pod and
+the `scheduler`, so Settings > Backup/Restore sees the scheduler's automatic backups and manual backups survive restarts.
+Because several pods mount it at once it needs a **ReadWriteMany** storage class (NFS, CephFS, Longhorn RWX, EFS, Azure
+Files, ...). Point `backups.persistence.storageClass` at one if it is not your default.
+
+If your cluster has no RWX storage, the PVC stays `Pending` and so do the web and scheduler pods. Then either:
+
+- single-node cluster: `backups.persistence.accessMode: ReadWriteOnce` (every pod lands on the one node), or
+- disable it: `backups.persistence.enabled: false`. Each pod then writes backups to its own ephemeral disk: the UI cannot
+  list the scheduler's auto-backups, manual backups are lost when the pod restarts, and a large dump can get the pod
+  evicted (`ephemeral-storage` limit). Rely on your database's own backups instead (e.g. CloudNativePG's).
+
+```yaml
+backups:
+  persistence:
+    enabled: false
+```
+
+#### Scaling the stats processor
+
+The stats processor reads scorecard screenshots with the configured AI provider and renders the stat images. One
+replica handles one job per queue at a time, which is all most communities need. If scorecards queue up after busy match
+nights, run more:
+
+```yaml
+stats:
+  replicas: 3
+```
+
+Replicas share the queues safely (each job is claimed with `FOR UPDATE SKIP LOCKED`, so no job runs twice) and each
+registers its own heartbeat for restore coordination. Every replica sends its own AI provider requests, so stay within
+your provider's rate limits. `bot` and `scheduler` cannot be scaled.
 
 The failed migration Job is kept (hook-delete-policy removes it only on success) so you can read its logs:
 `kubectl logs job/<release>-matchexec-migrate`. A failing migration stops `helm upgrade` before any Deployment is touched.
@@ -296,7 +333,7 @@ helm upgrade matchexec ./helm/matchexec --reuse-values --set image.tag=v0.9.0
 ```
 
 - `aio` (`Recreate`): brief downtime while the old pod stops (Postgres gets a fast, clean shutdown) and the new one migrates.
-- `split`: the migration Job runs first; web rolls with zero unavailable, bot/scheduler/stats restart (`Recreate`).
+- `split`: the migration Job runs first; web and stats roll with zero unavailable, bot/scheduler restart (`Recreate`).
 - A Postgres **major** change of the embedded database (aio) is refused by the container with instructions; see [`docs/postgres-major-upgrade.md`](../docs/postgres-major-upgrade.md).
 
 ## Migrating from the SQLite chart (v0.8.x and earlier)
