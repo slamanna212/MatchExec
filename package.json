@@ -65,7 +65,7 @@
     "@napi-rs/canvas": "1.0.13",
     "@snazzah/davey": "0.1.12",
     "@tabler/icons-react": "3.49.0",
-    "@tailwindcss/vite": "^4.3.3",
+    "@tailwindcss/vite": "^4.3.5",
     "bufferutil": "4.1.0",
     "discord.js": "14.27.0",
     "drizzle-orm": "^0.45.4",
@@ -79,7 +79,7 @@
     "react-router": "^8.5.0",
     "recharts": "^3.10.1",
     "uuid": "14.0.3",
-    "vite": "^8.3.5"
+    "vite": "^8.3.8"
   },
   "devDependencies": {
     "@electric-sql/pglite": "^0.5.11",
