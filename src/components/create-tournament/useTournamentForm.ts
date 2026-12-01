@@ -1,5 +1,6 @@
 import { useState, useEffect } from 'react';
 import type { TournamentFormat } from '@/shared/types';
+import type { AnnouncementTime } from '../create-match/useMatchForm';
 
 export interface GameWithIcon {
   id: string;
@@ -29,9 +30,15 @@ export interface TournamentFormData {
   eventImageUrl?: string;
   preCreatedTeams?: string[];
   allowPlayerTeamSelection?: boolean;
+  allowDiscordTeamCreation?: boolean;
   allowMatchEditing?: boolean;
   statsEnabled?: boolean;
+  announcements?: AnnouncementTime[];
+  playerNotifications?: boolean;
+  livestreamLink?: string;
 }
+
+export type { AnnouncementTime };
 
 /**
  * Custom hook for managing tournament creation form state
@@ -58,8 +65,12 @@ export function useTournamentForm() {
       ruleset: 'casual',
       preCreatedTeams: [],
       allowPlayerTeamSelection: false,
+      allowDiscordTeamCreation: false,
       allowMatchEditing: true,
-      statsEnabled: false
+      statsEnabled: false,
+      announcements: [],
+      playerNotifications: true,
+      livestreamLink: '',
     };
   });
 
@@ -96,8 +107,12 @@ export function useTournamentForm() {
       ruleset: 'casual',
       preCreatedTeams: [],
       allowPlayerTeamSelection: false,
+      allowDiscordTeamCreation: false,
       allowMatchEditing: true,
-      statsEnabled: false
+      statsEnabled: false,
+      announcements: [],
+      playerNotifications: true,
+      livestreamLink: '',
     });
     sessionStorage.removeItem('tournamentFormData');
   };

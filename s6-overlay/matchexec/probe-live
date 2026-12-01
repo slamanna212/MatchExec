@@ -1,0 +1,12 @@
+#!/bin/sh
+# Liveness / startup probe for the containers that serve HTTP (Kubernetes aio and web pods).
+#
+# Healthy while the "migrate" oneshot is still running in this container (embedded Postgres initdb, Drizzle migrations,
+# a first-boot SQLite import that can take a long time): the web server only starts after it, and killing the container
+# mid-import would roll the import back and start it over on every restart. migrate writes migrate.exitcode when it is done
+# (also when it fails and the container continues in degraded mode).
+# Otherwise asks the web server's /api/health/live, which does not touch the database and stays 200 in degraded mode.
+if [ -e /run/matchexec/selected/migrate ] && [ ! -s /run/matchexec/migrate.exitcode ]; then
+    exit 0
+fi
+exec node /etc/matchexec/healthcheck.cjs /api/health/live

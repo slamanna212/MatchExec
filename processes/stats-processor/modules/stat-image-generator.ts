@@ -1,71 +1,71 @@
-// @ts-nocheck - Database method calls have complex typing issues
-import fs from 'fs';
-import path from 'path';
 import crypto from 'crypto';
 import { logger } from '../../../src/lib/logger/server';
 import type { GameStatDefinition } from '../../../shared/types';
+import { db as pgDb, type Executor } from '../../../lib/db';
+import { putBlob } from '../../../lib/storage';
+import { completeJob, failJob } from '../../../src/lib/discord-queues';
+import { getModeScoringType, listStatDefinitions } from '../../../src/lib/games';
+import { getMatch, lockMatch } from '../../../src/lib/matches';
+import { aggregateMatchStats, listStatImageRows, setStatImageUrl } from '../../../src/lib/stats';
+
+const HEX_COLOR = /^#[0-9a-f]{6}$/i;
+
+/**
+ * Pick a display color for a player's team. Teams 1/2 keep the classic
+ * blue/red; 3+ teams use their match_teams.team_color (when it is a valid hex).
+ */
+function resolveTeamColor(stat: { team_assignment?: unknown; team_color?: unknown }): string {
+  if (stat.team_assignment === 'blue') return '#5b9bd5';
+  if (stat.team_assignment === 'red') return '#e06c75';
+  if (typeof stat.team_color === 'string' && HEX_COLOR.test(stat.team_color)) return stat.team_color;
+  return '#8a6fd8';
+}
+
+const sideOf = (team: { team_order: number | null; is_reserve: boolean | null }): string | null =>
+  team.team_order === null ? null : team.is_reserve ? 'reserve' : team.team_order === 0 ? 'blue' : team.team_order === 1 ? 'red' : null;
 
 export class StatImageGenerator {
-  constructor(private db: unknown) {}
+  /** `ex` holds the stats tables, matches / participants and the stats_image_queue (tests inject their own). */
+  constructor(private ex: Executor = pgDb) {}
 
   async generateMatchStatImages(queueId: string, matchId: string): Promise<void> {
     try {
-      await this.db.run(
-        `UPDATE stats_image_queue SET status = 'processing', updated_at = CURRENT_TIMESTAMP WHERE id = ?`,
-        [queueId]
-      );
+      // The queue row was claimed (status 'processing') by the stats-processor before this call
 
-      // Aggregate stats first
-      await this.aggregateStats(matchId);
+      // Aggregate stats first (under the match lock, so it cannot interleave with a review's aggregation)
+      await this.ex.transaction(async (tx) => {
+        await lockMatch(tx, matchId);
+        await aggregateMatchStats(tx, matchId);
+      });
 
-      // Load aggregated stats
-      const matchStats = await this.db.all(
-        `SELECT mps.*, mp.username, mp.team_assignment
-         FROM match_player_stats mps
-         JOIN match_participants mp ON mp.id = mps.participant_id
-         WHERE mps.match_id = ?`,
-        [matchId]
-      );
+      // Load aggregated stats with each player's name and team
+      const matchStats = (await listStatImageRows(this.ex, matchId)).map((row) => ({
+        ...row,
+        team_assignment: sideOf(row),
+      })) as Array<Record<string, any>>;
 
-      if (!matchStats || matchStats.length === 0) {
-        await this.db.run(
-          `UPDATE stats_image_queue SET status = 'completed', updated_at = CURRENT_TIMESTAMP WHERE id = ?`,
-          [queueId]
-        );
+      if (matchStats.length === 0) {
+        await completeJob(this.ex, 'statsImage', queueId);
         return;
       }
 
-      // Load game stat definitions
-      const match = await this.db.get('SELECT game_id FROM matches WHERE id = ?', [matchId]);
-      const statDefs = match ? await this.db.all(
-        'SELECT * FROM game_stat_definitions WHERE game_id = ? ORDER BY sort_order',
-        [match.game_id]
-      ) as GameStatDefinition[] : [];
-
-      // Ensure output dir exists
-      const outputDir = path.join(process.cwd(), 'public', 'uploads', 'stats', matchId);
-      if (!fs.existsSync(outputDir)) {
-        fs.mkdirSync(outputDir, { recursive: true });
-      }
+      // Load game stat definitions + scoring_type (Normal shows a Team column;
+      // FFA/Position have no meaningful team_assignment, so that column and
+      // its blue/red coloring would be nonsensical for them).
+      const match = await getMatch(this.ex, matchId);
+      const scoringType: string = (match?.mode_id ? await getModeScoringType(this.ex, match.game_id, match.mode_id) : undefined) ?? 'Normal';
+      const statDefs = match ? await listStatDefinitions(this.ex, match.game_id) as GameStatDefinition[] : [];
 
       try {
         // Generate team stat image
-        const teamImagePath = await this.generateTeamStatImage(matchId, matchStats, statDefs, outputDir);
-        logger.debug(`🖼️ Generated team stat image: ${teamImagePath}`);
+        const teamImagePath = await this.generateTeamStatImage(matchId, matchStats, statDefs, scoringType);
+        logger.debug(`Generated team stat image: ${teamImagePath}`);
 
         // Generate individual player images
         for (const playerStat of matchStats) {
-          const playerImagePath = await this.generatePlayerStatImage(
-            matchId,
-            playerStat,
-            statDefs,
-            outputDir
-          );
+          const playerImagePath = await this.generatePlayerStatImage(matchId, playerStat, statDefs, scoringType);
           if (playerImagePath) {
-            await this.db.run(
-              `UPDATE match_player_stats SET stat_image_url = ? WHERE id = ?`,
-              [playerImagePath, playerStat.id]
-            );
+            await setStatImageUrl(this.ex, playerStat.id, playerImagePath);
           }
         }
       } catch (imageError) {
@@ -73,74 +73,39 @@ export class StatImageGenerator {
         // Don't fail — just mark as completed without images
       }
 
-      await this.db.run(
-        `UPDATE stats_image_queue SET status = 'completed', updated_at = CURRENT_TIMESTAMP WHERE id = ?`,
-        [queueId]
-      );
+      await completeJob(this.ex, 'statsImage', queueId);
 
-      logger.debug(`✅ Stat image generation completed for match ${matchId}`);
+      logger.debug(`Stat image generation completed for match ${matchId}`);
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
-      logger.error(`❌ Image generation failed for match ${matchId}:`, message);
-      await this.db.run(
-        `UPDATE stats_image_queue SET status = 'failed', error_message = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?`,
-        [message, queueId]
-      );
+      logger.error(`Image generation failed for match ${matchId}:`, message);
+      // Back to 'pending' with backoff while attempts remain, otherwise 'failed'
+      await failJob(this.ex, 'statsImage', queueId, message);
     }
   }
 
-  private async aggregateStats(matchId: string): Promise<void> {
-    const playerStats = await this.db.all(
-      `SELECT sps.* FROM scorecard_player_stats sps
-       JOIN scorecard_submissions ss ON ss.id = sps.submission_id
-       WHERE sps.match_id = ? AND ss.review_status IN ('approved', 'auto_approved')
-       AND sps.participant_id IS NOT NULL`,
-      [matchId]
-    );
-
-    if (!playerStats || playerStats.length === 0) return;
-
-    const participantStats = new Map<string, { totalStats: Record<string, number>; mapsPlayed: Set<string> }>();
-
-    for (const stat of playerStats) {
-      if (!stat.participant_id) continue;
-      if (!participantStats.has(stat.participant_id)) {
-        participantStats.set(stat.participant_id, { totalStats: {}, mapsPlayed: new Set() });
-      }
-      const entry = participantStats.get(stat.participant_id)!;
-      entry.mapsPlayed.add(stat.match_game_id);
-      try {
-        const stats = JSON.parse(stat.stats_json) as Record<string, number>;
-        for (const [key, value] of Object.entries(stats)) {
-          if (typeof value === 'number') {
-            entry.totalStats[key] = (entry.totalStats[key] || 0) + value;
-          }
-        }
-      } catch { /* skip */ }
-    }
-
-    for (const [participantId, data] of participantStats.entries()) {
-      const id = crypto.randomUUID();
-      await this.db.run(
-        `INSERT INTO match_player_stats (id, match_id, participant_id, total_stats_json, maps_played)
-         VALUES (?, ?, ?, ?, ?)
-         ON CONFLICT(match_id, participant_id) DO UPDATE SET
-           total_stats_json = excluded.total_stats_json,
-           maps_played = excluded.maps_played`,
-        [id, matchId, participantId, JSON.stringify(data.totalStats), data.mapsPlayed.size]
-      );
-    }
+  /** Store a rendered image as a blob (same URL shape as before; regenerating replaces the file). */
+  private async saveImage(matchId: string, filename: string, data: Buffer): Promise<string> {
+    const imageUrl = `/uploads/stats/${matchId}/${filename}`;
+    await putBlob(this.ex, { path: imageUrl, kind: 'stat-image', contentType: 'image/png', data, filename, owner: { type: 'match', id: matchId } });
+    return imageUrl;
   }
 
   private async generateTeamStatImage(
     matchId: string,
     matchStats: unknown[],
     statDefs: GameStatDefinition[],
-    outputDir: string
+    scoringType = 'Normal'
   ): Promise<string | null> {
     try {
       // Dynamically import @napi-rs/canvas
       const { createCanvas } = await import('@napi-rs/canvas');
+
+      // Normal matches show a Team column (blue/red); FFA/Position have no
+      // meaningful team_assignment, so that column is dropped for them and
+      // the stat columns shift left to fill the space.
+      const showTeamColumn = scoringType === 'Normal';
+      const statsStartX = showTeamColumn ? 300 : 220;
 
       const width = 1200;
       const height = Math.max(600, 200 + matchStats.length * 60);
@@ -161,16 +126,16 @@ export class StatImageGenerator {
 
       // Column headers
       const primaryStats = statDefs.filter(s => s.is_primary).slice(0, 5);
-      const colWidth = (width - 300) / Math.max(primaryStats.length, 1);
+      const colWidth = (width - statsStartX) / Math.max(primaryStats.length, 1);
 
       ctx.fillStyle = '#a0a0a0';
       ctx.font = '14px sans-serif';
       ctx.textAlign = 'left';
       ctx.fillText('Player', 20, 90);
-      ctx.fillText('Team', 200, 90);
+      if (showTeamColumn) ctx.fillText('Team', 200, 90);
       primaryStats.forEach((stat, i) => {
         ctx.textAlign = 'center';
-        ctx.fillText(stat.display_name, 300 + colWidth * i + colWidth / 2, 90);
+        ctx.fillText(stat.display_name, statsStartX + colWidth * i + colWidth / 2, 90);
       });
 
       // Player rows
@@ -186,12 +151,12 @@ export class StatImageGenerator {
         ctx.textAlign = 'left';
         ctx.fillText(String(stat.username || ''), 20, y + 10);
 
-        const teamColor = stat.team_assignment === 'blue' ? '#5b9bd5' : '#e06c75';
-        ctx.fillStyle = teamColor;
-        ctx.fillText(String(stat.team_assignment || '').toUpperCase(), 200, y + 10);
+        if (showTeamColumn) {
+          ctx.fillStyle = resolveTeamColor(stat);
+          ctx.fillText(String(stat.team_assignment || stat.team_name || '').toUpperCase().slice(0, 12), 200, y + 10);
+        }
 
-        let statsObj: Record<string, number> = {};
-        try { statsObj = JSON.parse(String(stat.total_stats_json || '{}')); } catch { /* skip */ }
+        const statsObj = (stat.total_stats_json ?? {}) as Record<string, number>;
 
         ctx.fillStyle = '#ffffff';
         primaryStats.forEach((s, j) => {
@@ -202,7 +167,7 @@ export class StatImageGenerator {
             : s.format === 'decimal'
             ? val.toFixed(2)
             : String(Math.round(val));
-          ctx.fillText(display, 300 + colWidth * j + colWidth / 2, y + 10);
+          ctx.fillText(display, statsStartX + colWidth * j + colWidth / 2, y + 10);
         });
       }
 
@@ -214,10 +179,7 @@ export class StatImageGenerator {
       ctx.textAlign = 'center';
       ctx.fillText('MatchExec', width / 2, height - 10);
 
-      const imagePath = path.join(outputDir, 'team.png');
-      const imageUrl = `/uploads/stats/${matchId}/team.png`;
-      fs.writeFileSync(imagePath, canvas.toBuffer('image/png'));
-      return imageUrl;
+      return await this.saveImage(matchId, 'team.png', canvas.toBuffer('image/png'));
     } catch {
       return null;
     }
@@ -227,7 +189,7 @@ export class StatImageGenerator {
     matchId: string,
     playerStat: Record<string, unknown>,
     statDefs: GameStatDefinition[],
-    outputDir: string
+    scoringType = 'Normal'
   ): Promise<string | null> {
     try {
       const { createCanvas } = await import('@napi-rs/canvas');
@@ -241,9 +203,12 @@ export class StatImageGenerator {
       ctx.fillStyle = '#1a1a2e';
       ctx.fillRect(0, 0, width, height);
 
-      // Header bar
-      const teamColor = playerStat.team_assignment === 'blue' ? '#5b9bd5' : '#e06c75';
-      ctx.fillStyle = teamColor;
+      // Header bar — team_assignment only means blue/red for Normal matches;
+      // FFA/Position use a neutral accent since there's no team to color by.
+      const headerColor = scoringType === 'Normal'
+        ? resolveTeamColor(playerStat)
+        : '#8a6fd8';
+      ctx.fillStyle = headerColor;
       ctx.fillRect(0, 0, width, 60);
 
       ctx.fillStyle = '#ffffff';
@@ -252,8 +217,7 @@ export class StatImageGenerator {
       ctx.fillText(String(playerStat.username || 'Unknown Player'), width / 2, 40);
 
       // Stats grid
-      let statsObj: Record<string, number> = {};
-      try { statsObj = JSON.parse(String(playerStat.total_stats_json || '{}')); } catch { /* skip */ }
+      const statsObj = (playerStat.total_stats_json ?? {}) as Record<string, number>;
 
       const cols = 3;
       const colWidth = width / cols;
@@ -295,10 +259,7 @@ export class StatImageGenerator {
 
       const participantId = String(playerStat.participant_id || crypto.randomUUID());
       const filename = `${participantId}.png`;
-      const imagePath = path.join(outputDir, filename);
-      const imageUrl = `/uploads/stats/${matchId}/${filename}`;
-      fs.writeFileSync(imagePath, canvas.toBuffer('image/png'));
-      return imageUrl;
+      return await this.saveImage(matchId, filename, canvas.toBuffer('image/png'));
     } catch {
       return null;
     }

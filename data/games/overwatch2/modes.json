@@ -36,6 +36,19 @@
       "scoringType": "Normal"
     },
     {
+      "id": "elimination",
+      "name": "Elimination",
+      "description": "Teams fight with no respawns; eliminate the entire enemy team to win the round.",
+      "scoringType": "Normal"
+    },
+    {
+      "id": "deathmatch",
+      "name": "Deathmatch",
+      "description": "Every player for themselves. First to the elimination goal wins.",
+      "scoringType": "FFA",
+      "teamSize": null
+    },
+    {
       "id": "workshop",
       "name": "Workshop",
       "description": "Limited only by your imagination.",

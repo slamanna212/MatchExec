@@ -5,14 +5,73 @@
 import { AttachmentBuilder } from 'discord.js';
 import { logger } from '../../../src/lib/logger/server';
 import { cleanMapId } from '../../../src/lib/utils/map-utils';
-import type { Database } from '../../../lib/database/connection';
-import { safePublicPath } from './utils';
+import { loadImage, imageExtension } from '../utils/image-source';
 import * as path from 'path';
-import * as fs from 'fs';
+import { db as pgDb } from '../../../lib/db';
+import { findMapByIdOrName, getGameDisplay, getModeScoringType } from '../../../src/lib/games';
+import { getAnnouncementMessage } from '../../../src/lib/discord-messages';
+import { getMatch, getMatchTeams, getTeamAssignments, listTeamsWithParticipants } from '../../../src/lib/matches';
+import { EMBED_COLORS, parseHexColor } from './embed-colors';
+
+/** Winner kinds written by the scoring engine into Discord queue rows. */
+export type WinnerKind = 'team1' | 'team2' | 'tie' | 'team' | 'participant';
+
+/** Only team1/team2/tie results have a meaningful "X - Y" scoreline. */
+export function isTwoSidedResult(winner: WinnerKind): boolean {
+  return winner === 'team1' || winner === 'team2' || winner === 'tie';
+}
+
+const GENERIC_TEAM_NAMES = new Set(['blue team', 'red team', 'team1', 'team2', 'team 1', 'team 2']);
+
+/**
+ * winning_team_name is authoritative (the scoring engine resolves it for N-team,
+ * FFA and Position matches). Only fall back to the match's team1/team2 names when
+ * it is empty or a generic Blue/Red placeholder for a team1/team2 winner.
+ */
+export function resolveWinnerDisplayName(
+  winner: WinnerKind,
+  winningTeamName: string | null | undefined,
+  team1Name?: string | null,
+  team2Name?: string | null
+): string {
+  const name = (winningTeamName ?? '').trim();
+  const isGeneric = name === '' || GENERIC_TEAM_NAMES.has(name.toLowerCase());
+  if (!isGeneric) return name;
+  if (winner === 'team1' && team1Name) return team1Name;
+  if (winner === 'team2' && team2Name) return team2Name;
+  return name || 'Unknown';
+}
+
+export const DISCORD_FIELD_VALUE_LIMIT = 1024;
+export const DISCORD_MAX_FIELDS = 25;
+/** Matches with more active teams than this render as compact participant lists. */
+export const MAX_FIELD_PER_TEAM_COUNT = 8;
+
+/**
+ * Split lines into chunks that each fit a Discord embed field value (1024 chars).
+ * Overlong single lines are truncated with an ellipsis.
+ */
+export function chunkLinesForFields(lines: string[], limit = DISCORD_FIELD_VALUE_LIMIT): string[] {
+  const chunks: string[] = [];
+  let current = '';
+  for (const raw of lines) {
+    const line = raw.length > limit ? `${raw.slice(0, limit - 1)}…` : raw;
+    if (current && current.length + 1 + line.length > limit) {
+      chunks.push(current);
+      current = line;
+    } else {
+      current = current ? `${current}\n${line}` : line;
+    }
+  }
+  if (current) chunks.push(current);
+  return chunks;
+}
 
 export interface MatchStartData {
   gameName: string;
   gameColor: number;
+  /** game_modes.scoring_type of the match (defaults to 'Normal'). */
+  scoringType?: string;
   blueTeamVoiceChannel: string | null;
   redTeamVoiceChannel: string | null;
   team1Name?: string;
@@ -21,7 +80,6 @@ export interface MatchStartData {
 
 export interface Participant {
   username: string;
-  team_assignment?: string;
   discord_user_id?: string;
 }
 
@@ -31,52 +89,53 @@ export interface TeamFields {
   reserves: Participant[];
 }
 
+export interface MatchTeamRow {
+  id: string;
+  team_name: string;
+  team_color?: string;
+  team_order: number;
+  voice_channel_id?: string;
+  is_reserve: boolean;
+  participants: Participant[];
+}
+
 export interface MessageLinkData {
   message_id: string;
   channel_id: string;
 }
 
 /**
- * Fetch match start data from database
+ * Fetch match start data (game display, scoring type, team names and voice channels).
  */
-export async function fetchMatchStartData(
-  db: Database,
-  matchId: string,
-  gameId: string
-): Promise<MatchStartData> {
+export async function fetchMatchStartData(matchId: string, gameId: string): Promise<MatchStartData> {
   const defaultData: MatchStartData = {
     gameName: gameId,
-    gameColor: 0xe74c3c, // Red color for match start
+    gameColor: EMBED_COLORS.matchStart,
     blueTeamVoiceChannel: null,
     redTeamVoiceChannel: null
   };
 
   try {
-    const matchData = await db.get<{
-      game_name: string;
-      game_color?: string;
-      game_icon?: string;
-      blue_team_voice_channel?: string;
-      red_team_voice_channel?: string;
-      team1_name?: string;
-      team2_name?: string;
-    }>(`
-      SELECT g.name as game_name, g.color as game_color, g.icon_url as game_icon,
-             m.blue_team_voice_channel, m.red_team_voice_channel,
-             m.team1_name, m.team2_name
-      FROM matches m
-      JOIN games g ON m.game_id = g.id
-      WHERE m.id = ?
-    `, [matchId]);
+    const matchRow = await getMatch(pgDb, matchId);
+    const gameRow = matchRow ? await getGameDisplay(pgDb, matchRow.game_id) : undefined;
+    if (matchRow && gameRow) {
+      const scoringType = (matchRow.mode_id ? await getModeScoringType(pgDb, matchRow.game_id, matchRow.mode_id) : undefined) ?? 'Normal';
+      const teams = (await getMatchTeams(pgDb, matchId)).filter(t => !t.is_reserve);
+      const blueTeam = teams.find(t => t.team_order === 0);
+      const redTeam = teams.find(t => t.team_order === 1);
 
-    if (matchData) {
+      // FFA/Position matches have one match_teams row per participant, so
+      // team 0/1 are just the first two players: never present them as sides.
+      const isTeamMode = scoringType === 'Normal';
+
       return {
-        gameName: matchData.game_name,
-        gameColor: matchData.game_color ? parseInt(matchData.game_color.replace('#', ''), 16) : defaultData.gameColor,
-        blueTeamVoiceChannel: matchData.blue_team_voice_channel || null,
-        redTeamVoiceChannel: matchData.red_team_voice_channel || null,
-        team1Name: matchData.team1_name,
-        team2Name: matchData.team2_name
+        gameName: gameRow.name,
+        scoringType,
+        gameColor: parseHexColor(gameRow.color, defaultData.gameColor),
+        blueTeamVoiceChannel: blueTeam?.voice_channel_id || null,
+        redTeamVoiceChannel: redTeam?.voice_channel_id || null,
+        team1Name: isTeamMode ? (blueTeam?.team_name || matchRow.team1_name || undefined) : undefined,
+        team2Name: isTeamMode ? (redTeam?.team_name || matchRow.team2_name || undefined) : undefined
       };
     }
   } catch (error) {
@@ -90,7 +149,6 @@ export async function fetchMatchStartData(
  * Build map list field value with map names from database
  */
 export async function buildMapListField(
-  db: Database,
   maps: string[],
   gameId: string
 ): Promise<string> {
@@ -103,11 +161,7 @@ export async function buildMapListField(
       const cleanedMapId = cleanMapId(mapId);
 
       // Get map name from database
-      const mapData = await db.get<{ name: string }>(`
-        SELECT name FROM game_maps
-        WHERE game_id = ? AND (id = ? OR LOWER(name) LIKE LOWER(?))
-        LIMIT 1
-      `, [gameId, cleanedMapId, `%${cleanedMapId}%`]);
+      const mapData = await findMapByIdOrName(pgDb, gameId, cleanedMapId);
 
       if (mapData) {
         mapNames.push(mapData.name);
@@ -129,38 +183,37 @@ export async function buildMapListField(
 }
 
 /**
- * Fetch team assignments from database
+ * Fetch team assignments: blue / red / reserves, derived from each participant's match team.
  */
-export async function fetchTeamAssignments(
-  db: Database,
-  matchId: string
-): Promise<TeamFields> {
-  const defaultTeams: TeamFields = {
-    blueTeam: [],
-    redTeam: [],
-    reserves: []
-  };
-
+export async function fetchTeamAssignments(matchId: string): Promise<TeamFields> {
   try {
-    const participants = await db.all<Participant>(`
-      SELECT username, team_assignment, discord_user_id
-      FROM match_participants
-      WHERE match_id = ?
-      ORDER BY team_assignment ASC, username ASC
-    `, [matchId]);
-
-    if (participants && participants.length > 0) {
-      return {
-        blueTeam: participants.filter(p => p.team_assignment === 'blue'),
-        redTeam: participants.filter(p => p.team_assignment === 'red'),
-        reserves: participants.filter(p => p.team_assignment === 'reserve' || !p.team_assignment)
-      };
-    }
+    return await getTeamAssignments(pgDb, matchId);
   } catch (error) {
     logger.error('Error fetching team assignments for match start:', error);
   }
 
-  return defaultTeams;
+  return { blueTeam: [], redTeam: [], reserves: [] };
+}
+
+/**
+ * Fetch all match_teams rows with their participants for N-team support.
+ */
+export async function fetchMatchTeamRows(matchId: string): Promise<MatchTeamRow[]> {
+  try {
+    const teams = await listTeamsWithParticipants(pgDb, matchId);
+    return teams.map(team => ({
+      id: team.id,
+      team_name: team.team_name,
+      team_color: team.team_color ?? undefined,
+      team_order: team.team_order,
+      voice_channel_id: team.voice_channel_id ?? undefined,
+      is_reserve: team.is_reserve,
+      participants: team.participants,
+    }));
+  } catch (error) {
+    logger.error('Error fetching match team rows:', error);
+    return [];
+  }
 }
 
 /**
@@ -186,17 +239,11 @@ export function buildTeamFieldValue(
  * Get match link from original announcement message
  */
 export async function getMatchLink(
-  db: Database,
   matchId: string,
   client: any
 ): Promise<string | null> {
   try {
-    const originalMessage = await db.get<MessageLinkData>(`
-      SELECT message_id, channel_id
-      FROM discord_match_messages
-      WHERE match_id = ? AND message_type = 'announcement'
-      LIMIT 1
-    `, [matchId]);
+    const originalMessage = await getAnnouncementMessage(pgDb, matchId);
 
     if (originalMessage && client.guilds.cache.first()) {
       const guildId = client.guilds.cache.first()?.id;
@@ -218,26 +265,15 @@ export async function attachEventImage(imageUrl: string): Promise<AttachmentBuil
   }
 
   try {
-    const imagePath = safePublicPath(imageUrl);
-    if (!imagePath) {
-      logger.error(`❌ Invalid image path rejected: ${imageUrl}`);
-      return undefined;
-    }
-
-    if (fs.existsSync(imagePath)) {
-      const imageBuffer = await fs.promises.readFile(imagePath);
-
-      if (!imageBuffer || imageBuffer.length === 0) {
-        logger.error(`❌ Match start image buffer is empty`);
-        return undefined;
-      }
-
-      return new AttachmentBuilder(imageBuffer, {
-        name: `match_start_image.${path.extname(imagePath).slice(1)}`
+    const image = await loadImage(imageUrl);
+    if (image) {
+      return new AttachmentBuilder(image.buffer, {
+        name: `match_start_image.${imageExtension(image)}`
       });
     }
+    logger.warning(`Match start image not found: ${imageUrl}`);
   } catch (error) {
-    logger.error(`❌ Error handling match start image ${imageUrl}:`, error);
+    logger.error(`Error handling match start image ${imageUrl}:`, error);
   }
 
   return undefined;

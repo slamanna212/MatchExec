@@ -1,4 +1,5 @@
 import { logger } from '@/lib/logger/client';
+import { apiGet } from '@/lib/api';
 
 export interface VersionInfo {
   version: string;
@@ -12,11 +13,7 @@ export interface VersionInfo {
 
 export async function getVersionInfo(): Promise<VersionInfo> {
   try {
-    const response = await fetch('/api/version');
-    if (!response.ok) {
-      throw new Error('Failed to fetch version info');
-    }
-    return await response.json();
+    return await apiGet<VersionInfo>('/api/version', 'Failed to fetch version info');
   } catch (error) {
     logger.error('Error fetching version info:', error);
     return {

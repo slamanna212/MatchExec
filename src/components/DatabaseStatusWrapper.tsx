@@ -1,15 +1,9 @@
-'use client';
-
 import { useEffect, useState } from 'react';
 import type { JSX } from 'react';
-import { DatabaseLoadingScreen } from './DatabaseLoadingScreen';
+import { DatabaseLoadingScreen, type DatabaseStatus } from './DatabaseLoadingScreen';
 import { logger } from '@/lib/logger/client';
+import { apiGet } from '@/lib/api';
 
-interface DatabaseStatus {
-  ready: boolean;
-  progress: string;
-  timestamp: number;
-}
 
 interface DatabaseStatusWrapperProps {
   children: React.ReactNode;
@@ -22,17 +16,13 @@ export function DatabaseStatusWrapper({ children }: DatabaseStatusWrapperProps):
   useEffect(() => {
     const checkStatus = async () => {
       try {
-        const response = await fetch('/api/db-status');
-        if (response.ok) {
-          const data: DatabaseStatus = await response.json();
-          setStatus(data);
-
-          if (data.ready) {
-            setIsChecking(false);
-          } else {
-            // Keep checking if not ready
-            setTimeout(checkStatus, 1500);
-          }
+        const data = await apiGet<DatabaseStatus>('/api/db-status');
+        setStatus(data);
+        if (data.ready) {
+          setIsChecking(false);
+        } else {
+          // Keep checking if not ready
+          setTimeout(checkStatus, 1500);
         }
       } catch (error) {
         logger.error('Failed to check database status:', error);

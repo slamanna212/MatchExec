@@ -1,78 +1,19 @@
-'use client'
-
 import type { JSX } from 'react';
 import { Grid, Breadcrumbs, Anchor, Text } from '@mantine/core';
-import Link from 'next/link';
+import { Link } from 'react-router';
 import { MatchInfoPanel } from './match-details/MatchInfoPanel';
 import { MatchContentPanel } from './match-details/MatchContentPanel';
-import type { Match } from '@/shared/types';
-
-interface MatchWithGame extends Omit<Match, 'created_at' | 'updated_at' | 'start_date' | 'end_date'> {
-  game_name?: string;
-  game_icon?: string;
-  game_color?: string;
-  map_codes_supported?: boolean;
-  rules?: string;
-  rounds?: number;
-  maps?: string[];
-  map_codes?: Record<string, string>;
-  livestream_link?: string;
-  event_image_url?: string;
-  tournament_allow_match_editing?: boolean;
-  created_at: string;
-  updated_at: string;
-  start_date?: string;
-  end_date?: string;
-}
-
-interface MatchParticipant {
-  id: string;
-  user_id: string;
-  username: string;
-  joined_at: string;
-  signup_data: Record<string, unknown>;
-}
-
-interface SignupField {
-  id: string;
-  label: string;
-  type: string;
-}
-
-interface SignupConfig {
-  fields: SignupField[];
-}
-
-interface ReminderData {
-  id: string;
-  match_id: string;
-  reminder_time: string;
-  status: 'pending' | 'sent' | 'failed' | 'processed' | 'completed' | 'scheduled';
-  error_message?: string;
-  created_at: string;
-  sent_at?: string;
-  processed_at?: string;
-  type: 'discord_general' | 'discord_match' | 'discord_player' | 'timed_announcement';
-  description?: string;
-}
-
-interface MatchGameResult {
-  id: string;
-  match_id: string;
-  round: number;
-  map_id: string;
-  map_name: string;
-  winner_id?: string;
-  status: 'pending' | 'ongoing' | 'completed';
-}
+import type { MatchGameResult, MatchWithGameDetails, ReminderData, SignupConfig } from '@/shared/types';
+import type { MatchParticipant } from './match-details/useMatchPageData';
+import type { MapDetail } from './match-details/useMatchMapDetails';
 
 interface MatchPageLayoutProps {
-  match: MatchWithGame;
+  match: MatchWithGameDetails;
   participants: MatchParticipant[];
   reminders: ReminderData[];
   matchGames?: MatchGameResult[];
   gamesLoading?: boolean;
-  mapDetails: {[key: string]: {name: string, imageUrl?: string, modeName?: string, location?: string, note?: string}};
+  mapDetails: Record<string, MapDetail>;
   mapNotes: {[key: string]: string};
   signupConfig: SignupConfig | null;
   mapCodes?: Record<string, string>;
@@ -83,7 +24,6 @@ interface MatchPageLayoutProps {
   onDelete?: () => void;
   onEdit?: () => void;
   onStatusTransition?: (newStatus: string) => void;
-  parseDbTimestamp: (timestamp: string | null | undefined) => Date | null;
   formatMapName: (mapId: string) => string;
   showActions?: boolean;
   isHistory?: boolean;
@@ -109,7 +49,6 @@ export function MatchPageLayout({
   onDelete,
   onEdit,
   onStatusTransition,
-  parseDbTimestamp,
   formatMapName,
   showActions = true,
   isHistory = false,
@@ -125,12 +64,12 @@ export function MatchPageLayout({
       {showBreadcrumbs && (
         <>
           <Breadcrumbs mb="xs" visibleFrom="sm" style={{ marginLeft: '0.5rem' }}>
-            <Anchor size="sm" c="dimmed" component={Link} href={parentHref}>{parentSection}</Anchor>
+            <Anchor size="sm" c="dimmed" component={Link} to={parentHref}>{parentSection}</Anchor>
             <Text size="sm">{match.name}</Text>
           </Breadcrumbs>
           <Anchor
             component={Link}
-            href={parentHref}
+            to={parentHref}
             size="sm"
             c="dimmed"
             hiddenFrom="sm"
@@ -150,7 +89,6 @@ export function MatchPageLayout({
             matchGames={matchGames}
             gamesLoading={gamesLoading}
             formatMapName={formatMapName}
-            parseDbTimestamp={parseDbTimestamp}
             showActions={showActions}
             isHistory={isHistory}
             onAssignPlayers={onAssignPlayers}
@@ -169,7 +107,6 @@ export function MatchPageLayout({
             mapDetails={mapDetails}
             mapNotes={mapNotes}
             signupConfig={signupConfig}
-            parseDbTimestamp={parseDbTimestamp}
             formatMapName={formatMapName}
             matchGames={matchGames}
             gamesLoading={gamesLoading}

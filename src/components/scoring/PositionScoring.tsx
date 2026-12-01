@@ -1,5 +1,3 @@
-'use client'
-
 import { useState, useEffect, useCallback } from 'react';
 import type { JSX } from 'react';
 import { Text, Badge, Alert, Loader, Group, Stack, Select, Button } from '@mantine/core';
@@ -8,6 +6,7 @@ import type { MatchResult } from '@/shared/types';
 import { logger } from '@/lib/logger/client';
 import { getMapImageUrl, formatMapName } from '@/lib/utils/map-utils';
 import styles from './PositionScoring.module.css';
+import { apiGet } from '@/lib/api';
 
 interface MatchGame {
   id: string;
@@ -79,7 +78,6 @@ function RaceSidebar({
               tabIndex={0}
               onKeyDown={e => e.key === 'Enter' && !disabled && onSelect(game.id)}
             >
-              {/* eslint-disable-next-line @next/next/no-img-element */}
               <img
                 src={imageUrl}
                 alt={formatMapName(game.map_id, game.map_name)}
@@ -138,7 +136,6 @@ function MobileRaceList({
             className={styles.mobileRaceItem}
             onClick={() => !disabled && onSelect(game.id)}
           >
-            {/* eslint-disable-next-line @next/next/no-img-element */}
             <img
               src={imageUrl}
               alt={formatMapName(game.map_id, game.map_name)}
@@ -164,7 +161,8 @@ function RaceDetailPanel({
   onPositionChange,
   onSubmit,
   submitting,
-  isValid
+  isValid,
+  prefilledNote
 }: {
   selectedGame: MatchGame;
   gameType: string;
@@ -174,6 +172,7 @@ function RaceDetailPanel({
   onSubmit: () => void;
   submitting: boolean;
   isValid: boolean;
+  prefilledNote: boolean;
 }) {
   const imageUrl = selectedGame.image_url || getMapImageUrl(gameType, selectedGame.map_id);
   const raceName = formatMapName(selectedGame.map_id, selectedGame.map_name);
@@ -218,6 +217,10 @@ function RaceDetailPanel({
             <Text size="sm" c="dimmed" fw={500}>Assign finishing positions</Text>
             <Badge size="sm" color="blue" ml="auto">Position Scoring</Badge>
           </Group>
+
+          {prefilledNote && (
+            <Text size="xs" c="blue" ta="center">Pre-filled from scorecard AI — review before saving</Text>
+          )}
 
           <div className={styles.participantList}>
             {participants.map(participant => {
@@ -283,20 +286,15 @@ export function PositionScoring({
   const [positionAssignments, setPositionAssignments] = useState<Record<string, number | null>>({});
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [prefilled, setPrefilled] = useState(false);
 
   const fetchMatchData = useCallback(async () => {
     try {
       setError(null);
-      const [gamesRes, participantsRes] = await Promise.all([
-        fetch(`/api/matches/${matchId}/games?t=${Date.now()}`),
-        fetch(`/api/matches/${matchId}/participants`)
+      const [gamesData, participantsData] = await Promise.all([
+        apiGet<{ games?: MatchGame[] }>(`/api/matches/${matchId}/games?t=${Date.now()}`, 'Failed to load races'),
+        apiGet<{ participants?: MatchParticipant[] }>(`/api/matches/${matchId}/participants`, 'Failed to load participants'),
       ]);
-
-      if (!gamesRes.ok) throw new Error('Failed to load races');
-      if (!participantsRes.ok) throw new Error('Failed to load participants');
-
-      const gamesData = await gamesRes.json();
-      const participantsData = await participantsRes.json();
 
       const games: MatchGame[] = gamesData.games || [];
       const parts: MatchParticipant[] = participantsData.participants || [];
@@ -330,7 +328,37 @@ export function PositionScoring({
     }
   }, [participants, selectedGameId]);
 
+  // Pre-fill positions from an AI scorecard suggestion (if any) when a game is selected.
+  // Only applies while the admin hasn't entered anything; silent on 404/absent endpoint.
+  useEffect(() => {
+    setPrefilled(false);
+    if (!selectedGameId || participants.length === 0) return undefined;
+    let cancelled = false;
+    (async () => {
+      try {
+        const data = await apiGet<{ suggestions?: Record<string, number> | null }>(`/api/matches/${matchId}/games/${selectedGameId}/suggested-positions`);
+        const suggestions = data?.suggestions;
+        if (cancelled || !suggestions || Object.keys(suggestions).length === 0) return;
+        const valid = Object.entries(suggestions).filter(
+          ([pid, pos]) => participants.some(p => p.id === pid) && Number.isInteger(pos) && pos > 0
+        );
+        if (valid.length === 0) return;
+        setPositionAssignments(prev => {
+          if (Object.values(prev).some(v => v !== null)) return prev; // admin already entered something
+          const next = { ...prev };
+          for (const [pid, pos] of valid) next[pid] = pos;
+          return next;
+        });
+        setPrefilled(true);
+      } catch {
+        // endpoint absent or network error — ignore
+      }
+    })();
+    return () => { cancelled = true; };
+  }, [matchId, selectedGameId, participants]);
+
   const handlePositionChange = (participantId: string, value: string | null) => {
+    setPrefilled(false);
     setPositionAssignments(prev => ({
       ...prev,
       [participantId]: value ? parseInt(value) : null
@@ -427,6 +455,7 @@ export function PositionScoring({
           onSubmit={handleSubmit}
           submitting={submitting}
           isValid={isValid()}
+          prefilledNote={prefilled}
         />
       ) : (
         <div className={styles.detailPanel}>

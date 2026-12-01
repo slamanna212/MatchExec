@@ -1,6 +1,6 @@
-'use client'
-
 import React, { useState, useEffect, useRef } from 'react';
+import { apiGet, apiPost, apiPut } from '@/lib/api';
+import { usePolling } from '@/hooks/usePolling';
 import { Stack, Text, Group, Button, Alert, Loader, Tabs, Badge, SimpleGrid } from '@mantine/core';
 import { IconCheck, IconX, IconRefresh, IconRotate } from '@tabler/icons-react';
 import { showSuccess, showError, showInfo } from '@/lib/notifications';
@@ -35,21 +35,23 @@ export function StatsReviewPanel({ matchId, gameId, matchGameId }: StatsReviewPa
   const shownLogCount = useRef<Record<string, number>>({});
   const prevStatus = useRef<Record<string, string>>({});
 
+  const scorecardUrl = `/api/matches/${matchId}/scorecard${matchGameId ? `?matchGameId=${matchGameId}` : ''}`;
+
   const fetchData = async () => {
     setLoading(true);
     try {
       const [subsRes, defsRes, partRes] = await Promise.all([
-        fetch(`/api/matches/${matchId}/scorecard${matchGameId ? `?matchGameId=${matchGameId}` : ''}`).then(r => r.json()),
-        fetch(`/api/games/${encodeURIComponent(gameId)}/stats`).then(r => r.json()),
-        fetch(`/api/matches/${matchId}/participants`).then(r => r.json()),
+        apiGet<SubmissionWithStats[]>(scorecardUrl),
+        apiGet<GameStatDefinition[]>(`/api/games/${encodeURIComponent(gameId)}/stats`),
+        apiGet<{ participants?: Participant[] }>(`/api/matches/${matchId}/participants`),
       ]);
-      setSubmissions(subsRes as SubmissionWithStats[]);
-      setStatDefs(defsRes as GameStatDefinition[]);
-      setParticipants((partRes as { participants?: Participant[] }).participants || partRes as Participant[]);
-      if ((subsRes as SubmissionWithStats[]).length > 0 && !activeSubmission) {
-        setActiveSubmission((subsRes as SubmissionWithStats[])[0].id);
+      setSubmissions(subsRes);
+      setStatDefs(defsRes);
+      setParticipants(partRes.participants || []);
+      if (subsRes.length > 0 && !activeSubmission) {
+        setActiveSubmission(subsRes[0].id);
       }
-      for (const sub of (subsRes as SubmissionWithStats[])) {
+      for (const sub of subsRes) {
         if (!prevStatus.current[sub.id]) {
           prevStatus.current[sub.id] = sub.ai_extraction_status;
         }
@@ -66,53 +68,38 @@ export function StatsReviewPanel({ matchId, gameId, matchGameId }: StatsReviewPa
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [matchId]);
 
-  useEffect(() => {
-    let interval: ReturnType<typeof setInterval> | undefined;
+  // While an extraction is running, poll every 3 s (paused while the tab is hidden) and toast its progress log.
+  usePolling(async () => {
+    try {
+      const fresh = await apiGet<SubmissionWithStats[]>(scorecardUrl);
 
-    if (submissions.some(s => s.ai_extraction_status === 'processing')) {
-      interval = setInterval(async () => {
-        try {
-          const res = await fetch(`/api/matches/${matchId}/scorecard${matchGameId ? `?matchGameId=${matchGameId}` : ''}`);
-          const fresh = await res.json() as SubmissionWithStats[];
-
-          for (const sub of fresh) {
-            const log: Array<{ message: string; ts: string }> = sub.ai_processing_log
-              ? JSON.parse(sub.ai_processing_log) as Array<{ message: string; ts: string }>
-              : [];
-            const seen = shownLogCount.current[sub.id] ?? 0;
-            for (let i = seen; i < log.length; i++) {
-              showInfo(log[i].message, 'AI Processing');
-            }
-            shownLogCount.current[sub.id] = log.length;
-
-            const prev = prevStatus.current[sub.id];
-            if (prev === 'processing' && sub.ai_extraction_status === 'completed') {
-              showSuccess('AI extraction completed!');
-            }
-            if (prev === 'processing' && sub.ai_extraction_status === 'failed') {
-              showError(sub.ai_error_message || 'AI extraction failed', 'AI Processing');
-            }
-            prevStatus.current[sub.id] = sub.ai_extraction_status;
-          }
-
-          setSubmissions(fresh);
-        } catch {
-          // Silent — don't toast on poll errors
+      for (const sub of fresh) {
+        const log: Array<{ message: string; ts: string }> = sub.ai_processing_log ?? [];
+        const seen = shownLogCount.current[sub.id] ?? 0;
+        for (let i = seen; i < log.length; i++) {
+          showInfo(log[i].message, 'AI Processing');
         }
-      }, 3000);
-    }
+        shownLogCount.current[sub.id] = log.length;
 
-    return () => { if (interval) clearInterval(interval); };
-   
-  }, [submissions, matchId, matchGameId]);
+        const prev = prevStatus.current[sub.id];
+        if (prev === 'processing' && sub.ai_extraction_status === 'completed') {
+          showSuccess('AI extraction completed!');
+        }
+        if (prev === 'processing' && sub.ai_extraction_status === 'failed') {
+          showError(sub.ai_error_message || 'AI extraction failed', 'AI Processing');
+        }
+        prevStatus.current[sub.id] = sub.ai_extraction_status;
+      }
+
+      setSubmissions(fresh);
+    } catch {
+      // Silent — don't toast on poll errors
+    }
+  }, submissions.some(s => s.ai_extraction_status === 'processing') ? 3000 : null);
 
   const handleAssign = async (submissionId: string, playerStatId: string, participantId: string | null) => {
     try {
-      await fetch(`/api/matches/${matchId}/scorecard/${submissionId}/assign`, {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ assignments: [{ playerStatId, participantId }] }),
-      });
+      await apiPut(`/api/matches/${matchId}/scorecard/${submissionId}/assign`, { assignments: [{ playerStatId, participantId }] }, 'Failed to assign player');
       setSubmissions(prev =>
         prev.map(sub =>
           sub.id !== submissionId ? sub : {
@@ -131,7 +118,7 @@ export function StatsReviewPanel({ matchId, gameId, matchGameId }: StatsReviewPa
   const handleRetry = async (submissionId: string) => {
     setRetrying(submissionId);
     try {
-      await fetch(`/api/matches/${matchId}/scorecard/${submissionId}/retry`, { method: 'POST' });
+      await apiPost(`/api/matches/${matchId}/scorecard/${submissionId}/retry`, undefined, 'Failed to retry extraction');
       showSuccess('Requeued for AI extraction');
       await fetchData();
     } catch {
@@ -144,11 +131,7 @@ export function StatsReviewPanel({ matchId, gameId, matchGameId }: StatsReviewPa
   const handleReview = async (submissionId: string, status: 'approved' | 'rejected') => {
     setReviewing(true);
     try {
-      await fetch(`/api/matches/${matchId}/scorecard/${submissionId}/review`, {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ status }),
-      });
+      await apiPut(`/api/matches/${matchId}/scorecard/${submissionId}/review`, { status }, 'Failed to review submission');
       showSuccess(`Submission ${status}`);
       await fetchData();
     } catch {

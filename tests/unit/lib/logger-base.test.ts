@@ -111,6 +111,26 @@ describe('BaseLogger', () => {
     });
   });
 
+  describe('service tag', () => {
+    afterEach(() => { delete process.env.MATCHEXEC_LOG_SERVICE; });
+
+    it('tags text lines with MATCHEXEC_LOG_SERVICE when set', () => {
+      process.env.MATCHEXEC_LOG_SERVICE = 'bot';
+      expect(logger.testFormatMessage('error', ['boom'])).toMatch(/\] \[ERROR\] \[bot\] boom$/);
+    });
+
+    it('adds service to JSON lines', () => {
+      process.env.MATCHEXEC_LOG_SERVICE = 'scheduler';
+      expect(JSON.parse(logger.testFormatJsonMessage('info', ['tick'])).service).toBe('scheduler');
+    });
+
+    it('leaves the tag out when unset', () => {
+      delete process.env.MATCHEXEC_LOG_SERVICE;
+      expect(logger.testFormatMessage('info', ['x'])).toMatch(/\] \[INFO\] x$/);
+      expect(JSON.parse(logger.testFormatJsonMessage('info', ['x'])).service).toBeUndefined();
+    });
+  });
+
   describe('formatJsonMessage', () => {
     it('produces valid JSON with required fields', () => {
       const result = logger.testFormatJsonMessage('info', ['test message']);

@@ -63,7 +63,8 @@ export abstract class BaseLogger {
 
   protected formatMessage(level: LogLevel, args: unknown[]): string {
     const timestamp = new Date().toISOString().replace('T', ' ').substring(0, 19);
-    const levelStr = `[${level.toUpperCase()}]`;
+    const service = this.service();
+    const levelStr = service ? `[${level.toUpperCase()}] [${service}]` : `[${level.toUpperCase()}]`;
     const message = args.map(arg => {
       if (arg instanceof Error) {
         // Serialize Error objects with message, stack, and other properties
@@ -90,6 +91,8 @@ export abstract class BaseLogger {
       level: level,
       severity: LOG_LEVELS[level],
     };
+    const service = this.service();
+    if (service) entry.service = service;
 
     // Separate errors from other args
     const errors: Error[] = [];
@@ -189,6 +192,14 @@ export abstract class BaseLogger {
   public async reload(): Promise<void> {
     this.levelCache = null;
     await this.loadLogLevel();
+  }
+
+  /**
+   * Process tag (`web`, `bot`, `scheduler`, `stats`) so lines from different services sharing one container log can be
+   * told apart. Each process entry point sets `MATCHEXEC_LOG_SERVICE` (a deployment may override it); read per line.
+   */
+  protected service(): string | null {
+    return (typeof process !== 'undefined' && process.env?.MATCHEXEC_LOG_SERVICE) || null;
   }
 
   // Get current log level

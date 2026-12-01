@@ -1,8 +1,6 @@
-'use client'
-
 import { useState, useEffect } from 'react';
 import type { JSX } from 'react';
-import { useRouter } from 'next/navigation';
+import { useNavigate } from 'react-router';
 import {
   Stack,
   Group,
@@ -17,7 +15,7 @@ import { ParticipantsList } from './ParticipantsList';
 import { RemindersList } from './RemindersList';
 import { MapResultsSection } from './MapResultsSection';
 import { StatsVisualization } from '@/components/stats/StatsVisualization';
-import classes from '../gradient-segmented-control.module.css';
+import { apiGet } from '@/lib/api';
 
 function MapsTabContent({
   maps,
@@ -171,7 +169,11 @@ interface MatchParticipant {
   avatar_url?: string | null;
   joined_at: string;
   signup_data: Record<string, unknown>;
-  team_assignment?: 'reserve' | 'blue' | 'red';
+  team_assignment?: 'reserve' | 'blue' | 'red' | null;
+  team_id?: string | null;
+  team_name?: string | null;
+  team_color?: string | null;
+  team_order?: number | null;
   receives_map_codes?: boolean;
 }
 
@@ -195,7 +197,6 @@ interface MatchContentPanelProps {
   mapDetails: {[key: string]: {name: string, imageUrl?: string, modeName?: string, location?: string, note?: string}};
   mapNotes: {[key: string]: string};
   signupConfig: SignupConfig | null;
-  parseDbTimestamp: (timestamp: string | null | undefined) => Date | null;
   formatMapName: (mapId: string) => string;
 
   // Match games
@@ -222,7 +223,6 @@ export function MatchContentPanel({
   mapDetails,
   mapNotes,
   signupConfig,
-  parseDbTimestamp,
   formatMapName,
   matchGames,
   gamesLoading: _gamesLoading = false,
@@ -233,7 +233,7 @@ export function MatchContentPanel({
   participantsLoading = false,
   remindersLoading = false
 }: MatchContentPanelProps): JSX.Element {
-  const router = useRouter();
+  const navigate = useNavigate();
   const [activeTab, setActiveTab] = useState<TabValue>(() => {
     if (typeof window === 'undefined') return 'participants';
     const saved = localStorage.getItem(`match_tab_${match.id}`);
@@ -243,9 +243,8 @@ export function MatchContentPanel({
   const [statsEnabled, setStatsEnabled] = useState(false);
 
   useEffect(() => {
-    fetch('/api/settings/stats')
-      .then(r => r.json())
-      .then((data: { enabled?: boolean }) => setStatsEnabled(data.enabled ?? false))
+    apiGet<{ enabled?: boolean }>('/api/settings/stats')
+      .then((data) => setStatsEnabled(data.enabled ?? false))
       .catch(() => setStatsEnabled(false));
   }, []);
 
@@ -284,7 +283,6 @@ export function MatchContentPanel({
         <div style={{ width: '100%', overflowX: 'auto' }}>
           <Group justify="center" mb="sm" w="100%">
             <SegmentedControl
-              radius="xl"
               size="sm"
               data={tabData}
               value={effectiveTab}
@@ -292,7 +290,6 @@ export function MatchContentPanel({
                 localStorage.setItem(`match_tab_${match.id}`, value);
                 setActiveTab(value as TabValue);
               }}
-              classNames={classes}
               style={{ minWidth: 'fit-content' }}
             />
           </Group>
@@ -304,8 +301,8 @@ export function MatchContentPanel({
             participants={participants}
             loading={participantsLoading}
             matchStatus={match.status}
+            scoringType={match.scoring_type ?? 'Normal'}
             signupConfig={signupConfig}
-            parseDbTimestamp={parseDbTimestamp}
           />
         )}
 
@@ -318,8 +315,8 @@ export function MatchContentPanel({
             matchGames={matchGames}
             showWinner={match.status === 'battle' || match.status === 'complete'}
             matchInBattle={match.status === 'battle'}
-            onScoring={(gameId) => router.push(`/matches/${match.id}/scoring?gameId=${gameId}`)}
-            onMatchPlayers={showMatchPlayers ? (gameId) => router.push(`/matches/${match.id}/stats/${gameId}`) : undefined}
+            onScoring={(gameId) => navigate(`/matches/${match.id}/scoring?gameId=${gameId}`)}
+            onMatchPlayers={showMatchPlayers ? (gameId) => navigate(`/matches/${match.id}/stats/${gameId}`) : undefined}
           />
         )}
 
@@ -328,7 +325,6 @@ export function MatchContentPanel({
             reminders={reminders}
             loading={remindersLoading}
             matchStatus={match.status}
-            parseDbTimestamp={parseDbTimestamp}
             showDescription={true}
           />
         )}

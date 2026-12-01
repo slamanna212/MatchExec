@@ -1,8 +1,8 @@
-'use client'
-
 import type { JSX } from 'react';
-import { Text, Stack, TextInput, Textarea, Select, NumberInput, Switch, Checkbox, Button, Group } from '@mantine/core';
+import { Text, Stack, TextInput, Textarea, Select, NumberInput, Switch, Checkbox, Button, Group, Divider } from '@mantine/core';
 import { DateTimePicker } from '@mantine/dates';
+// Date picker styles load with the components that use them (not in the entry bundle)
+import '@mantine/dates/styles.css';
 import type { TournamentFormData } from '../create-tournament/useTournamentForm';
 import { EventImageUpload } from '../create-match/EventImageUpload';
 
@@ -85,9 +85,21 @@ export function TournamentEventInfoStep({
 
       <Switch
         label="Allow Players to Select Teams"
-        description="When enabled, players can choose their team during signup (only works if teams are pre-created in Step 3)"
+        description="When enabled, players can choose their team during signup (pre-create teams in Step 3, or let players create them below)"
         checked={formData.allowPlayerTeamSelection || false}
-        onChange={(e) => updateFormData('allowPlayerTeamSelection', e.currentTarget.checked)}
+        onChange={(e) => {
+          const on = e.currentTarget.checked;
+          updateFormData('allowPlayerTeamSelection', on);
+          if (!on) updateFormData('allowDiscordTeamCreation', false);
+        }}
+      />
+
+      <Switch
+        label="Allow Creating Teams from Discord"
+        description="When enabled, the Discord signup offers a Create a team option; the player who creates a team becomes its captain. Requires player team selection."
+        checked={(formData.allowPlayerTeamSelection && formData.allowDiscordTeamCreation) || false}
+        disabled={!formData.allowPlayerTeamSelection}
+        onChange={(e) => updateFormData('allowDiscordTeamCreation', e.currentTarget.checked)}
       />
 
       <Switch
@@ -95,6 +107,29 @@ export function TournamentEventInfoStep({
         description="When enabled, matches in this tournament can be edited before they reach the battle phase. When disabled, matches cannot be edited at any phase."
         checked={formData.allowMatchEditing ?? true}
         onChange={(e) => updateFormData('allowMatchEditing', e.currentTarget.checked)}
+      />
+
+      <TextInput
+        label="Livestream Link"
+        placeholder="https://twitch.tv/... (optional)"
+        value={formData.livestreamLink || ''}
+        onChange={(e) => updateFormData('livestreamLink', e.target.value)}
+      />
+
+      <Divider
+        label={
+          <Text size="xs" fw={500} c="dimmed" tt="uppercase" style={{ letterSpacing: '0.06em' }}>
+            Options
+          </Text>
+        }
+        labelPosition="left"
+      />
+
+      <Checkbox
+        label="Player Notifications"
+        description="Send Discord DMs to players before each tournament match starts"
+        checked={formData.playerNotifications !== false}
+        onChange={(e) => updateFormData('playerNotifications', e.currentTarget.checked)}
       />
 
       {hasStatDefs && (
@@ -119,7 +154,7 @@ export function TournamentEventInfoStep({
           Back
         </Button>
         <Button onClick={onNext} disabled={!canProceed}>
-          Next: Tournament Format
+          Next: Announcements
         </Button>
       </Group>
     </Stack>

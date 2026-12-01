@@ -1,6 +1,6 @@
 import { Group, ThemeIcon, Title, Text, Breadcrumbs, Anchor, ActionIcon, Tooltip } from '@mantine/core';
 import { IconInfoCircle } from '@tabler/icons-react';
-import Link from 'next/link';
+import { Link } from 'react-router';
 import type React from 'react';
 import type { JSX } from 'react';
 import classes from './PageHeader.module.css';
@@ -51,6 +51,8 @@ function DocLink({ href }: { href: string }) {
 
 export function PageHeader({ icon: Icon, title, subtitle, action, breadcrumbs, docLink }: PageHeaderProps): JSX.Element {
   const parentCrumb = breadcrumbs?.[0];
+  // Pages such as scoring / assign pass the match name as both the last link and the title; showing it twice reads as a bug.
+  const repeatsLastCrumb = !!breadcrumbs?.length && breadcrumbs[breadcrumbs.length - 1].title === title;
 
   return (
     <div style={{ marginBottom: 'var(--mantine-spacing-xl)' }}>
@@ -60,21 +62,21 @@ export function PageHeader({ icon: Icon, title, subtitle, action, breadcrumbs, d
           <Breadcrumbs mb="xs" visibleFrom="sm">
             {breadcrumbs.map((crumb, i) =>
               crumb.href ? (
-                <Anchor key={i} size="sm" component={Link} href={crumb.href}>
+                <Anchor key={i} size="sm" component={Link} to={crumb.href}>
                   {crumb.title}
                 </Anchor>
               ) : (
                 <Text key={i} size="sm" c="dimmed">{crumb.title}</Text>
               )
             )}
-            <Text size="sm" c="dimmed">{title}</Text>
+            {!repeatsLastCrumb && <Text size="sm" c="dimmed">{title}</Text>}
           </Breadcrumbs>
 
           {/* Mobile: single back link */}
           {parentCrumb?.href && (
             <Anchor
               component={Link}
-              href={parentCrumb.href}
+              to={parentCrumb.href}
               size="sm"
               mb="xs"
               hiddenFrom="sm"

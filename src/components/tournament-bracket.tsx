@@ -1,8 +1,6 @@
-'use client'
-
 import { useState } from 'react';
 import type { JSX } from 'react';
-import { useRouter } from 'next/navigation';
+import { useNavigate } from 'react-router';
 import { 
   Stack,
   Group,
@@ -16,22 +14,9 @@ import {
   Divider
 } from '@mantine/core';
 import { IconTrophy } from '@tabler/icons-react';
+import type { BracketAssignment, BracketMatch } from '@/shared/types';
+import { statusColor, statusLabel } from '@/lib/status-meta';
 
-interface BracketMatch {
-  id: string;
-  round: number;
-  bracket_type: 'winners' | 'losers' | 'final';
-  team1?: {
-    id: string;
-    name: string;
-  };
-  team2?: {
-    id: string;
-    name: string;
-  };
-  winner?: string;
-  status: 'pending' | 'ongoing' | 'complete';
-}
 
 interface BracketTeam {
   id: string;
@@ -52,10 +37,6 @@ interface TournamentBracketProps {
   onBracketAssignment?: (assignments: BracketAssignment[]) => void;
 }
 
-interface BracketAssignment {
-  position: number;
-  teamId: string;
-}
 
 export function TournamentBracket({
   format,
@@ -65,7 +46,7 @@ export function TournamentBracket({
   isAssignMode = false,
   onBracketAssignment
 }: TournamentBracketProps): JSX.Element {
-  const router = useRouter();
+  const navigate = useNavigate();
   const [viewMode, setViewMode] = useState<'tree' | 'list'>('list');
   const [bracketAssignments, setBracketAssignments] = useState<BracketAssignment[]>([]);
   const [draggedTeam, setDraggedTeam] = useState<string | null>(null);
@@ -82,22 +63,6 @@ export function TournamentBracket({
     });
     
     return Array.from(rounds.entries()).sort(([a], [b]) => a - b);
-  };
-
-  const getStatusColor = (status: string) => {
-    switch (status) {
-      case 'complete': return 'green';
-      case 'ongoing': return 'blue';
-      default: return 'gray';
-    }
-  };
-
-  const getStatusLabel = (status: string) => {
-    switch (status) {
-      case 'complete': return 'Complete';
-      case 'ongoing': return 'In Progress';
-      default: return 'Pending';
-    }
   };
 
   const calculateBracketSlots = () => {
@@ -168,12 +133,30 @@ export function TournamentBracket({
     return bracketAssignments.length >= requiredSlots;
   };
 
+  const renderTeamRow = (match: BracketMatch, slot: 1 | 2) => {
+    const team = slot === 1 ? match.team1 : match.team2;
+    const score = slot === 1 ? match.team1_score : match.team2_score;
+    const isWinner = !!match.winner && match.winner === team?.id;
+    return (
+      <Group justify="center" gap="xs" wrap="nowrap">
+        <Text size="sm" fw={isWinner ? 700 : 400} c={isWinner ? 'green' : undefined} lineClamp={1} ta="center">
+          {team?.name || 'TBD'}
+        </Text>
+        {score !== undefined && match.status !== 'pending' && (
+          <Text size="sm" fw={700} c={isWinner ? 'green' : 'dimmed'} data-testid={`bracket-score-${slot}`}>
+            {score}
+          </Text>
+        )}
+      </Group>
+    );
+  };
+
   const renderMatchCard = (match: BracketMatch) => (
     <Card
       key={match.id}
       withBorder
       p="md"
-      onClick={() => router.push(`/matches/${  match.id}`)}
+      onClick={() => navigate(`/matches/${  match.id}`)}
       style={{
         height: '100%',
         minHeight: '120px',
@@ -188,38 +171,42 @@ export function TournamentBracket({
         <Group justify="flex-start" align="center">
           <Badge
             size="sm"
-            color={getStatusColor(match.status)}
+            color={statusColor(match.status)}
             variant={match.status === 'complete' ? 'filled' : 'light'}
           >
-            {getStatusLabel(match.status)}
+            {statusLabel(match.status)}
           </Badge>
         </Group>
 
         <Stack gap="xs" style={{ flex: 1 }}>
-          <Text
-            size="sm"
-            fw={match.winner === match.team1?.id ? 700 : 400}
-            c={match.winner === match.team1?.id ? 'green' : undefined}
-            lineClamp={1}
-            ta="center"
-          >
-            {match.team1?.name || 'TBD'}
-          </Text>
+          {renderTeamRow(match, 1)}
 
           <Text size="xs" c="dimmed" fw={500} ta="center">vs</Text>
 
-          <Text
-            size="sm"
-            fw={match.winner === match.team2?.id ? 700 : 400}
-            c={match.winner === match.team2?.id ? 'green' : undefined}
-            lineClamp={1}
-            ta="center"
-          >
-            {match.team2?.name || 'TBD'}
-          </Text>
+          {renderTeamRow(match, 2)}
         </Stack>
       </Stack>
     </Card>
+  );
+
+  /** One bracket side as "Round N" headings with a grid of match cards each. */
+  const renderRounds = (side: string, rounds: Array<[number, BracketMatch[]]>) => (
+    rounds.length > 0 ? (
+      rounds.map(([round, roundMatches]) => (
+        <div key={`${side}-${round}`}>
+          <Text size="md" fw={500} mb="sm">Round {round}</Text>
+          <Grid mb="lg">
+            {roundMatches.map((match) => (
+              <Grid.Col key={match.id} span={{ base: 12, sm: 6, md: 4 }}>
+                {renderMatchCard(match)}
+              </Grid.Col>
+            ))}
+          </Grid>
+        </div>
+      ))
+    ) : (
+      <Text c="dimmed" fs="italic">No matches generated yet</Text>
+    )
   );
 
   const renderListView = () => {
@@ -236,22 +223,7 @@ export function TournamentBracket({
             <Text size="lg" fw={600}>Winners Bracket</Text>
           </Group>
           
-          {winnersRounds.length > 0 ? (
-            winnersRounds.map(([round, roundMatches]) => (
-              <div key={`winners-${round}`}>
-                <Text size="md" fw={500} mb="sm">Round {round}</Text>
-                <Grid mb="lg">
-                  {roundMatches.map((match) => (
-                    <Grid.Col key={match.id} span={{ base: 12, sm: 6, md: 4 }}>
-                      {renderMatchCard(match)}
-                    </Grid.Col>
-                  ))}
-                </Grid>
-              </div>
-            ))
-          ) : (
-            <Text c="dimmed" fs="italic">No matches generated yet</Text>
-          )}
+          {renderRounds('winners', winnersRounds)}
         </div>
 
         {/* Loser's Bracket (Double Elimination only) */}
@@ -261,22 +233,7 @@ export function TournamentBracket({
               <Text size="lg" fw={600}>Losers Bracket</Text>
             </Group>
             
-            {losersRounds.length > 0 ? (
-              losersRounds.map(([round, roundMatches]) => (
-                <div key={`losers-${round}`}>
-                  <Text size="md" fw={500} mb="sm">Round {round}</Text>
-                  <Grid mb="lg">
-                    {roundMatches.map((match) => (
-                      <Grid.Col key={match.id} span={{ base: 12, sm: 6, md: 4 }}>
-                        {renderMatchCard(match)}
-                      </Grid.Col>
-                    ))}
-                  </Grid>
-                </div>
-              ))
-            ) : (
-              <Text c="dimmed" fs="italic">No matches generated yet</Text>
-            )}
+            {renderRounds('losers', losersRounds)}
           </div>
         )}
 

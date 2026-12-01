@@ -15,112 +15,144 @@ import {
   TextInputBuilder,
   TextInputStyle,
   StringSelectMenuBuilder,
-  EmbedBuilder
+  EmbedBuilder,
+  ButtonBuilder,
+  ButtonStyle
 } from 'discord.js';
-import type { Database } from '../../../lib/database/connection';
 import type { DiscordSettings } from '../../../shared/types';
 import { logger } from '../../../src/lib/logger/server';
+import { db as pgDb } from '../../../lib/db';
+import { countFailed } from '../../../src/lib/discord-queues';
+import { getAnnouncementMessage } from '../../../src/lib/discord-messages';
+import { countParticipants, getMatch, getMatchWithGame, getMatchSignupLimit, isSignedUp, listActiveMatchSignups, listActiveMatchSummaries } from '../../../src/lib/matches';
+import {
+  getTeamName, getTournamentSignupLimit, getTournamentWithGameDisplay, isSignedUp as isTournamentSignedUp, listActiveTournamentSignups,
+  listActiveTournamentSummaries, listTeamsByName, countParticipants as countTournamentParticipants, MAX_TOURNAMENT_TEAM_NAME_LENGTH,
+} from '../../../src/lib/tournaments';
 import { capTitle } from './utils';
 
 // Import SignupFormLoader
 import { SignupFormLoader } from '../../../lib/signup-forms';
+import { version } from '../../../package.json';
 
 // Import helper functions
-import { parseModalCustomId } from '../utils/id-parsers';
+import { NEW_TEAM_MODAL_PREFIX, parseModalCustomId } from '../utils/id-parsers';
 import {
   collectFormData,
+  DuplicateSignupError,
   insertParticipant,
   getParticipantCount,
   buildConfirmationMessage
 } from './interaction-helpers';
 import { sendDM, buildSignupWelcomeEmbed } from './dm-builder';
+import { SeriesRegistrationHandler } from './series-registration-handler';
+import { isUnscheduled } from '../../../shared/schedule';
+import { EMBED_COLORS } from './embed-colors';
 
 interface EventData {
   max_signups: number;
   game_id: string;
-  allow_player_team_selection?: number;
+  allow_player_team_selection?: boolean;
+  allow_discord_team_creation?: boolean;
+}
+
+/** Button of the tournament team picker that opens the "Create a team" modal. */
+const NEW_TEAM_BUTTON_PREFIX = 'tournament_newteam:';
+/** Modal field holding the new team's name (prefixed so it never clashes with a game's signup field id). */
+const NEW_TEAM_NAME_FIELD = 'mx_new_team_name';
+const SELECT_MAX_OPTIONS = 25;
+const MODAL_MAX_ROWS = 5;
+
+type SignupFormDef = NonNullable<Awaited<ReturnType<typeof SignupFormLoader.loadSignupForm>>>;
+
+/** Text input rows for a game's signup fields (at most `max`; a modal holds five rows). */
+function signupFieldRows(signupForm: SignupFormDef, max = MODAL_MAX_ROWS): ActionRowBuilder<TextInputBuilder>[] {
+  return signupForm.fields.slice(0, max).map((field) => {
+    const textInput = new TextInputBuilder()
+      .setCustomId(field.id)
+      .setLabel(field.label)
+      .setStyle(field.type === 'largetext' ? TextInputStyle.Paragraph : TextInputStyle.Short)
+      .setRequired(field.required)
+      .setMaxLength(field.type === 'largetext' ? 1000 : 100);
+    if (field.placeholder) textInput.setPlaceholder(field.placeholder);
+    return new ActionRowBuilder<TextInputBuilder>().addComponents(textInput);
+  });
 }
 
 /**
  * Checks if a user is already signed up for an event
  */
 async function checkExistingParticipant(
-  db: Database,
   eventId: string,
   userId: string,
   isTournament: boolean
 ): Promise<boolean> {
-  const query = isTournament
-    ? 'SELECT id FROM tournament_participants WHERE tournament_id = ? AND user_id = ?'
-    : 'SELECT id FROM match_participants WHERE match_id = ? AND user_id = ?';
-
-  const existing = await db.get(query, [eventId, userId]);
-  return !!existing;
+  return isTournament ? isTournamentSignedUp(pgDb, eventId, userId) : isSignedUp(pgDb, eventId, userId);
 }
 
 /**
  * Checks if an event is at capacity
  */
 async function checkEventCapacity(
-  db: Database,
   eventId: string,
   isTournament: boolean
 ): Promise<{ isFull: boolean; eventData: EventData | null }> {
-  // Get participant count
-  const countQuery = isTournament
-    ? 'SELECT COUNT(*) as count FROM tournament_participants WHERE tournament_id = ?'
-    : 'SELECT COUNT(*) as count FROM match_participants WHERE match_id = ?';
+  if (!isTournament) {
+    const limit = await getMatchSignupLimit(pgDb, eventId);
+    const count = await countParticipants(pgDb, eventId);
+    const eventData = limit ? { game_id: limit.game_id, max_signups: limit.max_signups ?? 0 } : null;
+    return { isFull: count >= (eventData?.max_signups || 16), eventData };
+  }
 
-  const participantCount = await db.get<{ count: number }>(countQuery, [eventId]);
+  const participantCount = await countTournamentParticipants(pgDb, eventId);
+  const limit = await getTournamentSignupLimit(pgDb, eventId);
+  const eventData: EventData | null = limit
+    ? {
+        game_id: limit.game_id, max_signups: limit.max_participants ?? 999999, allow_player_team_selection: limit.allow_player_team_selection,
+        allow_discord_team_creation: limit.allow_player_team_selection && limit.allow_discord_team_creation,
+      }
+    : null;
 
-  // Get event data
-  const eventQuery = isTournament
-    ? `SELECT t.game_id, COALESCE(t.max_participants, 999999) as max_signups, t.allow_player_team_selection
-       FROM tournaments t WHERE t.id = ?`
-    : `SELECT m.game_id, g.max_signups
-       FROM matches m JOIN games g ON m.game_id = g.id WHERE m.id = ?`;
-
-  const eventData = await db.get<EventData>(eventQuery, [eventId]);
-
-  const isFull = (participantCount?.count ?? 0) >= (eventData?.max_signups || 16);
-
-  return { isFull, eventData: eventData ?? null };
+  return { isFull: participantCount >= (eventData?.max_signups || 16), eventData };
 }
 
 /**
- * Shows team selection menu for tournaments
+ * Shows the tournament team picker: a select menu of the existing teams and, when the tournament allows it, a
+ * "Create a team" button. Returns false when there is nothing to pick (no teams and no team creation).
  */
 async function showTeamSelectionMenu(
   interaction: ButtonInteraction,
-  db: Database,
-  eventId: string
+  eventId: string,
+  allowCreate: boolean
 ): Promise<boolean> {
-  const teams = await db.all<{ id: string; team_name: string }>(`
-    SELECT id, team_name FROM tournament_teams
-    WHERE tournament_id = ?
-    ORDER BY team_name ASC
-  `, [eventId]);
+  const teams = await listTeamsByName(pgDb, eventId);
 
-  if (!teams || teams.length === 0) {
+  if (teams.length === 0 && !allowCreate) {
     return false;
   }
 
-  const selectMenu = new StringSelectMenuBuilder()
-    .setCustomId(`team_select_${eventId}`)
-    .setPlaceholder('Select a team')
-    .addOptions(teams.map(team => ({
-      label: team.team_name,
-      value: team.id,
-      description: `Join ${team.team_name}`
-    })));
+  const components: Array<ActionRowBuilder<StringSelectMenuBuilder> | ActionRowBuilder<ButtonBuilder>> = [];
+  if (teams.length > 0) {
+    const selectMenu = new StringSelectMenuBuilder()
+      .setCustomId(`team_select_${eventId}`)
+      .setPlaceholder('Select a team')
+      .addOptions(teams.slice(0, SELECT_MAX_OPTIONS).map(team => ({
+        label: capTitle(team.team_name, 100),
+        value: team.id,
+        description: capTitle(`Join ${team.team_name}`, 100)
+      })));
+    components.push(new ActionRowBuilder<StringSelectMenuBuilder>().addComponents(selectMenu));
+  }
+  if (allowCreate) {
+    components.push(new ActionRowBuilder<ButtonBuilder>().addComponents(
+      new ButtonBuilder().setCustomId(`${NEW_TEAM_BUTTON_PREFIX}${eventId}`).setLabel('➕ Create a team').setStyle(ButtonStyle.Primary),
+    ));
+  }
 
-  const row = new ActionRowBuilder<StringSelectMenuBuilder>().addComponents(selectMenu);
+  let content = '👥 Please select a team to join:';
+  if (allowCreate) content = teams.length > 0 ? '👥 Select a team to join, or create your own:' : '👥 No teams yet. Create one to sign up:';
 
-  await interaction.reply({
-    content: '👥 Please select a team to join:',
-    components: [row],
-    flags: MessageFlags.Ephemeral
-  });
+  await interaction.reply({ content, components, flags: MessageFlags.Ephemeral });
 
   return true;
 }
@@ -147,27 +179,7 @@ async function showSignupModal(
     .setCustomId(`signup_form_${eventId}`)
     .setTitle('Event Sign Up');
 
-  const rows: ActionRowBuilder<TextInputBuilder>[] = [];
-
-  for (let i = 0; i < Math.min(signupForm.fields.length, 5); i++) {
-    const field = signupForm.fields[i];
-
-    const textInput = new TextInputBuilder()
-      .setCustomId(field.id)
-      .setLabel(field.label)
-      .setStyle(field.type === 'largetext' ? TextInputStyle.Paragraph : TextInputStyle.Short)
-      .setRequired(field.required)
-      .setMaxLength(field.type === 'largetext' ? 1000 : 100);
-
-    if (field.placeholder) {
-      textInput.setPlaceholder(field.placeholder);
-    }
-
-    const row = new ActionRowBuilder<TextInputBuilder>().addComponents(textInput);
-    rows.push(row);
-  }
-
-  modal.addComponents(...rows);
+  modal.addComponents(...signupFieldRows(signupForm));
   await interaction.showModal(modal);
 
   return true;
@@ -175,10 +187,10 @@ async function showSignupModal(
 
 export class InteractionHandler {
   private pendingTeamSelections = new Map<string, { eventId: string; teamId: string }>();
+  private seriesRegistration = new SeriesRegistrationHandler();
 
   constructor(
     private client: Client,
-    private db: Database,
     private settings: DiscordSettings | null,
     private sendSignupNotification: (eventId: string, signupInfo: {
       username: string;
@@ -206,7 +218,10 @@ export class InteractionHandler {
         .setDescription('List upcoming and active tournaments (up to 5)'),
       new SlashCommandBuilder()
         .setName('help')
-        .setDescription('Get links to MatchExec documentation')
+        .setDescription('Get links to MatchExec documentation'),
+      new SlashCommandBuilder()
+        .setName('mine')
+        .setDescription('View your active match and tournament signups')
     ];
 
     try {
@@ -219,7 +234,7 @@ export class InteractionHandler {
       );
 
     } catch (error) {
-      logger.error('❌ Error registering slash commands:', error);
+      logger.error('Error registering slash commands:', error);
     }
   }
 
@@ -240,6 +255,9 @@ export class InteractionHandler {
         case 'help':
           await this.handleHelpCommand(interaction);
           break;
+        case 'mine':
+          await this.handleMineCommand(interaction);
+          break;
         default:
           await interaction.reply({
             content: '❌ Unknown command.',
@@ -247,7 +265,7 @@ export class InteractionHandler {
           });
       }
     } catch (error) {
-      logger.error('❌ Error handling slash command:', error);
+      logger.error('Error handling slash command:', error);
       
       const errorMessage = '❌ An error occurred while processing your command.';
       
@@ -262,14 +280,17 @@ export class InteractionHandler {
   private async handleStatusCommand(interaction: ChatInputCommandInteraction) {
     const uptime = process.uptime();
     const uptimeString = `${Math.floor(uptime / 3600)}h ${Math.floor((uptime % 3600) / 60)}m ${Math.floor(uptime % 60)}s`;
-    
+
+    const queueDepth = await countFailed(pgDb, ['announcement', 'reminder', 'matchStart', 'playerReminder']);
+
     const status = [
       `🤖 **MatchExec Bot Status**`,
       `✅ Bot Online`,
+      `🔖 Version: v${version}`,
       `⏱️ Uptime: ${uptimeString}`,
-      `🏠 Guild: ${interaction.guildId}`,
       `📡 Ping: ${this.client.ws.ping}ms`,
-      `🗄️ Database: ${this.db ? '✅ Connected' : '❌ Disconnected'}`
+      `🗄️ Database: ✅ Connected`,
+      `📬 Queue: ${queueDepth === 0 ? '✅ No failures' : `⚠️ ${queueDepth} failed`}`
     ].join('\n');
 
     await interaction.reply({
@@ -294,7 +315,7 @@ export class InteractionHandler {
     guildId: string | undefined
   ) {
     const parts: string[] = [`🎮 ${item.game_name}`];
-    if (item.start_date) {
+    if (item.start_date && !isUnscheduled(item.start_date)) {
       const ts = Math.floor(new Date(item.start_date).getTime() / 1000);
       if (!isNaN(ts)) parts.push(`🕐 <t:${ts}:R>`);
     }
@@ -305,17 +326,7 @@ export class InteractionHandler {
   }
 
   private async handleMatchesCommand(interaction: ChatInputCommandInteraction) {
-    const matches = await this.db.all<{
-      id: string; name: string; status: string; start_date: string | null; game_name: string;
-    }>(`
-      SELECT m.id, m.name, m.status, m.start_date, g.name as game_name
-      FROM matches m
-      JOIN games g ON m.game_id = g.id
-      WHERE m.status IN ('gather', 'assign', 'battle')
-        AND m.tournament_id IS NULL
-      ORDER BY m.start_date ASC
-      LIMIT 5
-    `);
+    const matches = (await listActiveMatchSummaries(pgDb, 5)).map(m => ({ ...m, start_date: m.start_date.toISOString() as string | null }));
 
     if (!matches.length) {
       await interaction.reply({ content: 'No active matches found.', flags: MessageFlags.Ephemeral });
@@ -324,15 +335,12 @@ export class InteractionHandler {
 
     const embed = new EmbedBuilder()
       .setTitle('📋 Upcoming Matches')
-      .setColor(0x5865F2)
+      .setColor(EMBED_COLORS.brand)
       .setDescription('🟢 Signups Open · 🔵 Teams Assigned · ⚔️ In Progress')
       .setFooter({ text: 'Showing up to 5 active matches' });
 
     for (const match of matches) {
-      const msg = await this.db.get<{ message_id: string; channel_id: string }>(
-        `SELECT message_id, channel_id FROM discord_match_messages WHERE match_id = ? AND message_type = 'announcement' LIMIT 1`,
-        [match.id]
-      );
+      const msg = await getAnnouncementMessage(pgDb, match.id);
       embed.addFields(this.buildEventField(match, msg, this.settings?.guild_id));
     }
 
@@ -342,7 +350,7 @@ export class InteractionHandler {
   private async handleHelpCommand(interaction: ChatInputCommandInteraction) {
     const embed = new EmbedBuilder()
       .setTitle('📚 MatchExec Documentation')
-      .setColor(0x5865F2)
+      .setColor(EMBED_COLORS.brand)
       .setURL('https://docs.matchexec.com')
       .setDescription('Find guides and references for MatchExec at [docs.matchexec.com](https://docs.matchexec.com).')
       .addFields(
@@ -355,21 +363,7 @@ export class InteractionHandler {
   }
 
   private async handleTournamentsCommand(interaction: ChatInputCommandInteraction) {
-    const tournaments = await this.db.all<{
-      id: string;
-      name: string;
-      status: string;
-      start_date: string | null;
-      format: string;
-      game_name: string;
-    }>(`
-      SELECT t.id, t.name, t.status, t.start_date, t.format, g.name as game_name
-      FROM tournaments t
-      JOIN games g ON t.game_id = g.id
-      WHERE t.status IN ('gather', 'assign', 'battle')
-      ORDER BY t.start_date ASC
-      LIMIT 5
-    `);
+    const tournaments = (await listActiveTournamentSummaries(pgDb, 5)).map(t => ({ ...t, start_date: t.start_date?.toISOString() ?? null }));
 
     if (!tournaments.length) {
       await interaction.reply({ content: 'No active tournaments found.', flags: MessageFlags.Ephemeral });
@@ -378,15 +372,12 @@ export class InteractionHandler {
 
     const embed = new EmbedBuilder()
       .setTitle('🏆 Upcoming Tournaments')
-      .setColor(0x5865F2)
+      .setColor(EMBED_COLORS.brand)
       .setDescription('🟢 Signups Open · 🔵 Teams Assigned · ⚔️ In Progress')
       .setFooter({ text: 'Showing up to 5 active tournaments' });
 
     for (const tournament of tournaments) {
-      const msg = await this.db.get<{ message_id: string; channel_id: string }>(
-        `SELECT message_id, channel_id FROM discord_match_messages WHERE match_id = ? AND message_type = 'announcement' LIMIT 1`,
-        [tournament.id]
-      );
+      const msg = await getAnnouncementMessage(pgDb, tournament.id);
       const field = this.buildEventField(tournament, msg, this.settings?.guild_id);
       const formatLabel = tournament.format === 'double-elimination' ? 'DE' : 'SE';
       // Insert format badge after game name
@@ -398,24 +389,64 @@ export class InteractionHandler {
     await interaction.reply({ embeds: [embed], flags: MessageFlags.Ephemeral });
   }
 
+  private async handleMineCommand(interaction: ChatInputCommandInteraction) {
+    const discordUserId = interaction.user.id;
+
+    const matches = (await listActiveMatchSignups(pgDb, discordUserId)).map(m => ({ ...m, start_date: m.start_date.toISOString() as string | null }));
+
+    const tournaments = (await listActiveTournamentSignups(pgDb, discordUserId)).map(t => ({ ...t, start_date: t.start_date?.toISOString() ?? null }));
+
+    if (!matches.length && !tournaments.length) {
+      await interaction.reply({ content: 'You have no active match or tournament signups.', flags: MessageFlags.Ephemeral });
+      return;
+    }
+
+    const showLabels = matches.length > 0 && tournaments.length > 0;
+
+    const embed = new EmbedBuilder()
+      .setTitle('📋 Your Signups')
+      .setColor(EMBED_COLORS.brand);
+
+    if (matches.length) {
+      if (showLabels) embed.addFields({ name: 'Matches', value: '​', inline: false });
+      for (const match of matches) {
+        const msg = await getAnnouncementMessage(pgDb, match.id);
+        embed.addFields(this.buildEventField(match, msg, this.settings?.guild_id));
+      }
+    }
+
+    if (tournaments.length) {
+      if (showLabels) embed.addFields({ name: 'Tournaments', value: '​', inline: false });
+      for (const tournament of tournaments) {
+        const msg = await getAnnouncementMessage(pgDb, tournament.id);
+        embed.addFields(this.buildEventField(tournament, msg, this.settings?.guild_id));
+      }
+    }
+
+    await interaction.reply({ embeds: [embed], flags: MessageFlags.Ephemeral });
+  }
+
   private async getPreSignupDenial(eventId: string, userId: string, isTournament: boolean): Promise<string | null> {
     if (!isTournament) {
-      const matchData = await this.db.get<{ tournament_id: string | null }>('SELECT tournament_id FROM matches WHERE id = ?', [eventId]);
+      const matchData = await getMatch(pgDb, eventId);
       if (matchData?.tournament_id) return '❌ This is a tournament match - participants are assigned from the tournament bracket. You cannot sign up directly.';
     }
-    if (await checkExistingParticipant(this.db, eventId, userId, isTournament)) return '✅ You are already signed up for this event!';
+    if (await checkExistingParticipant(eventId, userId, isTournament)) return '✅ You are already signed up for this event!';
     return null;
   }
 
   async handleButtonInteraction(interaction: ButtonInteraction) {
+    if (await this.seriesRegistration.handleButton(interaction)) return;
+    if (interaction.customId.startsWith(NEW_TEAM_BUTTON_PREFIX)) {
+      await this.handleCreateTeamButton(interaction, interaction.customId.slice(NEW_TEAM_BUTTON_PREFIX.length));
+      return;
+    }
     if (!interaction.customId.startsWith('signup_')) return;
 
     const eventId = interaction.customId.replace('signup_', '');
     const isTournament = eventId.startsWith('tournament_');
 
     try {
-      if (!this.db) return;
-
       const denial = await this.getPreSignupDenial(eventId, interaction.user.id, isTournament);
       if (denial) { await interaction.reply({ content: denial, flags: MessageFlags.Ephemeral }); return; }
 
@@ -423,24 +454,62 @@ export class InteractionHandler {
       // be the immediate response. We rely on signup form pre-loading at bot startup so
       // loadSignupForm() is instant (cache hit), keeping total time under Discord's 3-second limit.
 
-      const { isFull, eventData } = await checkEventCapacity(this.db, eventId, isTournament);
+      const { isFull, eventData } = await checkEventCapacity(eventId, isTournament);
       if (isFull) { await interaction.reply({ content: '❌ This event is full!', flags: MessageFlags.Ephemeral }); return; }
       if (!eventData) { await interaction.reply({ content: '❌ Event not found!', flags: MessageFlags.Ephemeral }); return; }
 
-      if (isTournament && eventData.allow_player_team_selection === 1) {
-        const teamSelectionShown = await showTeamSelectionMenu(interaction, this.db, eventId);
+      if (isTournament && eventData.allow_player_team_selection === true) {
+        const teamSelectionShown = await showTeamSelectionMenu(interaction, eventId, eventData.allow_discord_team_creation === true);
         if (teamSelectionShown) return;
       }
 
       await showSignupModal(interaction, eventId, eventData.game_id);
 
     } catch (error) {
-      logger.error('❌ Error handling signup button:', error);
+      logger.error('Error handling signup button:', error);
       await interaction.reply({ content: '❌ An error occurred. Please try again.', flags: MessageFlags.Ephemeral });
     }
   }
 
+  /** "Create a team" from the tournament team picker: a modal with the team name and the game's signup fields. */
+  private async handleCreateTeamButton(interaction: ButtonInteraction, eventId: string) {
+    try {
+      const denial = await this.getPreSignupDenial(eventId, interaction.user.id, true);
+      if (denial) { await interaction.reply({ content: denial, flags: MessageFlags.Ephemeral }); return; }
+
+      const { isFull, eventData } = await checkEventCapacity(eventId, true);
+      if (!eventData) { await interaction.reply({ content: '❌ Event not found!', flags: MessageFlags.Ephemeral }); return; }
+      if (isFull) { await interaction.reply({ content: '❌ This event is full!', flags: MessageFlags.Ephemeral }); return; }
+      if (!eventData.allow_discord_team_creation) {
+        await interaction.reply({ content: '❌ Teams can not be created from Discord for this tournament.', flags: MessageFlags.Ephemeral });
+        return;
+      }
+
+      const signupForm = await SignupFormLoader.loadSignupForm(eventData.game_id);
+      if (!signupForm) {
+        await interaction.reply({ content: '❌ Could not load signup form. Please try again.', flags: MessageFlags.Ephemeral });
+        return;
+      }
+
+      const modal = new ModalBuilder()
+        .setCustomId(`${NEW_TEAM_MODAL_PREFIX}${eventId}`)
+        .setTitle('Create a Team & Sign Up');
+      modal.addComponents(
+        new ActionRowBuilder<TextInputBuilder>().addComponents(
+          new TextInputBuilder().setCustomId(NEW_TEAM_NAME_FIELD).setLabel('Team name').setStyle(TextInputStyle.Short)
+            .setRequired(true).setMaxLength(MAX_TOURNAMENT_TEAM_NAME_LENGTH),
+        ),
+        ...signupFieldRows(signupForm, MODAL_MAX_ROWS - 1),
+      );
+      await interaction.showModal(modal);
+    } catch (error) {
+      logger.error('Error handling create team button:', error);
+      await interaction.reply({ content: '❌ An error occurred. Please try again.', flags: MessageFlags.Ephemeral }).catch(() => undefined);
+    }
+  }
+
   async handleModalSubmit(interaction: ModalSubmitInteraction) {
+    if (await this.seriesRegistration.handleModalSubmit(interaction)) return;
     if (!interaction.customId.startsWith('signup_form_')) return;
 
     logger.debug('Processing signup modal:', interaction.customId);
@@ -455,25 +524,22 @@ export class InteractionHandler {
     // Retrieve and consume pending team selection (stored when user chose a team from the dropdown)
     const pending = this.pendingTeamSelections.get(interaction.user.id);
     this.pendingTeamSelections.delete(interaction.user.id);
-    if (pending && pending.eventId === parsedId.eventId && !parsedId.selectedTeamId) {
+    if (pending && pending.eventId === parsedId.eventId && !parsedId.selectedTeamId && !parsedId.newTeam) {
       parsedId.selectedTeamId = pending.teamId;
+    }
+    if (parsedId.newTeam) {
+      parsedId.newTeamName = interaction.fields.getTextInputValue(NEW_TEAM_NAME_FIELD).trim();
     }
 
     logger.debug('Parsed signup modal ID:', { eventId: parsedId.eventId, isTournament: parsedId.isTournament, teamId: parsedId.selectedTeamId });
 
     try {
-      if (!this.db) {
-        throw new Error('Database not available');
-      }
-
       // Get game ID to load the signup form structure
-      const tableName = parsedId.isTournament ? 'tournaments' : 'matches';
-      logger.debug(`Querying ${tableName} for event ID:`, parsedId.eventId);
+      logger.debug(`Querying ${parsedId.isTournament ? 'tournaments' : 'matches'} for event ID:`, parsedId.eventId);
 
-      const eventData = await this.db.get<{ game_id: string }>(
-        `SELECT game_id FROM ${tableName} WHERE id = ?`,
-        [parsedId.eventId]
-      );
+      const eventData = parsedId.isTournament
+        ? await getTournamentSignupLimit(pgDb, parsedId.eventId)
+        : await getMatch(pgDb, parsedId.eventId);
 
       if (!eventData) {
         throw new Error('Event not found');
@@ -489,14 +555,13 @@ export class InteractionHandler {
       const { signupData, displayUsername } = collectFormData(interaction, signupForm);
 
       // Insert participant into database
-      await insertParticipant(this.db, parsedId, interaction, displayUsername, signupData, this.client);
+      await insertParticipant(parsedId, interaction, displayUsername, signupData, this.client);
 
       // Get participant count
-      const participantCount = await getParticipantCount(this.db, parsedId.eventId, parsedId.isTournament);
+      const participantCount = await getParticipantCount(parsedId.eventId, parsedId.isTournament);
 
       // Build confirmation message
       const confirmationMessage = await buildConfirmationMessage(
-        this.db,
         parsedId,
         signupForm,
         signupData,
@@ -518,26 +583,17 @@ export class InteractionHandler {
 
       // Send welcome DM to the player if enabled
       if (this.settings?.signup_dm_enabled) {
-        const eventRow = await this.db.get<{
-          name: string;
-          game_name: string;
-          game_color?: string;
-          start_date?: string;
-        }>(
-          parsedId.isTournament
-            ? `SELECT t.name, g.name as game_name, g.color as game_color, t.start_date
-               FROM tournaments t LEFT JOIN games g ON t.game_id = g.id WHERE t.id = ?`
-            : `SELECT m.name, g.name as game_name, g.color as game_color, m.start_date
-               FROM matches m LEFT JOIN games g ON m.game_id = g.id WHERE m.id = ?`,
-          [parsedId.eventId]
-        );
+        const eventRow = parsedId.isTournament
+          ? await getTournamentWithGameDisplay(pgDb, parsedId.eventId).then(t => t
+              ? { name: t.name, game_name: t.game_name ?? '', game_color: t.game_color ?? undefined, start_date: t.start_date?.toISOString() }
+              : undefined)
+          : await getMatchWithGame(pgDb, parsedId.eventId).then(m => m
+              ? { name: m.name, game_name: m.game_name ?? '', game_color: m.game_color ?? undefined, start_date: m.start_date.toISOString() }
+              : undefined);
         if (eventRow) {
           let announcementUrl: string | null = null;
           if (interaction.guildId) {
-            const msgRow = await this.db.get<{ message_id: string; channel_id: string }>(
-              `SELECT message_id, channel_id FROM discord_match_messages WHERE match_id = ? AND message_type = 'announcement' LIMIT 1`,
-              [parsedId.eventId]
-            );
+            const msgRow = await getAnnouncementMessage(pgDb, parsedId.eventId);
             if (msgRow) {
               announcementUrl = `https://discord.com/channels/${interaction.guildId}/${msgRow.channel_id}/${msgRow.message_id}`;
             }
@@ -556,9 +612,9 @@ export class InteractionHandler {
       }
 
     } catch (error) {
-      logger.error('❌ Error processing signup:', error);
+      logger.error('Error processing signup:', error);
 
-      if (error instanceof Error && error.message?.includes('UNIQUE constraint failed')) {
+      if (error instanceof DuplicateSignupError || (error instanceof Error && error.message?.includes('UNIQUE constraint failed'))) {
         await interaction.reply({
           content: '❌ You are already signed up for this event!',
           flags: MessageFlags.Ephemeral
@@ -573,20 +629,16 @@ export class InteractionHandler {
   }
 
   async handleStringSelectMenu(interaction: StringSelectMenuInteraction) {
+    if (await this.seriesRegistration.handleStringSelectMenu(interaction)) return;
     if (!interaction.customId.startsWith('team_select_')) return;
 
     const eventId = interaction.customId.replace('team_select_', '');
     const selectedTeamId = interaction.values[0];
 
     try {
-      if (this.db) {
+      {
         // Check if user is already signed up
-        const existingParticipant = await this.db.get(`
-          SELECT id FROM tournament_participants
-          WHERE tournament_id = ? AND user_id = ?
-        `, [eventId, interaction.user.id]);
-
-        if (existingParticipant) {
+        if (await isTournamentSignedUp(pgDb, eventId, interaction.user.id)) {
           await interaction.reply({
             content: '✅ You are already signed up for this tournament!',
             flags: MessageFlags.Ephemeral
@@ -595,15 +647,10 @@ export class InteractionHandler {
         }
 
         // Get tournament and team info
-        const tournament = await this.db.get<{game_id: string}>(`
-          SELECT game_id FROM tournaments WHERE id = ?
-        `, [eventId]);
+        const tournament = await getTournamentSignupLimit(pgDb, eventId);
+        const teamName = await getTeamName(pgDb, selectedTeamId);
 
-        const team = await this.db.get<{team_name: string}>(`
-          SELECT team_name FROM tournament_teams WHERE id = ?
-        `, [selectedTeamId]);
-
-        if (!tournament || !team) {
+        if (!tournament || !teamName) {
           await interaction.reply({
             content: '❌ Tournament or team not found.',
             flags: MessageFlags.Ephemeral
@@ -625,35 +672,13 @@ export class InteractionHandler {
         this.pendingTeamSelections.set(interaction.user.id, { eventId, teamId: selectedTeamId });
         const modal = new ModalBuilder()
           .setCustomId(`signup_form_${eventId}`)
-          .setTitle(capTitle(`Sign Up - ${team.team_name}`, 45));
+          .setTitle(capTitle(`Sign Up - ${teamName}`, 45));
 
-        const rows: ActionRowBuilder<TextInputBuilder>[] = [];
-
-        for (let i = 0; i < Math.min(signupForm.fields.length, 5); i++) {
-          const field = signupForm.fields[i];
-
-          const textInput = new TextInputBuilder()
-            .setCustomId(field.id)
-            .setLabel(field.label)
-            .setStyle(field.type === 'largetext' ? TextInputStyle.Paragraph : TextInputStyle.Short)
-            .setRequired(field.required)
-            .setMaxLength(field.type === 'largetext' ? 1000 : 100);
-
-          if (field.placeholder) {
-            textInput.setPlaceholder(field.placeholder);
-          }
-
-          const row = new ActionRowBuilder<TextInputBuilder>()
-            .addComponents(textInput);
-
-          rows.push(row);
-        }
-
-        modal.addComponents(...rows);
+        modal.addComponents(...signupFieldRows(signupForm));
         await interaction.showModal(modal);
       }
     } catch (error) {
-      logger.error('❌ Error handling team selection:', error);
+      logger.error('Error handling team selection:', error);
       await interaction.reply({
         content: '❌ An error occurred. Please try again.',
         flags: MessageFlags.Ephemeral

@@ -1,7 +1,10 @@
 import { describe, it, expect, vi, beforeAll, beforeEach, afterEach } from 'vitest';
 import { mockDiscordClient, resetDiscordMocks, createMockChannel } from '../../mocks/discord';
-import { getTestDb } from '../../utils/test-db';
-import { seedBasicTestData, createMatch } from '../../utils/fixtures';
+import { getPgTestDb, setupPgTestFile } from '../../utils/pg-test-db';
+import { seedBasicTestData, createMatch, createDiscordChannel, createDiscordSettings, createTournament } from '../../utils/pg-fixtures';
+import { eq } from 'drizzle-orm';
+import { insertSeries, linkEvent } from '../../utils/pg-series-fixtures';
+import { discordChannels, matches } from '../../../lib/db/schema';
 
 // Mock the logger to prevent database access during import
 vi.mock('../../../src/lib/logger/server', () => ({
@@ -68,9 +71,10 @@ vi.mock('fs', () => {
 // Import AnnouncementHandler dynamically in tests
 let AnnouncementHandler: any;
 
+setupPgTestFile();
+
 describe('AnnouncementHandler', () => {
   let announcementHandler: any;
-  let db: any;
   let game: any;
   let mode: any;
 
@@ -82,22 +86,15 @@ describe('AnnouncementHandler', () => {
 
   beforeEach(async () => {
     resetDiscordMocks();
-    db = getTestDb();
     const testData = await seedBasicTestData();
     game = testData.game;
     mode = testData.mode;
 
     // Insert Discord settings first (required for foreign key)
-    await db.run(`
-      INSERT INTO discord_settings (guild_id, bot_token, announcements_channel_id)
-      VALUES (?, ?, ?)
-    `, ['guild-123', 'test-bot-token', 'channel-123']);
+    await createDiscordSettings({ guild_id: 'guild-123', bot_token: 'test-bot-token', announcements_channel_id: 'channel-123' });
 
     // Add discord_channels for announcements
-    await db.run(`
-      INSERT INTO discord_channels (id, guild_id, discord_channel_id, name, channel_name, type, channel_type, send_announcements)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-    `, ['channel-1', 'guild-123', 'channel-123', 'announcements', 'announcements', 0, 'text', 1]);
+    await createDiscordChannel({ id: 'channel-1', guild_id: 'guild-123', discord_channel_id: 'channel-123', name: 'announcements', channel_name: 'announcements', send_announcements: true });
 
     const settings = {
       guild_id: 'guild-123',
@@ -108,7 +105,6 @@ describe('AnnouncementHandler', () => {
 
     announcementHandler = new AnnouncementHandler(
       mockDiscordClient as any,
-      db,
       settings as any
     );
   });
@@ -166,14 +162,11 @@ describe('AnnouncementHandler', () => {
 
     it('should not include signup button for tournament matches', async () => {
       // Create tournament
-      await db.run(`
-        INSERT INTO tournaments (id, name, game_id, format, status, rounds_per_match, created_at)
-        VALUES (?, 'Test Tournament', ?, 'single-elimination', 'created', 3, datetime('now'))
-      `, ['tournament-1', game.id]);
+      await createTournament(game.id, { id: 'tournament-1' });
 
       // Create tournament match
       const match = await createMatch(game.id, mode.id);
-      await db.run(`UPDATE matches SET tournament_id = ? WHERE id = ?`, ['tournament-1', match.id]);
+      await getPgTestDb().update(matches).set({ tournament_id: 'tournament-1' }).where(eq(matches.id, match.id));
 
       const mockChannel = createMockChannel();
       mockDiscordClient.channels.fetch.mockResolvedValue(mockChannel);
@@ -194,6 +187,30 @@ describe('AnnouncementHandler', () => {
       expect(mockChannel.send).toHaveBeenCalledTimes(1);
       const sendCall = mockChannel.send.mock.calls[0][0];
       expect(sendCall.components).toHaveLength(0); // No signup button
+    });
+
+    it('should not include signup button for series matches', async () => {
+      const match = await createMatch(game.id, mode.id);
+      const seriesRow = await insertSeries();
+      await linkEvent(seriesRow.id, 'match', match.id);
+
+      const mockChannel = createMockChannel();
+      mockDiscordClient.channels.fetch.mockResolvedValue(mockChannel);
+
+      await announcementHandler.postEventAnnouncement({
+        id: match.id,
+        name: 'Series Match',
+        description: 'A series match',
+        game_id: game.id,
+        type: 'competitive' as const,
+        maps: [],
+        max_participants: 10,
+        guild_id: 'guild-123'
+      });
+
+      expect(mockChannel.send).toHaveBeenCalledTimes(1);
+      const sendCall = mockChannel.send.mock.calls[0][0];
+      expect(sendCall.components).toHaveLength(0); // roster is preset from the series entrants
     });
 
     it('should handle missing channels gracefully', async () => {
@@ -297,10 +314,7 @@ describe('AnnouncementHandler', () => {
   describe('postTimedReminder', () => {
     it('should post timed reminder to reminder channels', async () => {
       // Add reminder channel
-      await db.run(`
-        INSERT INTO discord_channels (id, guild_id, discord_channel_id, name, channel_name, type, channel_type, send_reminders)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-      `, ['reminder-channel-1', 'guild-123', 'reminder-channel-123', 'reminders', 'reminders', 0, 'text', 1]);
+      await createDiscordChannel({ id: 'reminder-channel-1', guild_id: 'guild-123', discord_channel_id: 'reminder-channel-123', name: 'reminders', channel_name: 'reminders', send_reminders: true });
 
       const mockChannel = createMockChannel();
       mockDiscordClient.channels.fetch.mockResolvedValue(mockChannel);
@@ -328,7 +342,7 @@ describe('AnnouncementHandler', () => {
 
     it('should not send reminder when no channels configured', async () => {
       // Remove reminder channels
-      await db.run(`DELETE FROM discord_channels WHERE send_reminders = 1`);
+      await getPgTestDb().delete(discordChannels).where(eq(discordChannels.send_reminders, true));
 
       const eventData = {
         id: 'match-123',
@@ -348,10 +362,7 @@ describe('AnnouncementHandler', () => {
   describe('postMatchStartAnnouncement', () => {
     it('should post match start announcement', async () => {
       // Add match_start channel
-      await db.run(`
-        INSERT INTO discord_channels (id, guild_id, discord_channel_id, name, channel_name, type, channel_type, send_match_start)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-      `, ['match-start-channel-1', 'guild-123', 'match-start-channel-123', 'match-start', 'match-start', 0, 'text', 1]);
+      await createDiscordChannel({ id: 'match-start-channel-1', guild_id: 'guild-123', discord_channel_id: 'match-start-channel-123', name: 'match-start', channel_name: 'match-start', send_match_start: true });
 
       const mockChannel = createMockChannel();
       mockDiscordClient.channels.fetch.mockResolvedValue(mockChannel);
@@ -379,10 +390,7 @@ describe('AnnouncementHandler', () => {
   describe('postMapScoreNotification', () => {
     it('should post map score notification', async () => {
       // Add match_start channel (used for live updates)
-      await db.run(`
-        INSERT INTO discord_channels (id, guild_id, discord_channel_id, name, channel_name, type, channel_type, send_match_start)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-      `, ['live-channel-1', 'guild-123', 'live-channel-123', 'live-updates', 'live-updates', 0, 'text', 1]);
+      await createDiscordChannel({ id: 'live-channel-1', guild_id: 'guild-123', discord_channel_id: 'live-channel-123', name: 'live-updates', channel_name: 'live-updates', send_match_start: true });
 
       const mockChannel = createMockChannel();
       mockDiscordClient.channels.fetch.mockResolvedValue(mockChannel);
@@ -410,10 +418,7 @@ describe('AnnouncementHandler', () => {
   describe('postMatchWinnerNotification', () => {
     it('should post match winner notification', async () => {
       // Add live update channel
-      await db.run(`
-        INSERT INTO discord_channels (id, guild_id, discord_channel_id, name, channel_name, type, channel_type, send_match_start)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-      `, ['live-channel-2', 'guild-123', 'live-channel-456', 'live-updates', 'live-updates', 0, 'text', 1]);
+      await createDiscordChannel({ id: 'live-channel-2', guild_id: 'guild-123', discord_channel_id: 'live-channel-456', name: 'live-updates', channel_name: 'live-updates', send_match_start: true });
 
       const mockChannel = createMockChannel();
       mockDiscordClient.channels.fetch.mockResolvedValue(mockChannel);
@@ -439,10 +444,7 @@ describe('AnnouncementHandler', () => {
     });
 
     it('should handle tie scenarios', async () => {
-      await db.run(`
-        INSERT INTO discord_channels (id, guild_id, discord_channel_id, name, channel_name, type, channel_type, send_match_start)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-      `, ['live-channel-3', 'guild-123', 'live-channel-789', 'live-updates', 'live-updates', 0, 'text', 1]);
+      await createDiscordChannel({ id: 'live-channel-3', guild_id: 'guild-123', discord_channel_id: 'live-channel-789', name: 'live-updates', channel_name: 'live-updates', send_match_start: true });
 
       const mockChannel = createMockChannel();
       mockDiscordClient.channels.fetch.mockResolvedValue(mockChannel);
@@ -468,12 +470,64 @@ describe('AnnouncementHandler', () => {
     });
   });
 
+  describe('winner embeds for N-team / FFA / Position results', () => {
+    const baseWinner = {
+      matchName: 'Big Match',
+      winningPlayers: ['<@u1>'],
+      team1Score: 0,
+      team2Score: 0,
+      totalMaps: 3
+    };
+
+    it("uses winning_team_name for a 'team' winner and omits the scoreline", async () => {
+      const match = await createMatch(game.id, mode.id);
+      const { embed } = await announcementHandler.createMatchWinnerEmbed({
+        ...baseWinner, matchId: match.id, gameId: game.id, winner: 'team', winningTeamName: 'Gold Team'
+      });
+      expect(embed.setTitle).toHaveBeenCalledWith(expect.stringContaining('Gold Team Wins'));
+      const names = embed.data.fields.flat().map((f: any) => f.name);
+      expect(names).not.toContain('📊 Final Score');
+    });
+
+    it("renders 'participant' winners without an X - Y scoreline", async () => {
+      const match = await createMatch(game.id, mode.id);
+      const { embed } = await announcementHandler.createMatchWinnerEmbed({
+        ...baseWinner, matchId: match.id, gameId: game.id, winner: 'participant', winningTeamName: 'Speedy'
+      });
+      expect(embed.setTitle).toHaveBeenCalledWith(expect.stringContaining('Speedy Wins'));
+      expect(embed.setDescription).toHaveBeenCalledWith(expect.stringContaining('Winner: **Speedy**'));
+      const names = embed.data.fields.flat().map((f: any) => f.name);
+      expect(names).not.toContain('📊 Final Score');
+    });
+
+    it('keeps the scoreline and tie wording for 2-team results', async () => {
+      const match = await createMatch(game.id, mode.id);
+      const { embed } = await announcementHandler.createMatchWinnerEmbed({
+        ...baseWinner, matchId: match.id, gameId: game.id, winner: 'tie', winningTeamName: '', team1Score: 2, team2Score: 2
+      });
+      expect(embed.setTitle).toHaveBeenCalledWith(expect.stringContaining('Match Tied'));
+      const names = embed.data.fields.flat().map((f: any) => f.name);
+      expect(names).toContain('📊 Final Score');
+    });
+
+    it('renders many participants as chunked compact fields within the 25-field cap', () => {
+      const embed: any = { data: { fields: [{}, {}, {}] }, addFields: vi.fn(function(this: any, f: any[]) { this.data.fields.push(...f); return this; }) };
+      const teams = Array.from({ length: 60 }, (_, i) => ({
+        team_name: `Player ${i}`,
+        participants: [{ username: `a-rather-long-participant-name-${i}` }]
+      }));
+      announcementHandler.addCompactParticipantFields(embed, teams, false);
+      const added = embed.data.fields.slice(3);
+      expect(added.length).toBeGreaterThan(1);
+      expect(embed.data.fields.length).toBeLessThanOrEqual(23);
+      for (const f of added) expect(f.value.length).toBeLessThanOrEqual(1024);
+      expect(added.some((f: any) => /[🔵🔴]/u.test(f.name))).toBe(false);
+    });
+  });
+
   describe('postTournamentWinnerNotification', () => {
     it('should post tournament winner notification', async () => {
-      await db.run(`
-        INSERT INTO discord_channels (id, guild_id, discord_channel_id, name, channel_name, type, channel_type, send_match_start)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-      `, ['live-channel-4', 'guild-123', 'live-channel-999', 'live-updates', 'live-updates', 0, 'text', 1]);
+      await createDiscordChannel({ id: 'live-channel-4', guild_id: 'guild-123', discord_channel_id: 'live-channel-999', name: 'live-updates', channel_name: 'live-updates', send_match_start: true });
 
       const mockChannel = createMockChannel();
       mockDiscordClient.channels.fetch.mockResolvedValue(mockChannel);
@@ -498,10 +552,7 @@ describe('AnnouncementHandler', () => {
 
   describe('postHealthAlert', () => {
     it('should post critical health alerts', async () => {
-      await db.run(`
-        INSERT INTO discord_channels (id, guild_id, discord_channel_id, name, channel_name, type, channel_type, send_health_alerts)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-      `, ['health-channel-1', 'guild-123', 'health-channel-123', 'health-alerts', 'health-alerts', 0, 'text', 1]);
+      await createDiscordChannel({ id: 'health-channel-1', guild_id: 'guild-123', discord_channel_id: 'health-channel-123', name: 'health-alerts', channel_name: 'health-alerts', send_health_alerts: true });
 
       const mockChannel = createMockChannel();
       mockDiscordClient.channels.fetch.mockResolvedValue(mockChannel);
@@ -516,10 +567,7 @@ describe('AnnouncementHandler', () => {
     });
 
     it('should post warning health alerts', async () => {
-      await db.run(`
-        INSERT INTO discord_channels (id, guild_id, discord_channel_id, name, channel_name, type, channel_type, send_health_alerts)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-      `, ['health-channel-2', 'guild-123', 'health-channel-456', 'health-alerts', 'health-alerts', 0, 'text', 1]);
+      await createDiscordChannel({ id: 'health-channel-2', guild_id: 'guild-123', discord_channel_id: 'health-channel-456', name: 'health-alerts', channel_name: 'health-alerts', send_health_alerts: true });
 
       const mockChannel = createMockChannel();
       mockDiscordClient.channels.fetch.mockResolvedValue(mockChannel);

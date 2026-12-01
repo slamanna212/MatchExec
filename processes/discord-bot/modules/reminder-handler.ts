@@ -3,10 +3,16 @@ import type {
 import {
   EmbedBuilder
 } from 'discord.js';
-import type { Database } from '../../../lib/database/connection';
 import type { DiscordSettings, DiscordChannel } from '../../../shared/types';
 import { logger } from '../../../src/lib/logger/server';
-import { capTitle } from './utils';
+import { capTitle, getChannelsForNotificationType } from './utils';
+import { db as pgDb } from '../../../lib/db';
+import { eq, getTableColumns } from 'drizzle-orm';
+import { games, matches } from '../../../lib/db/schema';
+import { getAnnouncementMessage } from '../../../src/lib/discord-messages';
+import { getBlueRedChannels, getMatchWithGame, listDmRecipients } from '../../../src/lib/matches';
+import { getTournamentSignupEventData } from '../../../src/lib/tournaments';
+import { EMBED_COLORS, parseHexColor } from './embed-colors';
 
 interface EventData {
   id: string;
@@ -26,24 +32,15 @@ interface AnnouncementMessageData {
  * Retrieves event data for signup notification (match or tournament)
  */
 async function getEventDataForSignup(
-  db: Database,
   matchId: string,
   isTournament: boolean
 ): Promise<EventData | null> {
-  const query = isTournament ? `
-    SELECT t.*, g.name as game_name, t.max_participants as max_signups, g.color as game_color
-    FROM tournaments t
-    LEFT JOIN games g ON t.game_id = g.id
-    WHERE t.id = ?
-  ` : `
-    SELECT m.*, g.name as game_name, g.max_signups, g.color as game_color
-    FROM matches m
-    LEFT JOIN games g ON m.game_id = g.id
-    WHERE m.id = ?
-  `;
-
-  const result = await db.get<EventData>(query, [matchId]);
-  return result ?? null;
+  if (!isTournament) {
+    const [row] = await pgDb.select({ ...getTableColumns(matches), game_name: games.name, max_signups: games.max_signups, game_color: games.color })
+      .from(matches).leftJoin(games, eq(matches.game_id, games.id)).where(eq(matches.id, matchId));
+    return (row as unknown as EventData | undefined) ?? null;
+  }
+  return ((await getTournamentSignupEventData(pgDb, matchId)) as unknown as EventData | undefined) ?? null;
 }
 
 /**
@@ -56,15 +53,7 @@ function buildSignupEmbed(
   announcementMessage: AnnouncementMessageData | null,
   guildId: string | undefined
 ): EmbedBuilder {
-  // Parse game color or use default green
-  let gameColor = 0x00ff00;
-  if (eventData.game_color) {
-    try {
-      gameColor = parseInt(eventData.game_color.replace('#', ''), 16);
-    } catch {
-      logger.warning('⚠️ Invalid game color format, using default green:', eventData.game_color);
-    }
-  }
+  const gameColor = parseHexColor(eventData.game_color, EMBED_COLORS.signup);
 
   const eventType = isTournament ? 'Tournament' : 'Match';
   const embed = new EmbedBuilder()
@@ -139,7 +128,7 @@ async function sendEmbedToChannels(
         successCount++;
       }
     } catch (error) {
-      logger.error(`❌ Failed to send notification to channel ${channelConfig.discord_channel_id}:`, error);
+      logger.error(`Failed to send notification to channel ${channelConfig.discord_channel_id}:`, error);
     }
   }
 
@@ -149,72 +138,44 @@ async function sendEmbedToChannels(
 export class ReminderHandler {
   constructor(
     private client: Client,
-    private db: Database,
     private settings: DiscordSettings | null
   ) {}
 
   async sendPlayerReminders(matchId: string): Promise<boolean> {
     if (!this.client.isReady()) {
-      logger.warning('⚠️ Bot not ready');
-      return false;
-    }
-
-    if (!this.db) {
-      logger.error('❌ Database not available');
+      logger.warning('Bot not ready');
       return false;
     }
 
     try {
       // Get match data with game information and voice channels
-      const matchData = await this.db.get<{
-        id: string;
-        name: string;
-        description?: string;
-        start_date?: string;
-        game_name?: string;
-        game_color?: string;
-        blue_team_voice_channel?: string;
-        red_team_voice_channel?: string;
-        event_image_url?: string;
-        [key: string]: unknown;
-      }>(`
-        SELECT m.*, g.name as game_name, g.color as game_color
-        FROM matches m
-        LEFT JOIN games g ON m.game_id = g.id
-        WHERE m.id = ?
-      `, [matchId]);
+      const matchRow = await getMatchWithGame(pgDb, matchId);
+      const channels = await getBlueRedChannels(pgDb, matchId);
+      const matchData = matchRow ? {
+        ...matchRow,
+        description: matchRow.description ?? undefined,
+        start_date: matchRow.start_date.toISOString(),
+        game_name: matchRow.game_name ?? undefined,
+        game_color: matchRow.game_color ?? undefined,
+        blue_team_voice_channel: channels.blue,
+        red_team_voice_channel: channels.red,
+        event_image_url: matchRow.event_image_url ?? undefined,
+      } : undefined;
 
       if (!matchData) {
-        logger.error('❌ Match not found for player reminders:', matchId);
+        logger.error('Match not found for player reminders:', matchId);
         return false;
       }
 
       // Get participants with Discord user IDs
-      const participants = await this.db.all<{
-        discord_user_id: string;
-        username: string;
-        team_assignment?: string;
-        signup_data?: string;
-      }>(`
-        SELECT discord_user_id, username, team_assignment, signup_data
-        FROM match_participants
-        WHERE match_id = ? AND discord_user_id IS NOT NULL
-      `, [matchId]);
+      const participants = await listDmRecipients(pgDb, matchId);
 
       if (!participants || participants.length === 0) {
         return true; // Not an error, just no one to notify
       }
 
       // Get announcement message link for embed
-      const announcementMessage = await this.db.get<{
-        message_id: string;
-        channel_id: string;
-      }>(`
-        SELECT message_id, channel_id
-        FROM discord_match_messages
-        WHERE match_id = ? AND message_type = 'announcement'
-        LIMIT 1
-      `, [matchId]);
+      const announcementMessage = await getAnnouncementMessage(pgDb, matchId);
 
       let successCount = 0;
 
@@ -238,7 +199,7 @@ export class ReminderHandler {
 
         } catch (error) {
           // failureCount++; // Commented out unused variable
-          logger.error(`❌ Failed to send player reminder DM to ${participant.username} (${participant.discord_user_id}):`, error);
+          logger.error(`Failed to send player reminder DM to ${participant.username} (${participant.discord_user_id}):`, error);
         }
       }
 
@@ -246,7 +207,7 @@ export class ReminderHandler {
       return successCount > 0; // Success if at least one DM was sent
 
     } catch (error) {
-      logger.error('❌ Error sending player reminders:', error);
+      logger.error('Error sending player reminders:', error);
       return false;
     }
   }
@@ -258,12 +219,12 @@ export class ReminderHandler {
     participantCount: number;
   }): Promise<boolean> {
     if (!this.client.isReady()) {
-      logger.warning('⚠️ Bot not ready');
+      logger.warning('Bot not ready');
       return false;
     }
 
     // Get channels configured for signup updates
-    const signupChannels = await this.getChannelsForNotificationType('signup_updates');
+    const signupChannels = await getChannelsForNotificationType('signup_updates');
 
     if (signupChannels.length === 0) {
       return true; // Not an error, just no channels configured
@@ -274,20 +235,15 @@ export class ReminderHandler {
       const isTournament = matchId.startsWith('tournament_');
 
       // Get event data using helper function
-      const eventData = await getEventDataForSignup(this.db, matchId, isTournament);
+      const eventData = await getEventDataForSignup(matchId, isTournament);
 
       if (!eventData) {
-        logger.error(`❌ ${isTournament ? 'Tournament' : 'Match'} not found for signup notification:`, matchId);
+        logger.error(`${isTournament ? 'Tournament' : 'Match'} not found for signup notification:`, matchId);
         return false;
       }
 
       // Get announcement message info for linking
-      const announcementMessage = await this.db?.get<AnnouncementMessageData>(`
-        SELECT message_id, channel_id
-        FROM discord_match_messages
-        WHERE match_id = ? AND message_type = 'announcement'
-        LIMIT 1
-      `, [matchId]);
+      const announcementMessage = await getAnnouncementMessage(pgDb, matchId);
 
       // Build signup embed using helper function
       const guildId = this.client.guilds.cache.first()?.id;
@@ -297,14 +253,14 @@ export class ReminderHandler {
       const successCount = await sendEmbedToChannels(this.client, signupChannels, embed);
 
       if (successCount === 0) {
-        logger.error('❌ Failed to send signup notification to any channels');
+        logger.error('Failed to send signup notification to any channels');
         return false;
       }
 
       return true;
 
     } catch (error) {
-      logger.error('❌ Error sending signup notification:', error);
+      logger.error('Error sending signup notification:', error);
       return false;
     }
   }
@@ -313,14 +269,7 @@ export class ReminderHandler {
    * Parse game color from match data
    */
   private parseGameColor(gameColor?: string): number {
-    if (!gameColor) return 0x4caf50;
-
-    try {
-      return parseInt(gameColor.replace('#', ''), 16);
-    } catch (error) {
-      logger.error('Error parsing game color:', error);
-      return 0x4caf50;
-    }
+    return parseHexColor(gameColor, EMBED_COLORS.casual);
   }
 
   /**
@@ -427,7 +376,7 @@ export class ReminderHandler {
     participant: {
       username: string;
       team_assignment?: string;
-      signup_data?: string;
+      signup_data?: unknown;
     },
     announcementMessage?: {
       message_id: string;
@@ -459,47 +408,25 @@ export class ReminderHandler {
 
   async sendMapCodePMs(matchId: string, mapName: string, mapCode: string): Promise<boolean> {
     if (!this.client.isReady()) {
-      logger.warning('⚠️ Bot not ready');
-      return false;
-    }
-
-    if (!this.db) {
-      logger.error('❌ Database not available');
+      logger.warning('Bot not ready');
       return false;
     }
 
     try {
       // Get match data
-      const matchData = await this.db.get<{
-        id: string;
-        name: string;
-        game_name?: string;
-        game_color?: string;
-      }>(`
-        SELECT m.*, g.name as game_name, g.color as game_color
-        FROM matches m
-        LEFT JOIN games g ON m.game_id = g.id
-        WHERE m.id = ?
-      `, [matchId]);
+      const matchRow = await getMatchWithGame(pgDb, matchId);
+      const matchData = matchRow ? { ...matchRow, game_name: matchRow.game_name ?? undefined, game_color: matchRow.game_color ?? undefined } : undefined;
 
       if (!matchData) {
-        logger.error('❌ Match not found for map code PMs:', matchId);
+        logger.error('Match not found for map code PMs:', matchId);
         return false;
       }
 
       // Get participants who should receive map codes
-      const participants = await this.db.all<{
-        discord_user_id: string;
-        username: string;
-        team_assignment?: string;
-      }>(`
-        SELECT discord_user_id, username, team_assignment
-        FROM match_participants
-        WHERE match_id = ? AND discord_user_id IS NOT NULL AND receives_map_codes = 1
-      `, [matchId]);
+      const participants = await listDmRecipients(pgDb, matchId, { commandersOnly: true });
 
       if (!participants || participants.length === 0) {
-        logger.debug('ℹ️ No participants configured to receive map codes for match:', matchId);
+        logger.debug('No participants configured to receive map codes for match:', matchId);
         return true; // Not an error, just no one to notify
       }
 
@@ -526,15 +453,15 @@ export class ReminderHandler {
 
         } catch (error) {
           // failureCount++; // Commented out unused variable
-          logger.error(`❌ Failed to send map code DM to ${participant.username} (${participant.discord_user_id}):`, error);
+          logger.error(`Failed to send map code DM to ${participant.username} (${participant.discord_user_id}):`, error);
         }
       }
 
-      logger.debug(`📱 Map code PMs sent: ${successCount} successful`);
+      logger.debug(`Map code PMs sent: ${successCount} successful`);
       return successCount > 0; // Success if at least one DM was sent
 
     } catch (error) {
-      logger.error('❌ Error sending map code PMs:', error);
+      logger.error('Error sending map code PMs:', error);
       return false;
     }
   }
@@ -552,15 +479,7 @@ export class ReminderHandler {
     mapName: string,
     mapCode: string
   ): Promise<EmbedBuilder> {
-    // Parse game color or use default
-    let gameColor = 0x2196f3; // default blue for map codes
-    if (matchData.game_color) {
-      try {
-        gameColor = parseInt(matchData.game_color.replace('#', ''), 16);
-      } catch (error) {
-        logger.error('Error parsing game color:', error);
-      }
-    }
+    const gameColor = parseHexColor(matchData.game_color, EMBED_COLORS.mapCodes);
 
     const embed = new EmbedBuilder()
       .setTitle(capTitle(`🗺️ Map Code: ${mapName}`))
@@ -598,64 +517,6 @@ export class ReminderHandler {
     return embed;
   }
 
-  private async getChannelsForNotificationType(notificationType: 'announcements' | 'reminders' | 'match_start' | 'signup_updates'): Promise<DiscordChannel[]> {
-    if (!this.db) {
-      return [];
-    }
-
-    try {
-      const columnMap = {
-        'announcements': 'send_announcements',
-        'reminders': 'send_reminders', 
-        'match_start': 'send_match_start',
-        'signup_updates': 'send_signup_updates'
-      };
-
-      const column = columnMap[notificationType];
-      if (!column) {
-        logger.error(`Invalid notification type: ${notificationType}`);
-        return [];
-      }
-
-      const channels = await this.db.all<{
-        id: string;
-        discord_channel_id: string;
-        channel_name: string;
-        channel_type: string;
-        send_announcements: number;
-        send_reminders: number;
-        send_match_start: number;
-        send_signup_updates: number;
-        send_health_alerts: number;
-        created_at: string;
-        updated_at: string;
-      }>(`
-        SELECT id, discord_channel_id, channel_name, channel_type,
-               send_announcements, send_reminders, send_match_start, send_signup_updates, send_health_alerts,
-               created_at, updated_at
-        FROM discord_channels
-        WHERE ${column} = 1
-      `);
-
-      return channels.map(channel => ({
-        id: channel.id,
-        discord_channel_id: channel.discord_channel_id,
-        channel_name: channel.channel_name,
-        channel_type: channel.channel_type as 'text' | 'voice',
-        send_announcements: Boolean(channel.send_announcements),
-        send_reminders: Boolean(channel.send_reminders),
-        send_match_start: Boolean(channel.send_match_start),
-        send_signup_updates: Boolean(channel.send_signup_updates),
-        send_health_alerts: Boolean(channel.send_health_alerts),
-        created_at: channel.created_at,
-        updated_at: channel.updated_at
-      }));
-
-    } catch (error) {
-      logger.error(`Error fetching channels for ${notificationType}:`, error);
-      return [];
-    }
-  }
 
   updateSettings(settings: DiscordSettings | null) {
     this.settings = settings;

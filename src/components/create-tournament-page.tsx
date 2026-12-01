@@ -1,8 +1,6 @@
-'use client'
-
 import { useState, useEffect } from 'react';
 import type { JSX } from 'react';
-import { useRouter, useSearchParams } from 'next/navigation';
+import { useNavigate, useSearchParams } from 'react-router';
 import { Container, Stack, Button, Stepper } from '@mantine/core';
 import { PageHeader } from './PageHeader';
 import { IconArrowLeft, IconDeviceGamepad2, IconCalendar, IconTrophy, IconUsers, IconListCheck } from '@tabler/icons-react';
@@ -16,10 +14,14 @@ import { TournamentEventInfoStep } from './create-tournament/TournamentEventInfo
 import { TournamentFormatStep } from './create-tournament/TournamentFormatStep';
 import { TournamentTeamSettingsStep } from './create-tournament/TournamentTeamSettingsStep';
 import { TournamentReviewStep } from './create-tournament/TournamentReviewStep';
+import { AnnouncementsStep } from './create-match/AnnouncementsStep';
+import { useStatsCapability } from '@/hooks/useStatsCapability';
+import { useImageUpload } from '@/hooks/useImageUpload';
+import { apiGet, apiPost, errorMessage } from '@/lib/api';
 
 export function CreateTournamentPage(): JSX.Element {
-  const router = useRouter();
-  const searchParams = useSearchParams();
+  const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
   const currentStep = parseInt(searchParams.get('step') || '1');
 
   const {
@@ -33,20 +35,14 @@ export function CreateTournamentPage(): JSX.Element {
   } = useTournamentForm();
 
   const [games, setGames] = useState<GameWithIcon[]>([]);
-  const [uploadingImage, setUploadingImage] = useState(false);
   const [newTeamName, setNewTeamName] = useState('');
-  const [hasStatDefs, setHasStatDefs] = useState(false);
-  const [aiProvidersConfigured, setAiProvidersConfigured] = useState(false);
+  const { hasStatDefs, aiProvidersConfigured } = useStatsCapability(formData.gameId);
 
   // Load games on mount
   useEffect(() => {
     const fetchGames = async () => {
       try {
-        const response = await fetch('/api/games');
-        if (response.ok) {
-          const gamesData = await response.json();
-          setGames(gamesData);
-        }
+        setGames(await apiGet<GameWithIcon[]>('/api/games'));
       } catch (error) {
         logger.error('Error fetching games:', error);
       }
@@ -58,7 +54,7 @@ export function CreateTournamentPage(): JSX.Element {
   const navigateToStep = (step: number) => {
     const url = new URL(window.location.href);
     url.searchParams.set('step', step.toString());
-    router.push(url.pathname + url.search);
+    navigate(url.pathname + url.search);
   };
 
   const handleNext = () => {
@@ -68,27 +64,14 @@ export function CreateTournamentPage(): JSX.Element {
   const handleBack = () => {
     if (currentStep === 1) {
       clearFormData();
-      router.push('/tournaments');
+      navigate('/tournaments');
     } else {
       navigateToStep(currentStep - 1);
     }
   };
 
-  const handleGameSelect = async (gameId: string) => {
+  const handleGameSelect = (gameId: string) => {
     updateFormData('gameId', gameId);
-    try {
-      const [statDefsRes, statsSettingsRes] = await Promise.all([
-        fetch(`/api/games/${encodeURIComponent(gameId)}/stats`),
-        fetch('/api/settings/stats'),
-      ]);
-      const statDefs = statDefsRes.ok ? await statDefsRes.json() : [];
-      const statsSettings = statsSettingsRes.ok ? await statsSettingsRes.json() : { enabled: false };
-      setHasStatDefs(Array.isArray(statDefs) && statDefs.length > 0);
-      setAiProvidersConfigured(Boolean(statsSettings.enabled));
-    } catch {
-      setHasStatDefs(false);
-      setAiProvidersConfigured(false);
-    }
   };
 
   /**
@@ -111,71 +94,19 @@ export function CreateTournamentPage(): JSX.Element {
     setNewTeamName('');
   };
 
-  const handleImageUpload = async (file: File | null) => {
-    if (!file) return;
-
-    if (file.size > 5 * 1024 * 1024) {
-      showError('File size must be less than 5MB');
-      return;
-    }
-
-    setUploadingImage(true);
-    try {
-      const formDataUpload = new FormData();
-      formDataUpload.append('image', file);
-
-      const response = await fetch('/api/upload/event-image', {
-        method: 'POST',
-        body: formDataUpload,
-      });
-
-      if (response.ok) {
-        const result = await response.json();
-        updateFormData('eventImageUrl', result.imageUrl);
-        setImagePreview(result.imageUrl);
-      } else {
-        const error = await response.json();
-        showError(error.error || 'Failed to upload image');
-      }
-    } catch (error) {
-      logger.error('Error uploading image:', error);
-      showError('Failed to upload image');
-    } finally {
-      setUploadingImage(false);
-    }
-  };
-
-  const handleRemoveImage = async () => {
-    if (formData.eventImageUrl) {
-      try {
-        await fetch(`/api/upload/event-image?imageUrl=${encodeURIComponent(formData.eventImageUrl)}`, {
-          method: 'DELETE',
-        });
-      } catch (error) {
-        logger.error('Error deleting image:', error);
-      }
-    }
-    updateFormData('eventImageUrl', undefined);
-    setImagePreview(null);
-  };
+  const eventImage = useImageUpload(formData.eventImageUrl, (url) => {
+    updateFormData('eventImageUrl', url ?? undefined);
+    setImagePreview(url);
+  });
+  const uploadingImage = eventImage.uploading;
+  const handleImageUpload = eventImage.upload;
+  const handleRemoveImage = eventImage.remove;
 
   const handleCreateTournament = async (shouldStartSignups: boolean) => {
     try {
       const tournamentData = buildTournamentPayload(formData);
 
-      const response = await fetch('/api/tournaments', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(tournamentData),
-      });
-
-      if (!response.ok) {
-        const error = await response.json();
-        showError(error.error || 'Failed to create tournament');
-        return;
-      }
-
-      const tournament = await response.json();
+      const tournament = await apiPost<{ id: string }>('/api/tournaments', tournamentData, 'Failed to create tournament');
 
       await createPreDefinedTeams(tournament.id, formData.preCreatedTeams || []);
 
@@ -185,11 +116,11 @@ export function CreateTournamentPage(): JSX.Element {
 
       clearFormData();
       showSuccess('Tournament created successfully!');
-      router.push('/tournaments');
+      navigate('/tournaments');
 
     } catch (error) {
       logger.error('Error creating tournament:', error);
-      showError('Failed to create tournament');
+      showError(errorMessage(error, 'Failed to create tournament'));
     }
   };
 
@@ -200,10 +131,12 @@ export function CreateTournamentPage(): JSX.Element {
       case 2:
         return !!(formData.name && formData.roundsPerMatch);
       case 3:
-        return !!(formData.format && formData.gameModeId);
+        return true; // Announcements step — always optional
       case 4:
-        return true;
+        return !!(formData.format && formData.gameModeId);
       case 5:
+        return true;
+      case 6:
         return true;
       default:
         return true;
@@ -228,6 +161,7 @@ export function CreateTournamentPage(): JSX.Element {
         {/* Step Indicator */}
         <Stepper active={currentStep - 1} size="sm">
           <Stepper.Step icon={<IconDeviceGamepad2 size={18} />} />
+          <Stepper.Step icon={<IconCalendar size={18} />} />
           <Stepper.Step icon={<IconCalendar size={18} />} />
           <Stepper.Step icon={<IconTrophy size={18} />} />
           <Stepper.Step icon={<IconUsers size={18} />} />
@@ -261,16 +195,27 @@ export function CreateTournamentPage(): JSX.Element {
         )}
 
         {currentStep === 3 && (
+          <AnnouncementsStep
+            announcements={formData.announcements || []}
+            updateFormData={(field, value) => {
+              if (field === 'announcements') updateFormData('announcements', value);
+            }}
+            onBack={handleBack}
+            onNext={handleNext}
+          />
+        )}
+
+        {currentStep === 4 && (
           <TournamentFormatStep
             formData={formData}
             updateFormData={updateFormData}
             onBack={handleBack}
             onNext={handleNext}
-            canProceed={canProceedFromStep(3)}
+            canProceed={canProceedFromStep(4)}
           />
         )}
 
-        {currentStep === 4 && (
+        {currentStep === 5 && (
           <TournamentTeamSettingsStep
             formData={formData}
             newTeamName={newTeamName}
@@ -283,13 +228,13 @@ export function CreateTournamentPage(): JSX.Element {
           />
         )}
 
-        {currentStep === 5 && (
+        {currentStep === 6 && (
           <TournamentReviewStep
             formData={formData}
             games={games}
             onBack={handleBack}
             onCreate={handleCreateTournament}
-            canProceed={canProceedFromStep(5)}
+            canProceed={canProceedFromStep(6)}
           />
         )}
       </Stack>
