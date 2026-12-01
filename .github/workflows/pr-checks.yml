@@ -10,7 +10,7 @@ permissions:
 jobs:
   lint-and-typecheck:
     name: Lint & Type Check
-    runs-on: ${{ contains(fromJSON('["slamanna212", "dependabot[bot]"]'), github.actor) && 'rapture-matchexec' || 'ubuntu-latest' }}
+    runs-on: ${{ github.actor == 'slamanna212' && 'rapture-matchexec' || 'ubuntu-latest' }}
     steps:
       - uses: actions/checkout@v7
       - uses: pnpm/action-setup@v6
@@ -48,7 +48,7 @@ jobs:
 
   test:
     name: Unit Tests
-    runs-on: ${{ contains(fromJSON('["slamanna212", "dependabot[bot]"]'), github.actor) && 'rapture-matchexec' || 'ubuntu-latest' }}
+    runs-on: ${{ github.actor == 'slamanna212' && 'rapture-matchexec' || 'ubuntu-latest' }}
     needs: [helm-version-sync]
     steps:
       - uses: actions/checkout@v7
@@ -76,7 +76,7 @@ jobs:
 
   integration-test:
     name: Integration Tests
-    runs-on: ${{ contains(fromJSON('["slamanna212", "dependabot[bot]"]'), github.actor) && 'rapture-matchexec' || 'ubuntu-latest' }}
+    runs-on: ${{ github.actor == 'slamanna212' && 'rapture-matchexec' || 'ubuntu-latest' }}
     needs: [helm-version-sync]
     steps:
       - uses: actions/checkout@v7
@@ -98,7 +98,7 @@ jobs:
 
   postgres-test:
     name: Postgres 18 Tests
-    runs-on: ${{ contains(fromJSON('["slamanna212", "dependabot[bot]"]'), github.actor) && 'rapture-matchexec' || 'ubuntu-latest' }}
+    runs-on: ${{ github.actor == 'slamanna212' && 'rapture-matchexec' || 'ubuntu-latest' }}
     needs: [helm-version-sync]
     services:
       postgres:
@@ -128,7 +128,7 @@ jobs:
 
   docker-test:
     name: Docker Integration Test
-    runs-on: ${{ contains(fromJSON('["slamanna212", "dependabot[bot]"]'), github.actor) && 'rapture-matchexec' || 'ubuntu-latest' }}
+    runs-on: ${{ github.actor == 'slamanna212' && 'rapture-matchexec' || 'ubuntu-latest' }}
     needs: [test, integration-test, build]
     steps:
       - uses: actions/checkout@v7
@@ -254,7 +254,7 @@ jobs:
 
   build:
     name: Build
-    runs-on: ${{ contains(fromJSON('["slamanna212", "dependabot[bot]"]'), github.actor) && 'rapture-matchexec' || 'ubuntu-latest' }}
+    runs-on: ${{ github.actor == 'slamanna212' && 'rapture-matchexec' || 'ubuntu-latest' }}
     needs: [test, integration-test]
     steps:
       - uses: actions/checkout@v7
