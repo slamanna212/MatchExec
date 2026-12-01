@@ -3,7 +3,8 @@
 .card {
   cursor: pointer;
   transition: transform 0.25s ease, box-shadow 0.25s ease;
-  background-color: light-dark(var(--mantine-color-white), var(--mantine-color-body));
+  /* Dark: the grey card surface (dark-6), not the page body colour, so cards stand out from the background. */
+  background-color: light-dark(var(--mantine-color-white), var(--mantine-color-dark-6));
   border-color: light-dark(var(--mantine-color-gray-3), var(--event-card-border, var(--mantine-color-dark-4)));
 }
 

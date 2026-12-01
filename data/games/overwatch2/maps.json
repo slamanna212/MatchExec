@@ -224,6 +224,70 @@
       "thumbnailUrl": "/public/assets/games/overwatch2/maps/throne-of-anubis.webp"
     },
     {
+      "id": "black-forest",
+      "name": "Black Forest",
+      "type": "Elimination",
+      "location": "Black Forest, Germany",
+      "thumbnailUrl": "/public/assets/games/overwatch2/maps/black-forest.webp",
+      "tournament_enabled": false
+    },
+    {
+      "id": "castillo",
+      "name": "Castillo",
+      "type": "Elimination",
+      "location": "Castillo, Mexico",
+      "thumbnailUrl": "/public/assets/games/overwatch2/maps/castillo.webp",
+      "tournament_enabled": false
+    },
+    {
+      "id": "ecopoint-antarctica",
+      "name": "Ecopoint: Antarctica",
+      "type": "Elimination",
+      "location": "Antarctica",
+      "thumbnailUrl": "/public/assets/games/overwatch2/maps/ecopoint-antarctica.webp",
+      "tournament_enabled": false
+    },
+    {
+      "id": "necropolis",
+      "name": "Necropolis",
+      "type": "Elimination",
+      "location": "Giza Plateau, Egypt",
+      "thumbnailUrl": "/public/assets/games/overwatch2/maps/necropolis.webp",
+      "tournament_enabled": false
+    },
+    {
+      "id": "chateau-guillard",
+      "name": "Château Guillard",
+      "type": "Deathmatch",
+      "location": "Annecy, France",
+      "thumbnailUrl": "/public/assets/games/overwatch2/maps/chateau-guillard.webp",
+      "tournament_enabled": false
+    },
+    {
+      "id": "kanezaka",
+      "name": "Kanezaka",
+      "type": "Deathmatch",
+      "location": "Tokyo, Japan",
+      "thumbnailUrl": "/public/assets/games/overwatch2/maps/kanezaka.webp",
+      "tournament_enabled": false
+    },
+    {
+      "id": "malevento",
+      "name": "Malevento",
+      "type": "Deathmatch",
+      "location": "Malevento, Italy",
+      "thumbnailUrl": "/public/assets/games/overwatch2/maps/malevento.webp",
+      "tournament_enabled": false
+    },
+    {
+      "id": "petra",
+      "name": "Petra",
+      "type": "Deathmatch",
+      "location": "Petra, Jordan",
+      "thumbnailUrl": "/public/assets/games/overwatch2/maps/petra.webp",
+      "tournament_enabled": false
+    },
+    {
       "id": "ow2-workshop",
       "name": "Workshop Map",
       "type": "Workshop",
