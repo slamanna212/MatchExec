@@ -6,7 +6,7 @@ MatchExec is deployed to Kubernetes via a Helm chart located at `helm/matchexec/
 |---|---|---|
 | Pods | one Deployment, one PVC | four Deployments (`web`, `bot`, `scheduler`, `stats`) + a migration Job |
 | Postgres | embedded Postgres 18 inside the pod (`MATCHEXEC_SERVICES=all`, no `DATABASE_URL`) | external (CloudNativePG, managed, ...): `database.url` or `database.existingSecret` |
-| Storage | PVC at `/app/app_data` holds `postgres/` (PGDATA) and `backups/` | no PVC required (uploads live in Postgres); optional backups PVC on the scheduler |
+| Storage | PVC at `/app/app_data` holds `postgres/` (PGDATA) and `backups/` | no PVC required (uploads live in Postgres); optional backups PVC shared by `web` and `scheduler` (ReadWriteMany) |
 | Strategy | `Recreate`, 1 replica | `web`: N replicas, `RollingUpdate`; `bot`, `scheduler`, `stats`: exactly 1 replica, `Recreate` |
 
 There is no bundled Postgres sub-chart: bring your own database for `split`.
@@ -67,7 +67,7 @@ All options are set via `--set` flags or a custom `values.yaml` file.
 | `migrations.job` | `true` | run migrations in a Helm `pre-install,pre-upgrade` hook Job (`MATCHEXEC_SERVICES=migrate`). `false`: the web pods migrate at start, the other services wait for the schema |
 | `migrations.backoffLimit` / `activeDeadlineSeconds` | `3` / `1800` | Job retry / time limits |
 | `migrations.skipPreUpgradeDump` | `true` | skip the migrator's pre-upgrade `pg_dump` (the Job disk is ephemeral; use your database's own backups) |
-| `backups.persistence.*` | disabled, `5Gi` | split: PVC for the scheduler's auto-backups at `/app/app_data/backups` (`MATCHEXEC_BACKUP_DIR` is set). `existingClaim`, `storageClass`, `accessMode`, `size`, `keep` |
+| `backups.persistence.*` | disabled, `ReadWriteMany`, `5Gi` | split: PVC at `/app/app_data/backups` (`MATCHEXEC_BACKUP_DIR` is set) mounted on the `web` pods (Settings > Backup/Restore: manual backups, listing, restore) and the `scheduler` (auto-backups). Several pods mount it, so it needs a ReadWriteMany storage class; `ReadWriteOnce` only works when they all run on one node, `ReadWriteOncePod` is refused. Disabled, each pod keeps backups on its own ephemeral disk. `existingClaim`, `storageClass`, `accessMode`, `size`, `keep` |
 
 The failed migration Job is kept (hook-delete-policy removes it only on success) so you can read its logs:
 `kubectl logs job/<release>-matchexec-migrate`. A failing migration stops `helm upgrade` before any Deployment is touched.

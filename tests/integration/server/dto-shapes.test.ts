@@ -1,8 +1,7 @@
 // @vitest-environment node
 /**
  * Response-shape (DTO) contract for the main endpoints: exact key sets and the JSON types the SPA relies on
- * (booleans are booleans, timestamps are ISO strings, jsonb columns are objects/arrays). Behaviour parity with the
- * pre-migration API is documented in PLATFORM_MIGRATION_PLAN.md (Stage 3 DTO changes); this test pins the result.
+ * (booleans are booleans, timestamps are ISO strings, jsonb columns are objects/arrays).
  */
 import { and, asc, eq } from 'drizzle-orm';
 import { describe, expect, it, vi } from 'vitest';

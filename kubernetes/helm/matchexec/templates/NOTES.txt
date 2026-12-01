@@ -15,6 +15,16 @@ MatchExec has been deployed!
    One pod with embedded Postgres; data lives on the PVC mounted at /app/app_data.
 {{- else }}
    web x{{ .Values.web.replicas }}, bot/scheduler/stats x1, external Postgres{{ if .Values.migrations.job }}, migrations via pre-upgrade Job{{ end }}.
+{{- if .Values.backups.persistence.enabled }}
+   Backups: shared volume at /app/app_data/backups on the web pods and the scheduler.
+{{- if eq .Values.backups.persistence.accessMode "ReadWriteOnce" }}
+   WARNING: backups.persistence.accessMode is ReadWriteOnce. Every web pod and the scheduler must be
+   scheduled on the same node or they fail to start (Multi-Attach error). Use ReadWriteMany on multi-node clusters.
+{{- end }}
+{{- else }}
+   Backups: no backups volume (backups.persistence.enabled=false). Manual and automatic backups land on
+   each pod's ephemeral disk, are not shared between pods and are lost on restart.
+{{- end }}
 {{- end }}
 
 3. Health endpoints (web):

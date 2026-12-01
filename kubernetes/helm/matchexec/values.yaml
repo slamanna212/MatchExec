@@ -197,12 +197,16 @@ migrations:
 
 backups:
   persistence:
-    # -- split mode: PVC for the scheduler's auto-backups (/app/app_data/backups).
-    # Without it backups are written to the pod's ephemeral disk. aio mode keeps backups on the aio PVC.
+    # -- split mode: PVC at /app/app_data/backups shared by the web pods (Settings > Backup/Restore:
+    # manual backups, listing, restore) and the scheduler (auto-backups). Without it every pod writes
+    # backups to its own ephemeral disk: the UI cannot see auto-backups and manual backups vanish on restart.
+    # aio mode keeps backups on the aio PVC.
     enabled: false
     existingClaim: ""
     storageClass: ""
-    accessMode: ReadWriteOnce
+    # -- Several pods mount it at once, so it needs ReadWriteMany (NFS, CephFS, Longhorn RWX, EFS, Azure Files, ...).
+    # ReadWriteOnce only works when every web pod and the scheduler land on the same node (single-node clusters).
+    accessMode: ReadWriteMany
     size: 5Gi
     keep: false
 

@@ -214,6 +214,8 @@ component aio and web serve HTTP; bot, scheduler and stats are singletons (Recre
 {{- $ctx := .ctx -}}
 {{- $http := or (eq .component "aio") (eq .component "web") -}}
 {{- $split := eq $ctx.Values.mode "split" -}}
+{{- /* split: web (manual backups, restore, listing) and scheduler (auto-backups) share one backups PVC. */}}
+{{- $backups := and $split $ctx.Values.backups.persistence.enabled (or (eq .component "web") (eq .component "scheduler")) -}}
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -282,7 +284,7 @@ spec:
             - name: MATCHEXEC_RUN_MIGRATIONS
               value: {{ if and (not $ctx.Values.migrations.job) (eq .component "web") }}"true"{{ else }}"false"{{ end }}
             {{- end }}
-            {{- if and (eq .component "scheduler") $ctx.Values.backups.persistence.enabled }}
+            {{- if $backups }}
             - name: MATCHEXEC_BACKUP_DIR
               value: /app/app_data/backups
             {{- end }}
@@ -304,7 +306,7 @@ spec:
           {{- end }}
           resources:
             {{- toYaml .cfg.resources | nindent 12 }}
-          {{- if or (eq .component "aio") (and (eq .component "scheduler") $ctx.Values.backups.persistence.enabled) }}
+          {{- if or (eq .component "aio") $backups }}
           volumeMounts:
             {{- if eq .component "aio" }}
             - name: data
@@ -314,7 +316,7 @@ spec:
               mountPath: /app/app_data/backups
             {{- end }}
           {{- end }}
-      {{- if or (and (eq .component "aio") $ctx.Values.aio.persistence.enabled) (and (eq .component "scheduler") $ctx.Values.backups.persistence.enabled) }}
+      {{- if or (and (eq .component "aio") $ctx.Values.aio.persistence.enabled) $backups }}
       volumes:
         {{- if eq .component "aio" }}
         - name: data

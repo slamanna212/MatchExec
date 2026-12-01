@@ -193,7 +193,7 @@ The `postgresql18` package is installed with `apk`; its minor/patch updates only
 ├── kubernetes/                   # Helm chart (aio / split modes), Grafana dashboard, README
 ├── s6-overlay/                   # Docker init system config
 ├── scripts/                      # collect-process-deps.mjs, import-sqlite.ts, update-helm-version.mjs, dev helpers
-├── docs/                         # postgres-major-upgrade.md, keyboard-shortcuts.md, scoring-rewrite-plan.md (historical)
+├── docs/                         # postgres-major-upgrade.md, keyboard-shortcuts.md, series-plan.md, voice-channel-cleanup.md
 ├── compose.dev.yml               # Dev-only Postgres 18
 ├── docker-compose.yml            # Example all-in-one deployment
 ├── drizzle.config.ts             # drizzle-kit config

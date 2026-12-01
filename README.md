@@ -94,7 +94,7 @@ Pull the new image and start it on the **same** `app_data` volume. On first star
 
 If you used the `uploads` volume, keep it mounted for this first start so the images are imported. If the import finds a problem, nothing is changed: the web page shows the reason, and you can keep running v0.8.x until it is sorted out (see the release notes for `MATCHEXEC_IMPORT_ALLOW_LOSSY`).
 
-**Rolling back** returns you to the state before the upgrade (everything entered on v0.10 is lost): re-pin the image to `0.8.x` and rename `matchexec.db.migrated-<date>` back to `matchexec.db` (or use the copy in `backups/`). Details in [RELEASE_NOTES_0.10.md](RELEASE_NOTES_0.10.md).
+**Rolling back** returns you to the state before the upgrade (everything entered on v0.9 is lost): re-pin the image to `0.8.x` and rename `matchexec.db.migrated-<date>` back to `matchexec.db` (or use the copy in `backups/`).
 
 ### Kubernetes
 

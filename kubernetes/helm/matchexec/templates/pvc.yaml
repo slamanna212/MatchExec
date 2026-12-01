@@ -26,7 +26,12 @@ spec:
 {{- if and (eq .Values.mode "aio") .Values.aio.persistence.enabled (not .Values.aio.persistence.existingClaim) }}
 {{ include "matchexec.pvc" (dict "ctx" . "component" "aio" "cfg" .Values.aio.persistence "name" (printf "%s-data" (include "matchexec.fullname" .))) }}
 {{- end }}
-{{- if and (eq .Values.mode "split") .Values.scheduler.enabled .Values.backups.persistence.enabled (not .Values.backups.persistence.existingClaim) }}
+{{- if and (eq .Values.mode "split") .Values.backups.persistence.enabled }}
+{{- if eq .Values.backups.persistence.accessMode "ReadWriteOncePod" }}
+{{- fail "backups.persistence.accessMode ReadWriteOncePod cannot work: the web pods and the scheduler all mount the backups volume. Use ReadWriteMany (or ReadWriteOnce on a single-node cluster)." }}
+{{- end }}
+{{- if not .Values.backups.persistence.existingClaim }}
 ---
-{{ include "matchexec.pvc" (dict "ctx" . "component" "scheduler" "cfg" .Values.backups.persistence "name" (printf "%s-backups" (include "matchexec.fullname" .))) }}
+{{ include "matchexec.pvc" (dict "ctx" . "component" "backups" "cfg" .Values.backups.persistence "name" (printf "%s-backups" (include "matchexec.fullname" .))) }}
+{{- end }}
 {{- end }}
