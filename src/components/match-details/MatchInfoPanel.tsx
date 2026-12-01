@@ -1,5 +1,3 @@
-'use client'
-
 import type { JSX } from 'react';
 import {
   Stack,
@@ -13,10 +11,12 @@ import {
   Divider,
 } from '@mantine/core';
 import { modals } from '@mantine/modals';
-import { useRouter } from 'next/navigation';
+import { useNavigate } from 'react-router';
 import type { MatchWithGameDetails, MatchGameResult } from '@/shared/types';
 import { StageRing } from '../StageRing';
 import { SeriesMembershipRow } from '../series/SeriesMembershipRow';
+import { formatDateTime } from '@/lib/format-date';
+import { nextTransition } from '@/lib/status-meta';
 
 // Use MatchWithGame as a local alias for the shared type
 type MatchWithGame = MatchWithGameDetails;
@@ -28,7 +28,6 @@ interface MatchInfoPanelProps {
   matchGames?: MatchGameResult[];
   gamesLoading?: boolean;
   formatMapName: (mapId: string) => string;
-  parseDbTimestamp: (timestamp: string | null | undefined) => Date | null;
 
   // Feature flags
   showActions?: boolean;
@@ -41,44 +40,33 @@ interface MatchInfoPanelProps {
   onStatusTransition?: (newStatus: string, force?: boolean) => void;
 }
 
-const DATE_FORMAT: Intl.DateTimeFormatOptions = {
-  year: 'numeric', month: 'numeric', day: 'numeric',
-  hour: 'numeric', minute: '2-digit', hour12: true
-};
-
-function formatTs(parseDbTimestamp: (ts: string | null | undefined) => Date | null, ts: string | null | undefined): string {
-  return parseDbTimestamp(ts)?.toLocaleString('en-US', DATE_FORMAT) ?? 'N/A';
-}
-
 function getStatusTransitionButton(
   match: MatchWithGame,
   isHistory: boolean,
   onStatusTransition?: (newStatus: string) => void
 ): React.ReactNode {
   if (isHistory || !onStatusTransition) return null;
-  switch (match.status) {
-    case 'created':
-      return <Button variant="filled" color="violet" fullWidth onClick={() => onStatusTransition('gather')}>Start Signups</Button>;
-    case 'gather':
-      return <Button variant="light" color="orange" fullWidth onClick={() => onStatusTransition('assign')}>Close Signups</Button>;
-    case 'assign':
-      return <Button variant="filled" color="violet" fullWidth onClick={() => onStatusTransition('battle')}>Start Match</Button>;
-    case 'battle':
-      return <Button variant="light" color="red" fullWidth onClick={() => onStatusTransition('complete')}>End Match</Button>;
-    default:
-      return null;
-  }
+  const next = nextTransition('match', match.status);
+  if (!next) return null;
+  const transition = next.status === 'assign'
+    ? () => modals.openConfirmModal({
+      title: 'Close Signups',
+      children: (
+        <Text size="sm">
+          Are you sure you want to close signups for &quot;{match.name}&quot;? This will prevent new participants from joining.
+        </Text>
+      ),
+      labels: { confirm: 'Close Signups', cancel: 'Cancel' },
+      confirmProps: { color: next.color },
+      onConfirm: () => onStatusTransition('assign'),
+    })
+    : () => onStatusTransition(next.status);
+  return <Button variant="filled" color={next.color} fullWidth onClick={transition}>{next.label}</Button>;
 }
 
-function MatchDetailsCard({
-  match,
-  parseDbTimestamp
-}: {
-  match: MatchWithGame;
-  parseDbTimestamp: (timestamp: string | null | undefined) => Date | null;
-}) {
-  const startDateDisplay = match.start_date ? formatTs(parseDbTimestamp, match.start_date) : null;
-  const completedDisplay = match.status === 'complete' ? formatTs(parseDbTimestamp, match.updated_at) : null;
+function MatchDetailsCard({ match }: { match: MatchWithGame }) {
+  const startDateDisplay = match.start_date ? formatDateTime(match.start_date) : null;
+  const completedDisplay = match.status === 'complete' ? formatDateTime(match.updated_at) : null;
 
   return (
     <Card withBorder radius="md" padding="lg" shadow="sm">
@@ -98,14 +86,14 @@ function MatchDetailsCard({
         <SeriesMembershipRow kind="match" id={match.id} />
         <Group justify="space-between">
           <Text size="sm" fw={500} c="dimmed">Player Notifications:</Text>
-          <Badge variant="light" color={match.player_notifications !== 0 ? 'green' : 'gray'}>
-            {match.player_notifications !== 0 ? 'Enabled' : 'Disabled'}
+          <Badge variant="light" color={match.player_notifications !== false ? 'green' : 'gray'}>
+            {match.player_notifications !== false ? 'Enabled' : 'Disabled'}
           </Badge>
         </Group>
         <Group justify="space-between">
           <Text size="sm" fw={500} c="dimmed">Stats Collection:</Text>
-          <Badge variant="light" color={match.stats_enabled === 1 ? 'green' : 'gray'}>
-            {match.stats_enabled === 1 ? 'Enabled' : 'Disabled'}
+          <Badge variant="light" color={match.stats_enabled === true ? 'green' : 'gray'}>
+            {match.stats_enabled === true ? 'Enabled' : 'Disabled'}
           </Badge>
         </Group>
         {match.livestream_link && (
@@ -120,7 +108,7 @@ function MatchDetailsCard({
         </Group>
         <Group justify="space-between">
           <Text size="sm" fw={500} c="dimmed">Created:</Text>
-          <Text size="sm">{formatTs(parseDbTimestamp, match.created_at)}</Text>
+          <Text size="sm">{formatDateTime(match.created_at)}</Text>
         </Group>
         {startDateDisplay && (
           <Group justify="space-between">
@@ -159,7 +147,7 @@ function MatchActionsCard({
   onEdit?: () => void;
   onStatusTransition?: (newStatus: string, force?: boolean) => void;
 }) {
-  const router = useRouter();
+  const navigate = useNavigate();
   const matchInBattle = match.status === 'battle';
   const ongoingGame = matchGames?.find(g => g.status === 'ongoing');
   const allGamesScored = Boolean(matchGames?.length) && matchGames!.every(g => g.status === 'completed');
@@ -194,7 +182,7 @@ function MatchActionsCard({
             color="violet"
             fullWidth
             disabled={!ongoingGame}
-            onClick={() => ongoingGame && router.push(`/matches/${match.id}/scoring?gameId=${ongoingGame.id}`)}
+            onClick={() => ongoingGame && navigate(`/matches/${match.id}/scoring?gameId=${ongoingGame.id}`)}
           >
             Score Next Map
           </Button>
@@ -205,12 +193,12 @@ function MatchActionsCard({
         {(showAssignPlayers || showEdit) && (
           <Group grow gap="xs">
             {showAssignPlayers && (
-              <Button size="sm" variant="light" color="violet" onClick={onAssignPlayers}>
+              <Button size="sm" px="xs" variant="light" color="violet" onClick={onAssignPlayers}>
                 Assign Players
               </Button>
             )}
             {showEdit && (
-              <Button size="sm" variant="light" color="violet" onClick={onEdit}>
+              <Button size="sm" px="xs" variant="light" color="violet" onClick={onEdit}>
                 Edit Match
               </Button>
             )}
@@ -236,7 +224,6 @@ export function MatchInfoPanel({
   matchGames,
   gamesLoading: _gamesLoading,
   formatMapName: _formatMapName,
-  parseDbTimestamp,
   showActions = true,
   isHistory = false,
   onAssignPlayers,
@@ -271,7 +258,7 @@ export function MatchInfoPanel({
         </Card>
 
         {/* Card 2: Match Details */}
-        <MatchDetailsCard match={match} parseDbTimestamp={parseDbTimestamp} />
+        <MatchDetailsCard match={match} />
 
         {/* Card 3: Action Buttons */}
         {showActions && (

@@ -4,6 +4,7 @@
 
 import { useState, useEffect } from 'react';
 import { logger } from '@/lib/logger/client';
+import { apiGet } from '@/lib/api';
 
 export interface MatchGame {
   id: string;
@@ -56,121 +57,24 @@ export function useMatchGamesData(matchId: string): UseMatchGamesDataResult {
   const [error, setError] = useState<string | null>(null);
 
   const fetchGamesData = async (): Promise<MatchGame[]> => {
-    const url = `/api/matches/${matchId}/games?t=${Date.now()}`;
-    logger.debug('useMatchGamesData: Fetching from URL:', url);
-
-    let response = await fetch(url, {
-      method: 'GET',
-      headers: {
-        'Content-Type': 'application/json',
-        'Cache-Control': 'no-cache',
-      },
-    });
-
-    logger.debug('useMatchGamesData: Response received:', response.status, response.statusText);
-
-    if (!response.ok) {
-      response = await handleFailedGamesResponse(response);
-    }
-
-    const responseData = await response.json();
-    logger.debug('useMatchGamesData: Response data:', responseData);
-
-    return responseData.games || [];
-  };
-
-  const handleFailedGamesResponse = async (response: Response): Promise<Response> => {
-    const errorMessage = await extractErrorMessage(response);
-
-    if (response.status === 405) {
-      return await retryGamesRequest(errorMessage);
-    }
-
-    throw new Error(errorMessage);
-  };
-
-  const extractErrorMessage = async (response: Response): Promise<string> => {
-    let errorMessage = `HTTP ${response.status}: Failed to load match games`;
-
-    try {
-      const responseText = await response.text();
-      logger.debug('useMatchGamesData: Error response body:', responseText);
-
-      if (responseText.trim()) {
-        const errorData = JSON.parse(responseText);
-        errorMessage = errorData.error || errorMessage;
-      }
-    } catch (jsonError) {
-      logger.error('Failed to parse error response as JSON:', jsonError);
-    }
-
-    return errorMessage;
-  };
-
-  const retryGamesRequest = async (fallbackError: string): Promise<Response> => {
-    logger.debug('useMatchGamesData: Got 405, retrying after delay...');
-    await new Promise(resolve => setTimeout(resolve, 1000));
-
-    const retryResponse = await fetch(`/api/matches/${matchId}/games?retry=${Date.now()}`, {
-      method: 'GET',
-      headers: {
-        'Content-Type': 'application/json',
-        'Cache-Control': 'no-cache',
-      },
-    });
-
-    if (retryResponse.ok) {
-      logger.debug('useMatchGamesData: Retry successful');
-      return retryResponse;
-    }
-
-    throw new Error(fallbackError);
+    // Cache-busting query: the games list changes as maps are scored.
+    const data = await apiGet<{ games?: MatchGame[] }>(`/api/matches/${matchId}/games?t=${Date.now()}`, 'Failed to load match games');
+    return data.games || [];
   };
 
   const fetchParticipantsData = async (): Promise<MatchParticipant[]> => {
-    const participantsResponse = await fetch(`/api/matches/${matchId}/participants`, {
-      method: 'GET',
-      headers: {
-        'Content-Type': 'application/json',
-      },
-    });
-
-    if (!participantsResponse.ok) {
-      return [];
-    }
-
-    const participantsData = await participantsResponse.json();
-    return participantsData.participants || [];
+    const data = await apiGet<{ participants?: MatchParticipant[] }>(`/api/matches/${matchId}/participants`).catch(() => null);
+    return data?.participants || [];
   };
 
   const fetchTeamNames = async (): Promise<{ team1: string | null; team2: string | null }> => {
-    const matchResponse = await fetch(`/api/matches/${matchId}`, {
-      method: 'GET',
-      headers: {
-        'Content-Type': 'application/json',
-      },
-    });
-
-    if (!matchResponse.ok) {
-      return { team1: null, team2: null };
-    }
-
-    const matchData = await matchResponse.json();
-    return {
-      team1: matchData.team1_name || null,
-      team2: matchData.team2_name || null
-    };
+    const matchData = await apiGet<{ team1_name?: string | null; team2_name?: string | null }>(`/api/matches/${matchId}`).catch(() => null);
+    return { team1: matchData?.team1_name || null, team2: matchData?.team2_name || null };
   };
 
   const fetchTeams = async (): Promise<MatchTeam[]> => {
-    const teamsResponse = await fetch(`/api/matches/${matchId}/teams`, {
-      method: 'GET',
-      headers: { 'Content-Type': 'application/json' },
-    });
-
-    if (!teamsResponse.ok) return [];
-    const data = await teamsResponse.json();
-    return (data.teams || []).filter((t: { is_reserve?: boolean }) => !t.is_reserve);
+    const data = await apiGet<{ teams?: Array<MatchTeam & { is_reserve?: boolean }> }>(`/api/matches/${matchId}/teams`).catch(() => null);
+    return (data?.teams || []).filter((t) => !t.is_reserve);
   };
 
   const fetchMatchData = async () => {

@@ -1,11 +1,11 @@
-'use client'
-
 import { useState, useEffect } from 'react';
 import type { JSX, ReactNode } from 'react';
 import { Avatar, Badge, Group, Stack, Text, ThemeIcon, UnstyledButton, Loader, Center, ScrollArea } from '@mantine/core';
 import { IconCheck } from '@tabler/icons-react';
 import { logger } from '@/lib/logger/client';
 import { EVENT_TYPE_COLOR, formatShortDate } from './series-shared';
+import { StatusBadge } from '@/components/shared/StatusBadge';
+import { apiGet } from '@/lib/api';
 
 export interface EventCandidate {
   type: 'match' | 'tournament';
@@ -21,14 +21,6 @@ export const candidateKey = (c: Pick<EventCandidate, 'type' | 'id'>): string => 
 
 const MATCH_STATUSES = ['created', 'gather', 'assign', 'battle', 'complete'];
 
-const STATUS_COLOR: Record<string, string> = {
-  created: 'gray',
-  gather: 'blue',
-  assign: 'orange',
-  battle: 'green',
-  complete: 'teal',
-  cancelled: 'red',
-};
 
 interface RawRow {
   id: string;
@@ -60,16 +52,13 @@ export function useEventCandidates(enabled = true): { candidates: EventCandidate
       setLoading(true);
       try {
         const statusQuery = MATCH_STATUSES.map(s => `status=${s}`).join('&');
-        const [matchRes, activeTRes, doneTRes] = await Promise.all([
-          fetch(`/api/matches?${statusQuery}&exclude_tournament=true`),
-          fetch('/api/tournaments'),
-          fetch('/api/tournaments?status=complete'),
+        const [matchData, activeData, doneData] = await Promise.all([
+          apiGet<unknown>(`/api/matches?${statusQuery}&exclude_tournament=true`).catch(() => []),
+          apiGet<unknown>('/api/tournaments').catch(() => []),
+          apiGet<unknown>('/api/tournaments?status=complete').catch(() => []),
         ]);
-        const matches = matchRes.ok ? toRows(await matchRes.json()) : [];
-        const tournaments = [
-          ...(activeTRes.ok ? toRows(await activeTRes.json()) : []),
-          ...(doneTRes.ok ? toRows(await doneTRes.json()) : []),
-        ];
+        const matches = toRows(matchData);
+        const tournaments = [...toRows(activeData), ...toRows(doneData)];
         if (cancelled) return;
         setCandidates([
           ...matches.map(m => ({ type: 'match' as const, ...pick(m) })),
@@ -136,9 +125,7 @@ export function EventPickerRow({ candidate, selected, onClick, extra }: EventPic
           </Text>
         </div>
         {extra}
-        <Badge variant="light" size="sm" color={STATUS_COLOR[candidate.status] ?? 'gray'}>
-          {candidate.status}
-        </Badge>
+        <StatusBadge status={candidate.status} />
         {selected && (
           <ThemeIcon size={20} radius="xl" color="violet" variant="filled">
             <IconCheck size={13} stroke={3} />

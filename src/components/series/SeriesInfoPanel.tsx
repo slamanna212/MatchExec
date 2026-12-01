@@ -1,19 +1,21 @@
-'use client'
-
 import type { JSX, ReactNode } from 'react';
 import { Stack, Group, Text, Button, Card, Badge, Image, Divider, Anchor } from '@mantine/core';
 import { StageRing } from '@/components/StageRing';
 import { SeriesAvatar } from './series-dashboard';
 import {
-  SERIES_STATUS_COLOR, SERIES_FALLBACK_COLOR, seriesIdentity, seriesHistoryIdentity, seriesProgress,
-  formatShortDate, formatFullDateTime, formatPoints, parseScoringConfig,
+  SERIES_FALLBACK_COLOR, seriesIdentity, seriesHistoryIdentity, seriesProgress,
+  formatShortDate, formatFullDateTime, formatPoints, parseScoringConfig, describeSeriesFormat,
 } from './series-shared';
 import type { SeriesSummary } from './series-shared';
 
 interface SeriesInfoPanelProps {
   series: SeriesSummary;
   onActivate: () => void;
+  /** created -> registration. Optional so older callers keep working (the button is then hidden). */
+  onOpenRegistration?: () => void;
   onAddEvent: () => void;
+  /** Placeholders exist: starting the season builds the schedule (the button says so). */
+  hasPlannedWork?: boolean;
   onEdit: () => void;
   onComplete: () => void;
   onCancel: () => void;
@@ -33,7 +35,7 @@ function EnabledBadge({ on }: { on: boolean }): JSX.Element {
 }
 
 export function SeriesInfoPanel({
-  series, onActivate, onAddEvent, onEdit, onComplete, onCancel,
+  series, onActivate, onOpenRegistration, onAddEvent, hasPlannedWork, onEdit, onComplete, onCancel,
 }: SeriesInfoPanelProps): JSX.Element {
   const finished = series.status === 'complete' || series.status === 'cancelled';
   // Finished series have no next event, so identify them by their last event instead.
@@ -46,8 +48,7 @@ export function SeriesInfoPanel({
   const end = formatShortDate(series.end_date);
 
   let subtitle: string;
-  if (series.next_event?.game_name) subtitle = `Next: ${series.next_event.game_name}`;
-  else if (identity?.game_name) subtitle = identity.game_name;
+  if (identity?.game_name) subtitle = identity.game_name;
   else subtitle = series.event_count === 0 ? 'No events yet' : 'All events finished';
 
   return (
@@ -77,18 +78,27 @@ export function SeriesInfoPanel({
         {/* Details card */}
         <Card withBorder radius="md" padding="lg" shadow="sm">
           <Stack gap="sm">
-            <DetailRow label="Status">
-              <Badge variant="light" color={SERIES_STATUS_COLOR[series.status]}>{series.status}</Badge>
-            </DetailRow>
             <DetailRow label="Events">{`${series.completed_event_count} of ${series.event_count} complete`}</DetailRow>
+            {series.entrant_type === 'team' && series.entrant_count > 0 && <DetailRow label="Teams">{String(series.entrant_count)}</DetailRow>}
             <DetailRow label="Players">{String(series.participant_count)}</DetailRow>
+            {series.scoring_type && (
+              <DetailRow label="Format">{describeSeriesFormat(series.entrant_type ?? 'solo', series.scoring_type)}</DetailRow>
+            )}
             {(start || end) && <DetailRow label="Runs">{`${start ?? '?'} → ${end ?? '?'}`}</DetailRow>}
-            <DetailRow label="Match win / loss">
-              {`${formatPoints(config.match_win_points ?? 0)} / ${formatPoints(config.match_loss_points ?? 0)} pts`}
-            </DetailRow>
-            <DetailRow label="Placement">
-              {placements.length > 0 ? placements.map(formatPoints).join(' · ') : '—'}
-            </DetailRow>
+            {config.mode === 'head_to_head' ? (
+              <DetailRow label="Win / loss / tie">
+                {`${formatPoints(config.win_points ?? 0)} / ${formatPoints(config.loss_points ?? 0)} / ${formatPoints(config.tie_points ?? 0)} pts`}
+              </DetailRow>
+            ) : (
+              <>
+                <DetailRow label="Match win / loss">
+                  {`${formatPoints(config.match_win_points ?? 0)} / ${formatPoints(config.match_loss_points ?? 0)} pts`}
+                </DetailRow>
+                <DetailRow label="Placement">
+                  {placements.length > 0 ? placements.map(formatPoints).join(' · ') : '—'}
+                </DetailRow>
+              </>
+            )}
             <DetailRow label="Announcements"><EnabledBadge on={series.announcements} /></DetailRow>
             <DetailRow label="Player Notifications"><EnabledBadge on={series.player_notifications} /></DetailRow>
             {series.livestream_link && (
@@ -103,29 +113,37 @@ export function SeriesInfoPanel({
           </Stack>
         </Card>
 
-        {/* Actions card (MatchActionsCard structure) */}
-        <Card withBorder radius="md" padding="lg" shadow="sm">
-          <Stack gap="xs">
-            {series.status === 'created' && (
-              <Button fullWidth variant="filled" color="violet" onClick={onActivate}>Activate Series</Button>
-            )}
-            {series.status === 'active' && (
-              <Button fullWidth variant="filled" color="violet" onClick={onAddEvent}>Add Event</Button>
-            )}
-            <Group grow gap="xs">
-              <Button size="sm" variant="light" color="violet" onClick={onEdit}>Edit Series</Button>
-              {series.status === 'active' && (
-                <Button size="sm" variant="light" color="blue" onClick={onComplete}>Complete Series</Button>
+        {/* Actions card (MatchActionsCard structure). A finished series is read-only, so it has no actions. */}
+        {!finished && (
+          <Card withBorder radius="md" padding="lg" shadow="sm">
+            <Stack gap="xs">
+              {series.status === 'created' && onOpenRegistration && (
+                <Button fullWidth variant="filled" color="yellow" onClick={onOpenRegistration}>Open registration</Button>
               )}
-            </Group>
-            {!finished && (
-              <>
-                <Divider />
-                <Button variant="subtle" color="red" fullWidth size="sm" onClick={onCancel}>Cancel Series</Button>
-              </>
-            )}
-          </Stack>
-        </Card>
+              {series.status === 'registration' && (
+                <Button fullWidth variant="filled" color="violet" onClick={onActivate}>
+                  {hasPlannedWork ? 'Close registration & build schedule' : 'Close registration & start'}
+                </Button>
+              )}
+              {series.status === 'created' && (
+                <Button fullWidth variant={onOpenRegistration ? 'light' : 'filled'} color="violet" onClick={onActivate}>
+                  {hasPlannedWork ? 'Start season now (no registration)' : 'Start season'}
+                </Button>
+              )}
+              {series.status === 'active' && (
+                <Button fullWidth variant="filled" color="violet" onClick={onAddEvent}>Add Event</Button>
+              )}
+              <Group grow gap="xs">
+                <Button size="sm" px="xs" variant="light" color="violet" onClick={onEdit}>Edit Series</Button>
+                {series.status === 'active' && (
+                  <Button size="sm" px="xs" variant="light" color="blue" onClick={onComplete}>Complete Series</Button>
+                )}
+              </Group>
+              <Divider />
+              <Button variant="subtle" color="red" fullWidth size="sm" onClick={onCancel}>Cancel Series</Button>
+            </Stack>
+          </Card>
+        )}
       </Stack>
     </div>
   );

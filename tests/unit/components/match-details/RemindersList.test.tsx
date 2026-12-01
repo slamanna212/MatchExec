@@ -28,7 +28,6 @@ function renderWithMantine(element: React.ReactElement): HTMLDivElement {
   return container;
 }
 
-const parseTs = (ts: string | null | undefined) => ts ? new Date('2024-06-01T10:00:00Z') : null;
 
 function makeReminder(overrides: Partial<{
   id: string;
@@ -56,14 +55,14 @@ describe('RemindersList', () => {
       makeReminder({ id: 'r-2', status: 'pending' }),
     ];
     const container = renderWithMantine(
-      <RemindersList reminders={reminders} loading={false} parseDbTimestamp={parseTs} />
+      <RemindersList reminders={reminders} loading={false} />
     );
     expect(container.querySelectorAll('[class*="mantine-Card"]').length).toBeGreaterThanOrEqual(2);
   });
 
   it('shows empty state for active match with no reminders', () => {
     const container = renderWithMantine(
-      <RemindersList reminders={[]} loading={false} parseDbTimestamp={parseTs} />
+      <RemindersList reminders={[]} loading={false} />
     );
     expect(container.textContent).toContain('No scheduled announcements');
   });
@@ -74,7 +73,6 @@ describe('RemindersList', () => {
         reminders={[]}
         loading={false}
         matchStatus="complete"
-        parseDbTimestamp={parseTs}
       />
     );
     expect(container.textContent).toContain('No reminders were sent');
@@ -82,7 +80,7 @@ describe('RemindersList', () => {
 
   it('renders skeletons when loading=true', () => {
     const container = renderWithMantine(
-      <RemindersList reminders={[]} loading={true} parseDbTimestamp={parseTs} />
+      <RemindersList reminders={[]} loading={true} />
     );
     expect(container.textContent).not.toContain('No scheduled');
   });
@@ -95,14 +93,14 @@ describe('RemindersList', () => {
 describe('ReminderCard', () => {
   it('renders sent status badge', () => {
     const container = renderWithMantine(
-      <ReminderCard reminder={makeReminder({ status: 'sent' })} parseDbTimestamp={parseTs} showDescription={true} />
+      <ReminderCard reminder={makeReminder({ status: 'sent' })} showDescription={true} />
     );
     expect(container.textContent?.toLowerCase()).toContain('sent');
   });
 
   it('renders pending status badge', () => {
     const container = renderWithMantine(
-      <ReminderCard reminder={makeReminder({ status: 'pending' })} parseDbTimestamp={parseTs} showDescription={true} />
+      <ReminderCard reminder={makeReminder({ status: 'pending' })} showDescription={true} />
     );
     expect(container.textContent?.toLowerCase()).toContain('pending');
   });
@@ -111,7 +109,6 @@ describe('ReminderCard', () => {
     const container = renderWithMantine(
       <ReminderCard
         reminder={makeReminder({ status: 'failed', error_message: 'Network timeout' })}
-        parseDbTimestamp={parseTs}
         showDescription={true}
       />
     );
@@ -122,7 +119,6 @@ describe('ReminderCard', () => {
     const container = renderWithMantine(
       <ReminderCard
         reminder={makeReminder({ type: 'timed_announcement', description: 'Match starts soon!' })}
-        parseDbTimestamp={parseTs}
         showDescription={true}
       />
     );
@@ -131,7 +127,7 @@ describe('ReminderCard', () => {
 
   it('shows reminder time', () => {
     const container = renderWithMantine(
-      <ReminderCard reminder={makeReminder()} parseDbTimestamp={parseTs} showDescription={true} />
+      <ReminderCard reminder={makeReminder()} showDescription={true} />
     );
     // parseTs always returns 2024-06-01T10:00:00Z
     expect(container.textContent).toContain('Reminder Time');

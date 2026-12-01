@@ -1,4 +1,3 @@
-import fs from 'fs';
 import type {
   Client,
   Message,
@@ -8,15 +7,15 @@ import {
   GuildScheduledEventPrivacyLevel,
   GuildScheduledEventEntityType
 } from 'discord.js';
-import type { Database } from '../../../lib/database/connection';
 import type { DiscordSettings } from '../../../shared/types';
 import { logger } from '../../../src/lib/logger/server';
-import { safePublicPath } from './utils';
+import { loadImage } from '../utils/image-source';
+import { db as pgDb } from '../../../lib/db';
+import { getGameName } from '../../../src/lib/games';
 
 export class EventHandler {
   constructor(
     private client: Client,
-    private db: Database,
     private settings: DiscordSettings | null
   ) {}
 
@@ -24,13 +23,9 @@ export class EventHandler {
    * Fetch game name from database
    */
   private async fetchGameName(gameId: string): Promise<string> {
-    if (!this.db) return gameId;
 
     try {
-      const gameData = await this.db.get<{ name: string }>(`
-        SELECT name FROM games WHERE id = ?
-      `, [gameId]);
-      return gameData ? gameData.name : gameId;
+      return (await getGameName(pgDb, gameId)) ?? gameId;
     } catch (error) {
       logger.error('Error fetching game name for Discord event:', error);
       return gameId;
@@ -75,25 +70,18 @@ export class EventHandler {
    */
   private async loadEventImage(imageUrl: string): Promise<Buffer | undefined> {
     try {
-      const imagePath = safePublicPath(imageUrl);
-      if (!imagePath) {
-        logger.error(`❌ Invalid image path rejected: ${imageUrl}`);
+      const image = await loadImage(imageUrl);
+      if (!image) {
+        logger.warning(`Event image not found for Discord event: ${imageUrl}`);
         return undefined;
       }
-
-      const stats = await fs.promises.stat(imagePath).catch(() => null);
-      if (!stats) {
-        logger.warning(`⚠️ Event image not found for Discord event: ${imagePath}`);
+      if (image.buffer.length > 10 * 1024 * 1024) {
+        logger.error(`Event image too large (${image.buffer.length} bytes): ${imageUrl}`);
         return undefined;
       }
-      if (stats.size > 10 * 1024 * 1024) {
-        logger.error(`❌ Event image too large (${stats.size} bytes): ${imagePath}`);
-        return undefined;
-      }
-
-      return await fs.promises.readFile(imagePath);
+      return image.buffer;
     } catch (error) {
-      logger.error(`❌ Error adding cover image to Discord event:`, error);
+      logger.error(`Error adding cover image to Discord event:`, error);
     }
 
     return undefined;
@@ -112,7 +100,7 @@ export class EventHandler {
     try {
       const guild = this.client.guilds.cache.get(this.settings?.guild_id || '');
       if (!guild) {
-        logger.warning('⚠️ Guild not found for Discord event creation');
+        logger.warning('Guild not found for Discord event creation');
         return null;
       }
 
@@ -144,7 +132,7 @@ export class EventHandler {
       return discordEvent.id;
 
     } catch (error) {
-      logger.error('❌ Error creating Discord event:', error);
+      logger.error('Error creating Discord event:', error);
       return null;
     }
   }
@@ -153,7 +141,7 @@ export class EventHandler {
     try {
       const guild = this.client.guilds.cache.get(this.settings?.guild_id || '');
       if (!guild) {
-        logger.warning('⚠️ Guild not found for Discord event deletion');
+        logger.warning('Guild not found for Discord event deletion');
         return false;
       }
 
@@ -162,11 +150,11 @@ export class EventHandler {
         await event.delete();
         return true;
       } 
-        logger.warning(`⚠️ Discord event not found: ${eventId}`);
+        logger.warning(`Discord event not found: ${eventId}`);
         return false;
       
     } catch (error) {
-      logger.warning(`⚠️ Could not delete Discord event ${eventId}:`, (error as Error)?.message);
+      logger.warning(`Could not delete Discord event ${eventId}:`, (error as Error)?.message);
       return false;
     }
   }

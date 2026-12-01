@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 
-import { cleanMapId, getMapImageUrl, formatMapName, getStatusColor } from '../../../src/lib/utils/map-utils';
+import { cleanMapId, getMapImageUrl, formatMapName } from '../../../src/lib/utils/map-utils';
 import {
   parseAnnouncementsField,
   calculateAnnouncementTime,
@@ -57,35 +57,6 @@ describe('formatMapName', () => {
 
   it('cleans timestamp suffix before formatting', () => {
     expect(formatMapName('hanamura-1234567890-abc')).toBe('Hanamura');
-  });
-});
-
-describe('getStatusColor', () => {
-  it('returns green for completed', () => {
-    expect(getStatusColor('completed')).toBe('green');
-  });
-
-  it('returns blue for ongoing', () => {
-    expect(getStatusColor('ongoing')).toBe('blue');
-  });
-
-  it('returns blue for battle', () => {
-    expect(getStatusColor('battle')).toBe('blue');
-  });
-
-  it('returns red for cancelled', () => {
-    expect(getStatusColor('cancelled')).toBe('red');
-  });
-
-  it('returns yellow for created/gather/assign', () => {
-    expect(getStatusColor('created')).toBe('yellow');
-    expect(getStatusColor('gather')).toBe('yellow');
-    expect(getStatusColor('assign')).toBe('yellow');
-  });
-
-  it('returns gray for unknown status', () => {
-    expect(getStatusColor('unknown')).toBe('gray');
-    expect(getStatusColor('')).toBe('gray');
   });
 });
 

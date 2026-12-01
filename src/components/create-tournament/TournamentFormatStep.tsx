@@ -1,10 +1,9 @@
-'use client'
-
 import { Text, Stack, Group, Select, Button } from '@mantine/core';
 import { useEffect, useState } from 'react';
 import type { JSX } from 'react';
 import type { TournamentFormData } from '../create-tournament/useTournamentForm';
 import type { TournamentFormat } from '@/shared/types';
+import { apiGet } from '@/lib/api';
 
 interface GameMode {
   id: string;
@@ -43,12 +42,7 @@ export function TournamentFormatStep({
       setError(null);
 
       try {
-        const response = await fetch(`/api/games/${formData.gameId}/modes`);
-        if (!response.ok) {
-          throw new Error('Failed to fetch game modes');
-        }
-
-        const modes = await response.json();
+        const modes = await apiGet<GameMode[]>(`/api/games/${formData.gameId}/modes`, 'Failed to fetch game modes');
         setGameModes(modes);
 
         // If there's only one mode, auto-select it

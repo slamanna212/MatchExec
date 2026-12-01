@@ -1,8 +1,6 @@
-'use client'
-
 import { useState } from 'react';
 import type { JSX } from 'react';
-import { useRouter } from 'next/navigation';
+import { useNavigate } from 'react-router';
 import {
   Stack,
   Group,
@@ -17,45 +15,21 @@ import {
   ActionIcon
 } from '@mantine/core';
 import { IconTrophy, IconStar, IconUsers, IconSwords, IconBrandDiscord } from '@tabler/icons-react';
-import type { TournamentWithGameDetails, TournamentTeam, TournamentTeamMember } from '@/shared/types';
+import { TeamMark } from '@/components/shared/team-logo';
+import type { TournamentWithGameDetails } from '@/shared/types';
 import { TournamentBracket } from '../tournament-bracket';
 import { StageRing } from '../StageRing';
 import { EmptyState } from '../EmptyState';
 import { LeaderboardView, type CumulativeStanding } from '../tournament/leaderboard-view';
 import { RankedTable } from '../shared/RankedTable';
-import classes from '../gradient-segmented-control.module.css';
+import type { BracketAssignment, BracketMatch, TeamStanding, TournamentTeamWithMembers as TeamWithMembers } from '@/shared/types';
 
 // Use shared type as local alias
 type TournamentWithGame = TournamentWithGameDetails;
 
-interface TeamWithMembers extends TournamentTeam {
-  members: TournamentTeamMember[];
-}
 
-interface BracketMatch {
-  id: string;
-  round: number;
-  bracket_type: 'winners' | 'losers' | 'final';
-  team1?: { id: string; name: string };
-  team2?: { id: string; name: string };
-  winner?: string;
-  status: 'pending' | 'ongoing' | 'complete';
-  rawStatus: string;
-  match_order: number;
-}
 
-interface BracketAssignment {
-  position: number;
-  teamId: string;
-}
 
-interface TeamStanding {
-  team_id: string;
-  team_name: string;
-  matches_played: number;
-  wins: number;
-  losses: number;
-}
 
 function isCumulativeStanding(s: TeamStanding | CumulativeStanding): s is CumulativeStanding {
   return 'participant_id' in s;
@@ -98,7 +72,7 @@ export function TournamentContentPanel({
   onStartMatch,
   onStartAllMatches
 }: TournamentContentPanelProps): JSX.Element {
-  const router = useRouter();
+  const navigate = useNavigate();
   // Cumulative-points tournaments (FFA/Position) have no bracket, so the
   // Bracket tab is hidden. The Teams tab stays (shown as "Participants") —
   // each participant is a solo team, and it is the only place to see/manage
@@ -122,7 +96,6 @@ export function TournamentContentPanel({
       <div style={{ width: '100%', overflowX: 'auto' }}>
         <Group justify="center" mb="sm">
           <SegmentedControl
-            radius="xl"
             size="sm"
             data={
               isCumulative
@@ -149,7 +122,6 @@ export function TournamentContentPanel({
               localStorage.setItem(`tournament_tab_${tournament.id}`, value);
               setActiveTab(value as 'teams' | 'bracket' | 'standings' | 'control');
             }}
-            classNames={classes}
             style={{ minWidth: 'fit-content' }}
           />
         </Group>
@@ -196,13 +168,7 @@ export function TournamentContentPanel({
                     style={{ height: '100%', minHeight: '200px', display: 'flex', flexDirection: 'column' }}
                   >
                     <Group mb="sm" gap="sm" wrap="nowrap">
-                      <span
-                        aria-hidden
-                        style={{
-                          width: 10, height: 10, borderRadius: '50%', flexShrink: 0,
-                          backgroundColor: `var(--mantine-color-${color}-6)`,
-                        }}
-                      />
+                      <TeamMark logoUrl={team.logo_url} color={`var(--mantine-color-${color}-6)`} size={50} />
                       <Text fw={500} lineClamp={2} style={{ flex: 1 }}>{team.team_name}</Text>
                       <Badge size="sm" variant="light" color="gray" style={{ flexShrink: 0 }}>
                         {memberCount} {memberCount === 1 ? 'member' : 'members'}
@@ -367,7 +333,7 @@ export function TournamentContentPanel({
                       withBorder
                       p="md"
                       style={{ cursor: 'pointer' }}
-                      onClick={() => router.push(`/matches/${match.id}`)}
+                      onClick={() => navigate(`/matches/${match.id}`)}
                     >
                       <Group justify="space-between" wrap="nowrap">
                         <Group gap="md">
@@ -394,7 +360,7 @@ export function TournamentContentPanel({
                             variant="light"
                             color="violet"
                             size="sm"
-                            onClick={(e) => { e.stopPropagation(); router.push(`/matches/${match.id}/scoring`); }}
+                            onClick={(e) => { e.stopPropagation(); navigate(`/matches/${match.id}/scoring`); }}
                           >
                             Score
                           </Button>

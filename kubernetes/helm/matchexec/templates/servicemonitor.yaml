@@ -4,17 +4,27 @@ kind: ServiceMonitor
 metadata:
   name: {{ include "matchexec.fullname" . }}
   labels:
-    {{- include "matchexec.labels" . | nindent 4 }}
+    {{- include "matchexec.labels" (dict "ctx" . "component" (include "matchexec.webComponent" .)) | nindent 4 }}
     {{- with .Values.metrics.serviceMonitor.labels }}
     {{- toYaml . | nindent 4 }}
     {{- end }}
 spec:
   selector:
     matchLabels:
-      {{- include "matchexec.selectorLabels" . | nindent 6 }}
+      {{- include "matchexec.selectorLabels" (dict "ctx" . "component" (include "matchexec.webComponent" .)) | nindent 6 }}
   endpoints:
     - port: http
       path: /api/metrics
       interval: {{ .Values.metrics.serviceMonitor.interval }}
       scrapeTimeout: {{ .Values.metrics.serviceMonitor.scrapeTimeout }}
+      {{- with .Values.metrics.serviceMonitor.authorization }}
+      {{- if .enabled }}
+      {{- /* Authorization: Bearer <METRICS_TOKEN>; the web pods read the same key from the app Secret (envFrom). */}}
+      authorization:
+        type: Bearer
+        credentials:
+          name: {{ .secretName | default ($.Values.existingSecret | default (include "matchexec.fullname" $)) }}
+          key: {{ .key | default "METRICS_TOKEN" }}
+      {{- end }}
+      {{- end }}
 {{- end }}

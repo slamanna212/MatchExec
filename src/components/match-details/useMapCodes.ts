@@ -1,6 +1,7 @@
 import { useState, useEffect } from 'react';
 import { logger } from '@/lib/logger/client';
 import { notificationHelper } from '@/lib/notifications';
+import { apiPost, errorMessage } from '@/lib/api';
 
 interface Match {
   id: string;
@@ -32,17 +33,7 @@ export function useMapCodes(match: Match | null, opened: boolean) {
 
     try {
       setMapCodesSaving(true);
-      const response = await fetch(`/api/matches/${match.id}/map-codes`, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({ mapCodes }),
-      });
-
-      if (!response.ok) {
-        throw new Error('Failed to save map codes');
-      }
+      await apiPost(`/api/matches/${match.id}/map-codes`, { mapCodes }, 'Failed to save map codes. Please try again.');
 
       if (match) {
         match.map_codes = mapCodes;
@@ -55,7 +46,7 @@ export function useMapCodes(match: Match | null, opened: boolean) {
       logger.error('Failed to save map codes:', error);
       notificationHelper.error({
         title: 'Save Failed',
-        message: 'Failed to save map codes. Please try again.'
+        message: errorMessage(error, 'Failed to save map codes. Please try again.')
       });
     } finally {
       setMapCodesSaving(false);

@@ -1,28 +1,33 @@
-'use client'
-
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import type { JSX } from 'react';
-import { useRouter } from 'next/navigation';
+import { useNavigate } from 'react-router';
 import { Container, Stack, Button, Group, Loader, Center, Alert } from '@mantine/core';
 import { IconTimeline, IconAlertCircle, IconArrowLeft } from '@tabler/icons-react';
 import { PageHeader } from '@/components/PageHeader';
 import { logger } from '@/lib/logger/client';
 import { notificationHelper, showError } from '@/lib/notifications';
 import {
-  EMPTY_SERIES_FORM, buildSeriesPayload, isoToDateInput,
+  EMPTY_SERIES_FORM, buildSeriesPayload, formFromSeries,
   SeriesDetailsFields, SeriesNotificationsFields, SeriesScoringFields,
 } from './series-form';
 import type { SeriesFormData, UpdateSeriesForm } from './series-form';
-import { parseScoringConfig } from './series-shared';
+import { SeriesSetupFields, useGameCatalog } from './series-setup-fields';
+import type { SetupLocks } from './series-setup-fields';
+import { validateRosterInputs } from './series-setup';
 import type { SeriesSummary } from './series-shared';
+import { ApiError, apiGet, apiPatch, errorMessage } from '@/lib/api';
 
 export function EditSeriesPage({ seriesId }: { seriesId: string }): JSX.Element {
-  const router = useRouter();
+  const navigate = useNavigate();
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [savedName, setSavedName] = useState('');
   const [form, setForm] = useState<SeriesFormData>(EMPTY_SERIES_FORM);
+  const [locks, setLocks] = useState<SetupLocks>({});
+  // The form as loaded: the save only sends setup fields that changed.
+  const initialForm = useRef<SeriesFormData | null>(null);
+  const { catalog, loaded: catalogLoaded } = useGameCatalog();
 
   const update: UpdateSeriesForm = useCallback((key, value) => {
     setForm(prev => ({ ...prev, [key]: value }));
@@ -31,21 +36,27 @@ export function EditSeriesPage({ seriesId }: { seriesId: string }): JSX.Element 
   useEffect(() => {
     const load = async () => {
       try {
-        const res = await fetch(`/api/series/${seriesId}`);
-        if (!res.ok) { setError(res.status === 404 ? 'Series not found' : 'Failed to load series'); return; }
-        const { series: s }: { series: SeriesSummary } = await res.json();
+        let s: SeriesSummary;
+        try {
+          ({ series: s } = await apiGet<{ series: SeriesSummary }>(`/api/series/${seriesId}`, 'Failed to load series'));
+        } catch (err) {
+          setError(err instanceof ApiError && err.status === 404 ? 'Series not found' : 'Failed to load series');
+          return;
+        }
         setSavedName(s.name);
-        setForm({
-          name: s.name,
-          description: s.description ?? '',
-          start_date: isoToDateInput(s.start_date),
-          end_date: isoToDateInput(s.end_date),
-          livestream_link: s.livestream_link ?? '',
-          event_image_url: s.event_image_url ?? null,
-          announcements: s.announcements,
-          player_notifications: s.player_notifications,
-          scoring_config: parseScoringConfig(s.scoring_config),
-        });
+        const loaded = formFromSeries(s);
+        initialForm.current = loaded;
+        setForm(loaded);
+
+        // The server refuses to change the entrant type once entrants exist and the scoring type once events exist.
+        let hasEntrants = false;
+        try {
+          const data = await apiGet<{ entrants?: unknown[] }>(`/api/series/${seriesId}/entrants?include_left=true`);
+          hasEntrants = (data.entrants ?? []).length > 0;
+        } catch (err) {
+          logger.error('Error loading series entrants:', err);
+        }
+        setLocks({ entrantType: hasEntrants, scoringType: s.event_count > 0 });
       } catch (err) {
         logger.error('Error loading series:', err);
         setError('Failed to load series');
@@ -58,25 +69,18 @@ export function EditSeriesPage({ seriesId }: { seriesId: string }): JSX.Element 
 
   const handleSave = async () => {
     if (!form.name.trim()) { showError('Series name is required'); return; }
+    const rosterError = validateRosterInputs(form.entrant_type, form.roster_min, form.roster_max);
+    if (rosterError) { showError(rosterError); return; }
     setSaving(true);
     const nid = `series-save-${seriesId}`;
     notificationHelper.loading({ id: nid, message: 'Saving series...' });
     try {
-      const res = await fetch(`/api/series/${seriesId}`, {
-        method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(buildSeriesPayload(form)),
-      });
-      if (!res.ok) {
-        const data = await res.json().catch(() => ({}));
-        notificationHelper.update(nid, { type: 'error', message: data.error ?? 'Failed to update series' });
-        return;
-      }
+      await apiPatch(`/api/series/${seriesId}`, buildSeriesPayload(form, initialForm.current ?? undefined), 'Failed to update series');
       notificationHelper.update(nid, { type: 'success', message: 'Series updated' });
-      router.push(`/series/${seriesId}`);
+      navigate(`/series/${seriesId}`);
     } catch (err) {
       logger.error('Error saving series:', err);
-      notificationHelper.update(nid, { type: 'error', message: 'An error occurred while saving' });
+      notificationHelper.update(nid, { type: 'error', message: errorMessage(err, 'An error occurred while saving') });
     } finally {
       setSaving(false);
     }
@@ -94,7 +98,7 @@ export function EditSeriesPage({ seriesId }: { seriesId: string }): JSX.Element 
     );
   }
 
-  const backToDetail = () => router.push(`/series/${seriesId}`);
+  const backToDetail = () => navigate(`/series/${seriesId}`);
 
   return (
     <Container size="md" py="xl">
@@ -116,6 +120,7 @@ export function EditSeriesPage({ seriesId }: { seriesId: string }): JSX.Element 
 
         {/* Removing the image only clears the field: the saved series still uses the file until Save. */}
         <SeriesDetailsFields form={form} update={update} deleteImageOnRemove={false} />
+        <SeriesSetupFields form={form} update={update} catalog={catalog} catalogLoaded={catalogLoaded} locks={locks} />
         <SeriesNotificationsFields form={form} update={update} />
         <SeriesScoringFields form={form} update={update} />
 

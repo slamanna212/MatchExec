@@ -1,9 +1,12 @@
-import { parseDbTimestamp } from '@/lib/utils/dates';
-import type { SeriesScoringConfig } from '@/lib/series';
+import { formatDate, formatDateTime, formatShortDateTime as formatShortDateTimeShared } from '@/lib/format-date';
+import type {
+  SeriesChampionDto, SeriesDiscordConfig, SeriesEntrantType, SeriesEventDto, SeriesEventRole, SeriesMatchDefaults, SeriesScoringConfig,
+  SeriesScoringType, SeriesStatus,
+} from '@/shared/series-types';
 
-/** Client-side shapes of the series API responses (see src/lib/series-summary.ts). */
+/** Client-side shapes of the series API responses (see src/lib/series/summary.ts). */
 
-export type SeriesStatus = 'created' | 'active' | 'complete' | 'cancelled';
+export type { SeriesStatus };
 
 export interface SeriesGameInfo {
   game_id: string | null;
@@ -26,7 +29,17 @@ export interface SeriesSummary {
   name: string;
   description?: string | null;
   status: SeriesStatus;
-  scoring_config?: string | null;
+  scoring_config?: SeriesScoringConfig | null;
+  /** Setup fields added by the series rework; absent/null/empty on legacy series. */
+  entrant_type?: SeriesEntrantType;
+  roster_min?: number | null;
+  roster_max?: number | null;
+  scoring_type?: SeriesScoringType | null;
+  game_ids?: string[];
+  game_mode_id?: string | null;
+  match_defaults?: SeriesMatchDefaults | null;
+  discord_config?: SeriesDiscordConfig | null;
+  previous_series_id?: string | null;
   start_date?: string | null;
   end_date?: string | null;
   event_image_url?: string | null;
@@ -39,41 +52,31 @@ export interface SeriesSummary {
   event_count: number;
   completed_event_count: number;
   participant_count: number;
+  entrant_count: number;
   next_event: SeriesNextEvent | null;
   last_event_game: SeriesGameInfo | null;
   series_game: SeriesGameInfo | null;
-  champion: string | null;
+  champion: SeriesChampionDto | null;
 }
 
-export interface SeriesEventDetail extends SeriesGameInfo {
-  id: string;
-  series_id: string;
-  event_type: 'match' | 'tournament';
-  match_id?: string | null;
-  tournament_id?: string | null;
-  event_order: number;
-  event_date?: string | null;
-  points_multiplier: number;
-  name: string | null;
-  status: string | null;
-  event_image_url: string | null;
-  start_date: string | null;
-}
+/**
+ * One event as `GET /api/series/:id/events` returns it: the shared DTO plus the image fields the cards use.
+ * `status` is `planned` (playoff placeholder) or `live`; the match / tournament status is `target_status`.
+ */
+export type SeriesEventView = SeriesEventDto & { event_image_url?: string | null; game_cover?: string | null };
 
-export interface SeriesStanding {
-  rank: number;
-  username: string;
-  user_id: string;
-  total_points: number;
-  events_played: number;
-  events: { series_event_id: string; points: number | null }[];
-}
+export const EVENT_ROLE_LABEL: Record<SeriesEventRole, string> = {
+  regular: 'Regular',
+  stage_playoff: 'Stage playoff',
+  season_playoff: 'Season playoff',
+  exhibition: 'Exhibition',
+};
 
-export const SERIES_STATUS_COLOR: Record<SeriesStatus, string> = {
-  created: 'gray',
-  active: 'green',
-  complete: 'blue',
-  cancelled: 'red',
+export const EVENT_ROLE_COLOR: Record<SeriesEventRole, string> = {
+  regular: 'gray',
+  stage_playoff: 'orange',
+  season_playoff: 'yellow',
+  exhibition: 'teal',
 };
 
 export const SERIES_FALLBACK_COLOR = '#7c3aed';
@@ -108,21 +111,10 @@ export function isEventFinished(status: string | null | undefined): boolean {
   return !status || status === 'complete' || status === 'cancelled';
 }
 
-export function formatShortDate(ts: string | null | undefined): string | null {
-  return parseDbTimestamp(ts)?.toLocaleDateString('en-US') ?? null;
-}
-
-export function formatShortDateTime(ts: string | null | undefined): string | null {
-  return parseDbTimestamp(ts)?.toLocaleString('en-US', {
-    month: 'numeric', day: 'numeric', hour: 'numeric', minute: '2-digit', hour12: true,
-  }) ?? null;
-}
-
-export function formatFullDateTime(ts: string | null | undefined): string | null {
-  return parseDbTimestamp(ts)?.toLocaleString('en-US', {
-    year: 'numeric', month: 'numeric', day: 'numeric', hour: 'numeric', minute: '2-digit', hour12: true,
-  }) ?? null;
-}
+/** Series date helpers, kept as names for the series components; they return null when there is no date. */
+export const formatShortDate = (ts: string | null | undefined): string | null => formatDate(ts, null);
+export const formatShortDateTime = (ts: string | null | undefined): string | null => formatShortDateTimeShared(ts, null);
+export const formatFullDateTime = (ts: string | null | undefined): string | null => formatDateTime(ts, null);
 
 export function formatMultiplier(m: number): string {
   return `×${Number.isInteger(m) ? m : Number(m.toFixed(2))}`;
@@ -133,14 +125,10 @@ export function formatPoints(p: number): string {
   return Number.isInteger(p) ? String(p) : String(Number(p.toFixed(2)));
 }
 
-export function parseScoringConfig(raw: string | null | undefined): SeriesScoringConfig {
-  if (!raw) return {};
-  try {
-    const parsed: unknown = JSON.parse(raw);
-    return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed as SeriesScoringConfig : {};
-  } catch {
-    return {};
-  }
+/** The API returns `scoring_config` as a JSON object (jsonb); anything else means "no config". */
+export function parseScoringConfig(raw: SeriesScoringConfig | null | undefined): SeriesScoringConfig {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return {};
+  return raw;
 }
 
 export function ordinal(n: number): string {
@@ -154,6 +142,19 @@ export function ordinal(n: number): string {
   }
 }
 
-export function eventHref(e: Pick<SeriesEventDetail, 'event_type' | 'match_id' | 'tournament_id'>): string {
-  return e.event_type === 'match' ? `/matches/${e.match_id}` : `/tournaments/${e.tournament_id}`;
+/** Page of the event's match / tournament; null for a planned playoff that has not been seeded yet. */
+export function eventHref(e: Pick<SeriesEventView, 'event_type' | 'match_id' | 'tournament_id'>): string | null {
+  if (e.event_type === 'match') return e.match_id ? `/matches/${e.match_id}` : null;
+  return e.tournament_id ? `/tournaments/${e.tournament_id}` : null;
+}
+
+const SCORING_TYPE_LABEL: Record<SeriesScoringType, string> = {
+  Normal: 'Team vs Team',
+  FFA: 'Free for all',
+  Position: 'Racing / Position',
+};
+
+/** "Team · Team vs Team", "Solo · Racing / Position". */
+export function describeSeriesFormat(entrantType: SeriesEntrantType, scoringType: SeriesScoringType): string {
+  return `${entrantType === 'team' ? 'Team' : 'Solo'} · ${SCORING_TYPE_LABEL[scoringType]}`;
 }

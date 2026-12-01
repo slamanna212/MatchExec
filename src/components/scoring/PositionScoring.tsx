@@ -1,5 +1,3 @@
-'use client'
-
 import { useState, useEffect, useCallback } from 'react';
 import type { JSX } from 'react';
 import { Text, Badge, Alert, Loader, Group, Stack, Select, Button } from '@mantine/core';
@@ -8,6 +6,7 @@ import type { MatchResult } from '@/shared/types';
 import { logger } from '@/lib/logger/client';
 import { getMapImageUrl, formatMapName } from '@/lib/utils/map-utils';
 import styles from './PositionScoring.module.css';
+import { apiGet } from '@/lib/api';
 
 interface MatchGame {
   id: string;
@@ -79,7 +78,6 @@ function RaceSidebar({
               tabIndex={0}
               onKeyDown={e => e.key === 'Enter' && !disabled && onSelect(game.id)}
             >
-              {/* eslint-disable-next-line @next/next/no-img-element */}
               <img
                 src={imageUrl}
                 alt={formatMapName(game.map_id, game.map_name)}
@@ -138,7 +136,6 @@ function MobileRaceList({
             className={styles.mobileRaceItem}
             onClick={() => !disabled && onSelect(game.id)}
           >
-            {/* eslint-disable-next-line @next/next/no-img-element */}
             <img
               src={imageUrl}
               alt={formatMapName(game.map_id, game.map_name)}
@@ -294,16 +291,10 @@ export function PositionScoring({
   const fetchMatchData = useCallback(async () => {
     try {
       setError(null);
-      const [gamesRes, participantsRes] = await Promise.all([
-        fetch(`/api/matches/${matchId}/games?t=${Date.now()}`),
-        fetch(`/api/matches/${matchId}/participants`)
+      const [gamesData, participantsData] = await Promise.all([
+        apiGet<{ games?: MatchGame[] }>(`/api/matches/${matchId}/games?t=${Date.now()}`, 'Failed to load races'),
+        apiGet<{ participants?: MatchParticipant[] }>(`/api/matches/${matchId}/participants`, 'Failed to load participants'),
       ]);
-
-      if (!gamesRes.ok) throw new Error('Failed to load races');
-      if (!participantsRes.ok) throw new Error('Failed to load participants');
-
-      const gamesData = await gamesRes.json();
-      const participantsData = await participantsRes.json();
 
       const games: MatchGame[] = gamesData.games || [];
       const parts: MatchParticipant[] = participantsData.participants || [];
@@ -345,9 +336,7 @@ export function PositionScoring({
     let cancelled = false;
     (async () => {
       try {
-        const res = await fetch(`/api/matches/${matchId}/games/${selectedGameId}/suggested-positions`);
-        if (!res.ok) return;
-        const data = await res.json() as { suggestions?: Record<string, number> | null };
+        const data = await apiGet<{ suggestions?: Record<string, number> | null }>(`/api/matches/${matchId}/games/${selectedGameId}/suggested-positions`);
         const suggestions = data?.suggestions;
         if (cancelled || !suggestions || Object.keys(suggestions).length === 0) return;
         const valid = Object.entries(suggestions).filter(

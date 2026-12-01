@@ -3,15 +3,13 @@ import React from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { act } from 'react';
 import { MantineProvider } from '@mantine/core';
-
-vi.mock('next/navigation', () => ({
-  useRouter: () => ({ push: vi.fn() }),
-}));
+import { MemoryRouter } from 'react-router';
 
 vi.mock('@mantine/modals', () => ({
   modals: { openConfirmModal: vi.fn() },
 }));
 
+import { modals } from '@mantine/modals';
 import { MatchInfoPanel } from '../../../../src/components/match-details/MatchInfoPanel';
 import type { MatchWithGameDetails } from '../../../../shared/types';
 
@@ -40,7 +38,7 @@ function renderWithMantine(element: React.ReactElement): HTMLDivElement {
   act(() => {
     const root = createRoot(container);
     roots.push(root);
-    root.render(<MantineProvider>{element}</MantineProvider>);
+    root.render(<MantineProvider><MemoryRouter>{element}</MemoryRouter></MantineProvider>);
   });
   return container;
 }
@@ -71,7 +69,6 @@ function makeMatch(overrides: Partial<MatchWithGameDetails> = {}): MatchWithGame
   } as MatchWithGameDetails;
 }
 
-const parseTs = () => new Date('2024-01-01T00:00:00Z');
 
 describe('MatchInfoPanel', () => {
   it('renders match name', () => {
@@ -80,7 +77,6 @@ describe('MatchInfoPanel', () => {
         match={makeMatch({ name: 'Grand Final' })}
         mapDetails={{}} mapNotes={{}}
         formatMapName={id => id}
-        parseDbTimestamp={parseTs}
       />
     );
     expect(container.textContent).toContain('Grand Final');
@@ -92,7 +88,6 @@ describe('MatchInfoPanel', () => {
         match={makeMatch({ game_name: 'Valorant' })}
         mapDetails={{}} mapNotes={{}}
         formatMapName={id => id}
-        parseDbTimestamp={parseTs}
       />
     );
     expect(container.textContent).toContain('Valorant');
@@ -104,7 +99,6 @@ describe('MatchInfoPanel', () => {
         match={makeMatch({ description: 'Finals tournament' })}
         mapDetails={{}} mapNotes={{}}
         formatMapName={id => id}
-        parseDbTimestamp={parseTs}
       />
     );
     expect(container.textContent).toContain('Finals tournament');
@@ -116,7 +110,6 @@ describe('MatchInfoPanel', () => {
         match={makeMatch({ description: undefined })}
         mapDetails={{}} mapNotes={{}}
         formatMapName={id => id}
-        parseDbTimestamp={parseTs}
       />
     );
     expect(container.textContent).not.toContain('Description:');
@@ -128,7 +121,6 @@ describe('MatchInfoPanel', () => {
         match={makeMatch({ status: 'battle' })}
         mapDetails={{}} mapNotes={{}}
         formatMapName={id => id}
-        parseDbTimestamp={parseTs}
       />
     );
     // StageRing renders an SVG ring
@@ -142,7 +134,6 @@ describe('MatchInfoPanel', () => {
         match={makeMatch()}
         mapDetails={{}} mapNotes={{}}
         formatMapName={id => id}
-        parseDbTimestamp={parseTs}
         showActions={false}
         onDelete={onDelete}
       />
@@ -156,12 +147,45 @@ describe('MatchInfoPanel', () => {
         match={makeMatch()}
         mapDetails={{}} mapNotes={{}}
         formatMapName={id => id}
-        parseDbTimestamp={parseTs}
         showActions={true}
         onDelete={vi.fn()}
       />
     );
     expect(container.textContent).toContain('Delete Match');
+  });
+
+  it('asks for confirmation before closing signups, and only then transitions', () => {
+    const onStatusTransition = vi.fn();
+    vi.mocked(modals.openConfirmModal).mockClear();
+    const container = renderWithMantine(
+      <MatchInfoPanel
+        match={makeMatch({ status: 'gather' })}
+        mapDetails={{}} mapNotes={{}}
+        formatMapName={id => id}
+        onStatusTransition={onStatusTransition}
+      />
+    );
+    const button = [...container.querySelectorAll('button')].find((b) => b.textContent?.trim() === 'Close Signups');
+    expect(button).toBeTruthy();
+    act(() => { button!.click(); });
+    expect(onStatusTransition).not.toHaveBeenCalled();
+    expect(modals.openConfirmModal).toHaveBeenCalledTimes(1);
+    const config = vi.mocked(modals.openConfirmModal).mock.calls[0][0];
+    expect(config.title).toBe('Close Signups');
+    config.onConfirm?.();
+    expect(onStatusTransition).toHaveBeenCalledWith('assign');
+  });
+
+  it('shows "Unscheduled" instead of the 2099 placeholder start date', () => {
+    const container = renderWithMantine(
+      <MatchInfoPanel
+        match={makeMatch({ start_date: '2099-12-31T23:59:59.999Z' })}
+        mapDetails={{}} mapNotes={{}}
+        formatMapName={id => id}
+      />
+    );
+    expect(container.textContent).toContain('Unscheduled');
+    expect(container.textContent).not.toContain('2099');
   });
 
   it('shows a Series row linking to the series when the match belongs to one', async () => {
@@ -170,7 +194,7 @@ describe('MatchInfoPanel', () => {
       series_event_id: 'e1', points_multiplier: 1.5, event_order: 2, via: 'direct',
     }];
     const container = renderWithMantine(
-      <MatchInfoPanel match={makeMatch()} mapDetails={{}} mapNotes={{}} formatMapName={id => id} parseDbTimestamp={parseTs} />
+      <MatchInfoPanel match={makeMatch()} mapDetails={{}} mapNotes={{}} formatMapName={id => id} />
     );
     await act(async () => { await Promise.resolve(); await Promise.resolve(); });
     expect(fetch).toHaveBeenCalledWith('/api/series?match_id=match-1');
@@ -182,7 +206,7 @@ describe('MatchInfoPanel', () => {
 
   it('omits the Series row when the match is not in a series', async () => {
     const container = renderWithMantine(
-      <MatchInfoPanel match={makeMatch()} mapDetails={{}} mapNotes={{}} formatMapName={id => id} parseDbTimestamp={parseTs} />
+      <MatchInfoPanel match={makeMatch()} mapDetails={{}} mapNotes={{}} formatMapName={id => id} />
     );
     await act(async () => { await Promise.resolve(); await Promise.resolve(); });
     expect(container.textContent).not.toContain('Series:');

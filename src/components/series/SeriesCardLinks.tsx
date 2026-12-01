@@ -1,14 +1,11 @@
-'use client'
-
 import type { JSX } from 'react';
-import Link from 'next/link';
+import { Link } from 'react-router';
 import { Anchor, Group, Text } from '@mantine/core';
 import { IconTrophy } from '@tabler/icons-react';
 
-export interface SeriesRef {
-  id: string;
-  name: string;
-}
+import type { SeriesRef } from '@/shared/types';
+
+export type { SeriesRef };
 
 /**
  * Compact "part of series" line for match/tournament cards. Each series name
@@ -27,7 +24,7 @@ export function SeriesCardLinks({ series }: { series?: SeriesRef[] }): JSX.Eleme
             {i > 0 && ', '}
             <Anchor
               component={Link}
-              href={`/series/${s.id}`}
+              to={`/series/${s.id}`}
               size="xs"
               c="teal"
               fw={500}

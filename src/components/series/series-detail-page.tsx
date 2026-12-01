@@ -1,22 +1,44 @@
-'use client'
-
 import { useState, useEffect, useCallback } from 'react';
 import type { JSX } from 'react';
-import { useRouter } from 'next/navigation';
-import Link from 'next/link';
+import { Link, useNavigate, useSearchParams } from 'react-router';
 import {
-  Stack, Group, Text, Grid, Skeleton, Alert, Anchor, Breadcrumbs,
+  Stack, Group, Text, Grid, Skeleton, Alert, Anchor, Breadcrumbs, SegmentedControl,
 } from '@mantine/core';
 import { modals } from '@mantine/modals';
 import { IconAlertCircle } from '@tabler/icons-react';
 import { logger } from '@/lib/logger/client';
 import { notificationHelper } from '@/lib/notifications';
 import { SeriesInfoPanel } from './SeriesInfoPanel';
-import { SeriesContentPanel } from './SeriesContentPanel';
-import { AddSeriesEventModal, EditSeriesEventModal } from './series-event-modals';
-import type { SeriesSummary, SeriesEventDetail, SeriesStanding } from './series-shared';
+import { SeriesEntrantsPanel } from './series-entrants-panel';
+import { SeriesOverviewPanel } from './series-overview-panel';
+import { SeriesSchedulePanel } from './series-schedule-panel';
+import { useSeriesStages } from './series-schedule-api';
+import { SeriesStandingsPanel } from './series-standings-panel';
+import { CloseRegistrationModal } from './series-close-modal';
+import { plannedWork } from './series-schedule-helpers';
+import { isEventFinished } from './series-shared';
+import type { SeriesSummary, SeriesEventView } from './series-shared';
+import type { SeriesBatchDto } from '@/shared/series-types';
+import { usePolling } from '@/hooks/usePolling';
+import { useRefreshInterval } from '@/lib/ui-settings-client';
+import { createConditionalFetch } from '@/lib/conditional-fetch';
+import { apiPost, errorMessage } from '@/lib/api';
+
+export type SeriesTab = 'overview' | 'schedule' | 'standings' | 'entrants';
+const TABS: SeriesTab[] = ['overview', 'schedule', 'standings', 'entrants'];
+
+/** The `?tab=` value of the URL, falling back to the overview. */
+export function parseSeriesTab(value: string | null): SeriesTab {
+  return TABS.includes(value as SeriesTab) ? (value as SeriesTab) : 'overview';
+}
+
+function StandingsTab({ series, refreshToken }: { series: SeriesSummary; refreshToken: number }): JSX.Element {
+  const { stages } = useSeriesStages(series.id);
+  return <SeriesStandingsPanel series={series} stages={stages} refreshToken={refreshToken} />;
+}
 
 const TRANSITION_MESSAGES: Record<string, { loading: string; success: string }> = {
+  registration: { loading: 'Opening registration...', success: 'Registration is open!' },
   active: { loading: 'Activating series...', success: 'Series activated!' },
   complete: { loading: 'Completing series...', success: 'Series completed!' },
   cancelled: { loading: 'Cancelling series...', success: 'Series cancelled' },
@@ -51,86 +73,76 @@ function DetailSkeleton(): JSX.Element {
 }
 
 export function SeriesDetailPage({ seriesId }: { seriesId: string }): JSX.Element {
-  const router = useRouter();
+  const navigate = useNavigate();
+  const [searchParams, setSearchParams] = useSearchParams();
+  const tab = parseSeriesTab(searchParams.get('tab'));
   const [series, setSeries] = useState<SeriesSummary | null>(null);
-  const [events, setEvents] = useState<SeriesEventDetail[]>([]);
-  const [standings, setStandings] = useState<SeriesStanding[]>([]);
+  const [events, setEvents] = useState<SeriesEventView[]>([]);
+  const [batches, setBatches] = useState<SeriesBatchDto[]>([]);
+  const [closing, setClosing] = useState(false);
+  const [dataVersion, setDataVersion] = useState(0);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [addEventOpen, setAddEventOpen] = useState(false);
-  const [editingEvent, setEditingEvent] = useState<SeriesEventDetail | null>(null);
-  const [refreshInterval, setRefreshInterval] = useState(30);
+  const refreshInterval = useRefreshInterval();
+  // Silent polls revalidate with If-None-Match: an unchanged series costs the server one fingerprint query per endpoint (304).
+  const [cfetch] = useState(createConditionalFetch);
 
-  const fetchData = useCallback(async () => {
+  const changeTab = useCallback((next: string) => {
+    setSearchParams((prev) => {
+      const params = new URLSearchParams(prev);
+      if (next === 'overview') params.delete('tab');
+      else params.set('tab', next);
+      return params;
+    }, { replace: true });
+  }, [setSearchParams]);
+
+  const fetchData = useCallback(async (silent = false) => {
+    const urls = [`/api/series/${seriesId}`, `/api/series/${seriesId}/events`, `/api/series/${seriesId}/batches`];
     try {
-      const [seriesRes, eventsRes, standingsRes] = await Promise.all([
-        fetch(`/api/series/${seriesId}`),
-        fetch(`/api/series/${seriesId}/events`),
-        fetch(`/api/series/${seriesId}/standings`),
-      ]);
-      if (!seriesRes.ok) {
+      // null = 304 (unchanged since the last poll)
+      const [seriesRes, eventsRes, batchesRes] = await Promise.all(urls.map((url) => cfetch(url, { conditional: silent })));
+      if (seriesRes && !seriesRes.ok) {
         setError(seriesRes.status === 404 ? 'Series not found' : 'Failed to load series');
         return;
       }
       setError(null);
-      setSeries((await seriesRes.json()).series);
-      if (eventsRes.ok) setEvents((await eventsRes.json()).events ?? []);
-      if (standingsRes.ok) setStandings((await standingsRes.json()).standings ?? []);
+      if (seriesRes) setSeries((await seriesRes.json()).series);
+      if (eventsRes?.ok) setEvents((await eventsRes.json()).events ?? []);
+      if (batchesRes?.ok) setBatches((await batchesRes.json()).batches ?? []);
+      // Tabs refetch their own data (standings, ...) when this moves; nothing changed, nothing to refetch.
+      if (seriesRes || eventsRes || batchesRes) setDataVersion((v) => v + 1);
     } catch (err) {
       logger.error('Error loading series:', err);
+      for (const url of urls) cfetch.forget(url);
       setError('Failed to load series data');
     } finally {
       setLoading(false);
     }
-  }, [seriesId]);
+  }, [seriesId, cfetch]);
 
   useEffect(() => { void fetchData(); }, [fetchData]);
 
-  useEffect(() => {
-    const loadSettings = async () => {
-      try {
-        const res = await fetch('/api/settings/ui');
-        if (res.ok) setRefreshInterval((await res.json()).auto_refresh_interval_seconds || 30);
-      } catch (err) {
-        logger.error('Error fetching UI settings:', err);
-      }
-    };
-    void loadSettings();
-  }, []);
-
-  // Auto-refresh while the series is running so event progress and standings stay live.
-  const isActive = series?.status === 'active';
-  useEffect(() => {
-    if (!isActive) return undefined;
-    const id = setInterval(() => { void fetchData(); }, refreshInterval * 1000);
-    return () => clearInterval(id);
-  }, [isActive, refreshInterval, fetchData]);
+  // Auto-refresh while the series is running (event progress, standings) or taking registrations (Discord sign-ups),
+  // paused while the tab is hidden.
+  const isLive = series?.status === 'active' || series?.status === 'registration';
+  usePolling(() => fetchData(true), isLive ? refreshInterval * 1000 : null);
 
   const transition = useCallback(async (status: string) => {
     const msgs = TRANSITION_MESSAGES[status];
     const nid = `series-transition-${seriesId}`;
     notificationHelper.loading({ id: nid, message: msgs.loading });
     try {
-      const res = await fetch(`/api/series/${seriesId}/transition`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ status }),
-      });
-      if (!res.ok) {
-        const data = await res.json().catch(() => ({}));
-        notificationHelper.update(nid, { type: 'error', message: data.error ?? 'Failed to update series status' });
-        return;
-      }
+      await apiPost(`/api/series/${seriesId}/transition`, { status }, 'Failed to update series status');
       notificationHelper.update(nid, { type: 'success', message: msgs.success });
       await fetchData();
     } catch (err) {
       logger.error('Error transitioning series:', err);
-      notificationHelper.update(nid, { type: 'error', message: 'An error occurred while updating the series' });
+      notificationHelper.update(nid, { type: 'error', message: errorMessage(err, 'An error occurred while updating the series') });
     }
   }, [seriesId, fetchData]);
 
   const confirmComplete = () => {
-    const unfinished = events.filter(e => e.status !== 'complete' && e.status !== 'cancelled').length;
+    const unfinished = events.filter(e => e.status === 'live' && !isEventFinished(e.target_status)).length;
     modals.openConfirmModal({
       title: 'Complete Series',
       children: (
@@ -163,35 +175,12 @@ export function SeriesDetailPage({ seriesId }: { seriesId: string }): JSX.Elemen
     });
   };
 
-  const confirmRemoveEvent = (ev: SeriesEventDetail) => {
-    modals.openConfirmModal({
-      title: 'Remove Event',
-      children: (
-        <Text size="sm">
-          Remove &quot;{ev.name ?? `Event #${ev.event_order}`}&quot; from this series? Its points will no longer count.
-          The {ev.event_type} itself is not deleted.
-        </Text>
-      ),
-      labels: { confirm: 'Remove Event', cancel: 'Back' },
-      confirmProps: { color: 'red' },
-      onConfirm: async () => {
-        const nid = `series-remove-event-${ev.id}`;
-        notificationHelper.loading({ id: nid, message: 'Removing event...' });
-        try {
-          const res = await fetch(`/api/series/${seriesId}/events/${ev.id}`, { method: 'DELETE' });
-          if (res.ok) {
-            notificationHelper.update(nid, { type: 'success', message: 'Event removed' });
-            await fetchData();
-          } else {
-            const data = await res.json().catch(() => ({}));
-            notificationHelper.update(nid, { type: 'error', message: data.error ?? 'Failed to remove event' });
-          }
-        } catch (err) {
-          logger.error('Error removing series event:', err);
-          notificationHelper.update(nid, { type: 'error', message: 'An error occurred while removing the event' });
-        }
-      },
-    });
+  const work = plannedWork(events, batches);
+  const hasPlannedWork = work.batches.length > 0 || work.matches.length > 0;
+  // With placeholders to fill, starting the season goes through the close dialog (divisions, assignments, generation).
+  const startSeason = () => {
+    if (hasPlannedWork) setClosing(true);
+    else void transition('active');
   };
 
   if (loading && !series) return <DetailSkeleton />;
@@ -201,7 +190,7 @@ export function SeriesDetailPage({ seriesId }: { seriesId: string }): JSX.Elemen
       <div className="container mx-auto py-6 px-2">
         <Stack>
           <Alert color="red" icon={<IconAlertCircle size={16} />}>{error ?? 'Series not found'}</Alert>
-          <Anchor component={Link} href="/series">← Back to Series</Anchor>
+          <Anchor component={Link} to="/series">← Back to Series</Anchor>
         </Stack>
       </div>
     );
@@ -214,12 +203,12 @@ export function SeriesDetailPage({ seriesId }: { seriesId: string }): JSX.Elemen
   return (
     <div className="container mx-auto py-6 pl-2 pr-2">
       <Breadcrumbs mb="xs" visibleFrom="sm" style={{ marginLeft: '0.5rem' }}>
-        <Anchor size="sm" c="dimmed" component={Link} href={parentHref}>{parentTitle}</Anchor>
+        <Anchor size="sm" c="dimmed" component={Link} to={parentHref}>{parentTitle}</Anchor>
         <Text size="sm">{series.name}</Text>
       </Breadcrumbs>
       <Anchor
         component={Link}
-        href={parentHref}
+        to={parentHref}
         size="sm"
         c="dimmed"
         hiddenFrom="sm"
@@ -232,37 +221,64 @@ export function SeriesDetailPage({ seriesId }: { seriesId: string }): JSX.Elemen
         <Grid.Col span={{ base: 12, md: 4 }} pl={{ base: 'md', md: 0 }}>
           <SeriesInfoPanel
             series={series}
-            onActivate={() => { void transition('active'); }}
-            onAddEvent={() => setAddEventOpen(true)}
-            onEdit={() => router.push(`/series/${seriesId}/edit`)}
+            onActivate={startSeason}
+            hasPlannedWork={hasPlannedWork}
+            onOpenRegistration={() => { void transition('registration'); }}
+            onAddEvent={() => changeTab('schedule')}
+            onEdit={() => navigate(`/series/${seriesId}/edit`)}
             onComplete={confirmComplete}
             onCancel={confirmCancel}
           />
         </Grid.Col>
         <Grid.Col span={{ base: 12, md: 8 }} pr={{ base: 'md', md: 0 }}>
-          <SeriesContentPanel
-            series={series}
-            events={events}
-            standings={standings}
-            onAddEvent={() => setAddEventOpen(true)}
-            onEditEvent={setEditingEvent}
-            onRemoveEvent={confirmRemoveEvent}
-          />
+          {/*
+            On mobile the info panel stacks above the tabs. Switching tabs swaps in a panel that first renders short
+            (loading), so the document shrank and the browser clamped the scroll position up: the page jumped. Keeping
+            at least a viewport of height from the selector down means the scroll position never has to move.
+          */}
+          <Stack gap="md" mih={{ base: '100dvh', md: 0 }}>
+            <Group justify="center">
+              <SegmentedControl
+                size="sm"
+                value={tab}
+                style={{ maxWidth: '100%', overflowX: 'auto' }}
+                onChange={changeTab}
+                data={[
+                  { label: 'Overview', value: 'overview' },
+                  { label: `Schedule (${events.length + work.batches.length})`, value: 'schedule' },
+                  { label: 'Standings', value: 'standings' },
+                  { label: 'Entrants', value: 'entrants' },
+                ]}
+              />
+            </Group>
+            {tab === 'overview' && (
+              <SeriesOverviewPanel
+                series={series}
+                events={events}
+                batches={batches}
+                refreshToken={dataVersion}
+                onOpenTab={changeTab}
+                onChanged={() => { void fetchData(); }}
+                onStartSeason={startSeason}
+              />
+            )}
+            {tab === 'schedule' && (
+              <SeriesSchedulePanel series={series} events={events} batches={batches} onChanged={() => { void fetchData(); }} />
+            )}
+            {tab === 'standings' && <StandingsTab series={series} refreshToken={dataVersion} />}
+            {tab === 'entrants' && (
+              <SeriesEntrantsPanel series={series} onChanged={() => { void fetchData(); }} />
+            )}
+          </Stack>
         </Grid.Col>
       </Grid>
-
-      <AddSeriesEventModal
-        opened={addEventOpen}
-        onClose={() => setAddEventOpen(false)}
-        seriesId={seriesId}
+      <CloseRegistrationModal
+        opened={closing}
+        series={series}
         events={events}
-        onAdded={() => { void fetchData(); }}
-      />
-      <EditSeriesEventModal
-        seriesId={seriesId}
-        event={editingEvent}
-        onClose={() => setEditingEvent(null)}
-        onSaved={() => { void fetchData(); }}
+        batches={batches}
+        onClose={() => setClosing(false)}
+        onClosed={() => { void fetchData(); }}
       />
     </div>
   );

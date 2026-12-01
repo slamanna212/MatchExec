@@ -1,7 +1,16 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { mockDiscordClient, resetDiscordMocks } from '../../mocks/discord';
-import { getTestDb } from '../../utils/test-db';
-import { seedBasicTestData, createMatch } from '../../utils/fixtures';
+import { seedBasicTestData, createMatch } from '../../utils/pg-fixtures';
+import { listActiveTournamentSummaries } from '../../../src/lib/tournaments';
+import { db as pgDb } from '../../../lib/db';
+import { setupPgTestFile } from '../../utils/pg-test-db';
+import { tournamentParticipants, tournaments } from '../../../lib/db/schema';
+
+// Wrap the summary query so tests can make it fail once; by default it hits the (bridged) Postgres database.
+vi.mock('../../../src/lib/tournaments', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../../../src/lib/tournaments')>();
+  return { ...actual, listActiveTournamentSummaries: vi.fn(actual.listActiveTournamentSummaries) };
+});
 
 vi.mock('../../../src/lib/logger/server', () => ({
   logger: {
@@ -92,9 +101,10 @@ vi.mock('../../../lib/signup-forms', () => ({
 
 let InteractionHandler: any;
 
+setupPgTestFile();
+
 describe('InteractionHandler', () => {
   let handler: any;
-  let db: any;
   let game: any;
   let mode: any;
 
@@ -105,7 +115,6 @@ describe('InteractionHandler', () => {
 
   beforeEach(async () => {
     resetDiscordMocks();
-    db = getTestDb();
     const testData = await seedBasicTestData();
     game = testData.game;
     mode = testData.mode;
@@ -120,7 +129,6 @@ describe('InteractionHandler', () => {
 
     handler = new InteractionHandler(
       clientWithWs as any,
-      db,
       mockSettings,
       vi.fn().mockResolvedValue(undefined)
     );
@@ -153,7 +161,6 @@ describe('InteractionHandler', () => {
     it('skips registration when bot_token is missing', async () => {
       const noTokenHandler = new InteractionHandler(
         mockDiscordClient as any,
-        db,
         { guild_id: 'guild-123' },
         vi.fn()
       );
@@ -163,7 +170,6 @@ describe('InteractionHandler', () => {
     it('skips registration when guild_id is missing', async () => {
       const noGuildHandler = new InteractionHandler(
         mockDiscordClient as any,
-        db,
         { bot_token: 'some-token' },
         vi.fn()
       );
@@ -173,7 +179,6 @@ describe('InteractionHandler', () => {
     it('skips registration when settings is null', async () => {
       const nullSettingsHandler = new InteractionHandler(
         mockDiscordClient as any,
-        db,
         null,
         vi.fn()
       );
@@ -268,11 +273,7 @@ describe('InteractionHandler', () => {
     });
 
     it('replies with an embed when active tournaments exist', async () => {
-      await db.run(
-        `INSERT INTO tournaments (id, name, game_id, game_mode_id, status, format, rounds_per_match)
-         VALUES ('t1', 'Test Tournament', ?, ?, 'gather', 'single-elimination', 3)`,
-        [game.id, mode.id]
-      );
+      await pgDb.insert(tournaments).values({ id: 't1', name: 'Test Tournament', game_id: game.id, game_mode_id: mode.id, status: 'gather', format: 'single-elimination', rounds_per_match: 3 });
       const interaction = createMockInteraction({ commandName: 'tournaments' });
       await handler.handleSlashCommand(interaction);
 
@@ -281,11 +282,7 @@ describe('InteractionHandler', () => {
     });
 
     it('shows double-elimination tournaments without error', async () => {
-      await db.run(
-        `INSERT INTO tournaments (id, name, game_id, game_mode_id, status, format, rounds_per_match)
-         VALUES ('t2', 'DE Tournament', ?, ?, 'gather', 'double-elimination', 3)`,
-        [game.id, mode.id]
-      );
+      await pgDb.insert(tournaments).values({ id: 't2', name: 'DE Tournament', game_id: game.id, game_mode_id: mode.id, status: 'gather', format: 'double-elimination', rounds_per_match: 3 });
       const interaction = createMockInteraction({ commandName: 'tournaments' });
       await handler.handleSlashCommand(interaction);
 
@@ -322,8 +319,8 @@ describe('InteractionHandler', () => {
 
   describe('handleSlashCommand — error handling', () => {
     it('uses followUp when interaction is already replied and an error occurs', async () => {
-      const interaction = createMockInteraction({ commandName: 'matches', replied: true });
-      vi.spyOn(db, 'all').mockRejectedValueOnce(new Error('DB failure'));
+      const interaction = createMockInteraction({ commandName: 'tournaments', replied: true });
+      vi.mocked(listActiveTournamentSummaries).mockRejectedValueOnce(new Error('DB failure'));
 
       await handler.handleSlashCommand(interaction);
 
@@ -332,8 +329,8 @@ describe('InteractionHandler', () => {
     });
 
     it('replies directly when interaction is not yet replied and an error occurs', async () => {
-      const interaction = createMockInteraction({ commandName: 'matches', replied: false, deferred: false });
-      vi.spyOn(db, 'all').mockRejectedValueOnce(new Error('DB failure'));
+      const interaction = createMockInteraction({ commandName: 'tournaments', replied: false, deferred: false });
+      vi.mocked(listActiveTournamentSummaries).mockRejectedValueOnce(new Error('DB failure'));
 
       await handler.handleSlashCommand(interaction);
 
@@ -363,15 +360,8 @@ describe('InteractionHandler', () => {
     });
 
     it('replies with "already signed up" message when user is already a tournament participant', async () => {
-      await db.run(
-        `INSERT INTO tournaments (id, name, game_id, game_mode_id, status, format, rounds_per_match)
-         VALUES ('tu1', 'Team Tourney', ?, ?, 'gather', 'single-elimination', 3)`,
-        [game.id, mode.id]
-      );
-      await db.run(
-        `INSERT INTO tournament_participants (id, tournament_id, user_id, discord_user_id, username)
-         VALUES ('tp1', 'tu1', 'user-123', 'user-123', 'TestUser')`
-      );
+      await pgDb.insert(tournaments).values({ id: 'tu1', name: 'Team Tourney', game_id: game.id, game_mode_id: mode.id, status: 'gather', format: 'single-elimination', rounds_per_match: 3 });
+      await pgDb.insert(tournamentParticipants).values({ id: 'tp1', tournament_id: 'tu1', user_id: 'user-123', discord_user_id: 'user-123', username: 'TestUser' });
 
       const interaction = createMockInteraction({
         customId: 'team_select_tu1',

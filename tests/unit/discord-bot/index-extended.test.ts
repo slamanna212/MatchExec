@@ -1,5 +1,12 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
+// Restore coordination (control.workers heartbeat) needs a real pool: not under test here
+vi.mock('../../../lib/maintenance', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../../lib/maintenance')>()),
+  startWorkerControl: vi.fn(() => ({ workerId: 'test', tick: async () => undefined, stop: async () => undefined })),
+}));
+
+
 vi.mock('../../../src/lib/logger/server', () => ({
   logger: {
     debug: vi.fn(),
@@ -33,14 +40,8 @@ vi.mock('discord.js', () => ({
   Partials: { Message: 0, Channel: 1, Reaction: 2 },
 }));
 
-vi.mock('../../../lib/database', () => ({
-  waitForDatabaseReady: vi.fn().mockResolvedValue({
-    connect: vi.fn(),
-    run: vi.fn().mockResolvedValue(undefined),
-    get: vi.fn().mockResolvedValue(null),
-    all: vi.fn().mockResolvedValue([]),
-    close: vi.fn().mockResolvedValue(undefined),
-  }),
+vi.mock('../../../lib/db/system-status', () => ({
+  waitForSystemReady: vi.fn().mockResolvedValue(undefined),
 }));
 
 vi.mock('../../../processes/discord-bot/modules/voice-handler', () => ({
@@ -71,6 +72,7 @@ vi.mock('../../../processes/discord-bot/modules/settings-manager', () => ({
 vi.mock('../../../processes/discord-bot/modules/queue-processor', () => ({
   QueueProcessor: vi.fn().mockImplementation(() => ({
     processAllQueues: vi.fn().mockResolvedValue(undefined),
+    processVoiceAnnouncementQueue: vi.fn().mockResolvedValue(undefined),
     updateSettings: vi.fn(),
     updateVoiceHandler: vi.fn(),
     setScorecardHandler: vi.fn(),

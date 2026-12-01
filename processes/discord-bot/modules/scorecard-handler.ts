@@ -1,22 +1,19 @@
 import type { Client, Message } from 'discord.js';
 import { EmbedBuilder } from 'discord.js';
-import fs from 'fs';
-import path from 'path';
 import crypto from 'crypto';
-import type { Database } from '../../../lib/database/connection';
 import type { DiscordSettings } from '../../../shared/types';
 import { logger } from '../../../src/lib/logger/server';
 import type { WinnerVoteHandler } from './winner-vote-handler';
-
-interface ScorecardDmRecord {
-  id: string;
-  match_id: string;
-  match_game_id: string;
-  discord_user_id: string;
-  discord_message_id: string;
-  participant_id: string | null;
-  team_side: 'blue' | 'red' | null;
-}
+import { db as pgDb } from '../../../lib/db';
+import { putBlob } from '../../../lib/storage';
+import { countStatDefinitions } from '../../../src/lib/games';
+import { enqueueStatsProcessing } from '../../../src/lib/discord-queues';
+import { getMatch, hasOngoingGame, listDmRecipients, listVotesForGame } from '../../../src/lib/matches';
+import {
+  createSubmission, findScorecardDm, findSubmissionByDiscordMessage, isStatsEnabled, listScorecardDmGameIds, recordScorecardDm,
+} from '../../../src/lib/stats';
+import { extensionForMime } from '../../../src/lib/uploads';
+import { teamSideColor } from './embed-colors';
 
 interface CommanderRecord {
   id: string;
@@ -29,7 +26,6 @@ export class ScorecardHandler {
 
   constructor(
     private client: Client,
-    private db: Database,
     private settings: DiscordSettings | null
   ) {}
 
@@ -44,9 +40,7 @@ export class ScorecardHandler {
   }
 
   private getTeamColor(teamSide: 'blue' | 'red' | null): number {
-    if (teamSide === 'blue') return 0x5b9bd5;
-    if (teamSide === 'red') return 0xe06c75;
-    return 0x7289da;
+    return teamSideColor(teamSide);
   }
 
   private async sendCommanderScorecardDM(
@@ -70,13 +64,12 @@ export class ScorecardHandler {
       const user = await this.client.users.fetch(commander.discord_user_id);
       const sentMessage = await user.send({ embeds: [embed] });
 
-      await this.db.run(
-        `INSERT INTO scorecard_dm_messages (id, match_id, match_game_id, discord_user_id, discord_message_id, participant_id, team_side)
-         VALUES (?, ?, ?, ?, ?, ?, ?)`,
-        [crypto.randomUUID(), matchId, matchGameId, commander.discord_user_id, sentMessage.id, commander.id, teamSide]
-      );
+      await recordScorecardDm(pgDb, {
+        matchId, matchGameId, discordUserId: commander.discord_user_id, discordMessageId: sentMessage.id,
+        participantId: commander.id, teamSide,
+      });
 
-      logger.debug(`📩 Scorecard prompt sent to ${commander.discord_user_id} for match ${matchId}`);
+      logger.debug(`Scorecard prompt sent to ${commander.discord_user_id} for match ${matchId}`);
       return true;
     } catch (err) {
       logger.error(`Failed to DM commander ${commander.discord_user_id}:`, err);
@@ -84,44 +77,27 @@ export class ScorecardHandler {
     }
   }
 
-  private async downloadAndSaveScreenshot(
+  /** Download the Discord attachment; returns the bytes and the (normalised) content type. */
+  private async downloadScreenshot(
     attachment: { url: string; contentType: string | null; name: string | null },
-    matchId: string
-  ): Promise<string> {
+  ): Promise<{ buffer: Buffer; contentType: string }> {
     const response = await fetch(attachment.url);
     if (!response.ok) throw new Error('download_failed');
 
     const buffer = Buffer.from(await response.arrayBuffer());
     const contentType = (attachment.contentType?.split(';')[0] ?? 'image/jpeg').trim();
-    const MIME_TO_EXT: Record<string, string> = {
-      'image/jpeg': '.jpg', 'image/png': '.png',
-      'image/webp': '.webp', 'image/gif': '.gif',
-    };
-    const ext = MIME_TO_EXT[contentType] ?? '.jpg';
-
-    const uploadDir = path.join(process.cwd(), 'public', 'uploads', 'scorecards', matchId);
-    if (!fs.existsSync(uploadDir)) {
-      fs.mkdirSync(uploadDir, { recursive: true });
-    }
-
-    const filename = `${Date.now()}_${crypto.randomBytes(8).toString('hex')}${ext}`;
-    fs.writeFileSync(path.join(uploadDir, filename), buffer);
-
-    return `/uploads/scorecards/${matchId}/${filename}`;
+    return { buffer, contentType };
   }
 
   private async checkHeldWinnerVote(matchId: string, matchGameId: string): Promise<void> {
     try {
-      const votes = await this.db.all<{ discord_user_id: string; voted_for: string | null }>(
-        'SELECT discord_user_id, voted_for FROM discord_winner_vote_messages WHERE match_game_id = ?',
-        [matchGameId]
-      );
+      const votes = await listVotesForGame(pgDb, matchGameId);
       if (!votes || votes.length === 0) return;
       const allVoted = votes.every(v => v.voted_for !== null);
       const uniqueVotes = new Set(votes.map(v => v.voted_for));
       if (allVoted && uniqueVotes.size === 1) {
         const winner = votes[0].voted_for as 'blue' | 'red';
-        logger.info(`🗳️ Scorecard received — triggering held winner vote for game ${matchGameId}`);
+        logger.info(`Scorecard received — triggering held winner vote for game ${matchGameId}`);
         await this.winnerVoteHandler!.submitWinner(matchId, matchGameId, winner);
       }
     } catch (err) {
@@ -131,37 +107,15 @@ export class ScorecardHandler {
 
   async sendScorecardPrompts(matchId: string, matchGameId: string, mapName: string): Promise<boolean> {
     try {
-      const statsSettings = await this.db.get<{ enabled: number }>(
-        'SELECT enabled FROM stats_settings WHERE id = 1'
-      );
-      if (!statsSettings?.enabled) return false;
+      if (!(await isStatsEnabled(pgDb))) return false;
 
-      const match = await this.db.get<{ game_id: string }>(
-        'SELECT game_id FROM matches WHERE id = ?',
-        [matchId]
-      );
+      const match = await getMatch(pgDb, matchId);
       if (!match) return false;
 
-      const statCount = await this.db.get<{ cnt: number }>(
-        'SELECT COUNT(*) as cnt FROM game_stat_definitions WHERE game_id = ?',
-        [match.game_id]
-      );
-      if (!statCount || statCount.cnt === 0) return false;
+      if ((await countStatDefinitions(pgDb, match.game_id)) === 0) return false;
 
-      const commanders = await this.db.all<CommanderRecord>(
-        `SELECT mp.id, mp.discord_user_id,
-                CASE
-                  WHEN mt.id IS NULL THEN mp.team_assignment
-                  WHEN mt.is_reserve = 1 THEN 'reserve'
-                  WHEN mt.team_order = 0 THEN 'blue'
-                  WHEN mt.team_order = 1 THEN 'red'
-                  ELSE NULL
-                END AS team_assignment
-         FROM match_participants mp
-         LEFT JOIN match_teams mt ON mt.id = mp.team_id
-         WHERE mp.match_id = ? AND mp.receives_map_codes = 1 AND mp.discord_user_id IS NOT NULL`,
-        [matchId]
-      );
+      const commanders: CommanderRecord[] = (await listDmRecipients(pgDb, matchId, { commandersOnly: true }))
+        .map(r => ({ id: r.id, discord_user_id: r.discord_user_id, team_assignment: r.team_assignment ?? '' }));
       if (!commanders || commanders.length === 0) return false;
 
       const results = await Promise.all(
@@ -178,11 +132,7 @@ export class ScorecardHandler {
     if (!message.reference?.messageId) return;
 
     try {
-      const dmRecord = await this.db.get<ScorecardDmRecord>(
-        `SELECT * FROM scorecard_dm_messages
-         WHERE discord_message_id = ? AND discord_user_id = ?`,
-        [message.reference.messageId, message.author.id]
-      );
+      const dmRecord = await findScorecardDm(pgDb, message.reference.messageId, message.author.id);
 
       if (!dmRecord) return;
 
@@ -190,6 +140,9 @@ export class ScorecardHandler {
         logger.error('Invalid match_id in scorecard DM record');
         return;
       }
+
+      // A reply event can be delivered twice: one submission per Discord message
+      if (await findSubmissionByDiscordMessage(pgDb, message.id)) return;
 
       const imageAttachments = message.attachments.filter(
         (a) => a.contentType?.startsWith('image/') || /\.(jpg|jpeg|png|webp|gif)$/i.test(a.name || '')
@@ -201,31 +154,34 @@ export class ScorecardHandler {
       }
 
       const attachment = imageAttachments.first()!;
-      let screenshotUrl: string;
+      let download: { buffer: Buffer; contentType: string };
       try {
-        screenshotUrl = await this.downloadAndSaveScreenshot(attachment, dmRecord.match_id);
+        download = await this.downloadScreenshot(attachment);
       } catch {
         await message.reply('Failed to download your screenshot. Please try again.');
         return;
       }
 
       const submissionId = crypto.randomUUID();
-      const queueId = crypto.randomUUID();
+      const filename = `${Date.now()}_${crypto.randomBytes(8).toString('hex')}${extensionForMime(download.contentType)}`;
+      const screenshotUrl = `/uploads/scorecards/${dmRecord.match_id}/${filename}`;
 
-      await this.db.run(
-        `INSERT INTO scorecard_submissions (id, match_id, match_game_id, submitted_by_participant_id, submitted_by_discord_user_id, team_side, screenshot_url, discord_message_id)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-        [submissionId, dmRecord.match_id, dmRecord.match_game_id, dmRecord.participant_id,
-         message.author.id, dmRecord.team_side || 'blue', screenshotUrl, message.id]
-      );
-
-      await this.db.run(
-        `INSERT INTO stats_processing_queue (id, submission_id, match_id, match_game_id) VALUES (?, ?, ?, ?)`,
-        [queueId, submissionId, dmRecord.match_id, dmRecord.match_game_id]
-      );
+      // The screenshot, the submission and the extraction job commit together
+      await pgDb.transaction(async (tx) => {
+        await putBlob(tx, {
+          path: screenshotUrl, kind: 'scorecard', contentType: download.contentType, data: download.buffer, filename,
+          owner: { type: 'match', id: dmRecord.match_id },
+        });
+        await createSubmission(tx, {
+          id: submissionId, matchId: dmRecord.match_id, matchGameId: dmRecord.match_game_id, teamSide: dmRecord.team_side || 'blue',
+          screenshotUrl, submittedByParticipantId: dmRecord.participant_id, submittedByDiscordUserId: message.author.id,
+          discordMessageId: message.id,
+        });
+        await enqueueStatsProcessing(tx, { submissionId, matchId: dmRecord.match_id, matchGameId: dmRecord.match_game_id });
+      });
 
       await message.reply('✅ Screenshot received! Processing stats...');
-      logger.debug(`📸 Scorecard screenshot received from ${message.author.id} for match ${dmRecord.match_id}`);
+      logger.debug(`Scorecard screenshot received from ${message.author.id} for match ${dmRecord.match_id}`);
 
       if (this.winnerVoteHandler) {
         await this.checkHeldWinnerVote(dmRecord.match_id, dmRecord.match_game_id);
@@ -238,13 +194,8 @@ export class ScorecardHandler {
   async handleNonReplyDM(message: Message): Promise<void> {
     try {
       // Check if user has any pending scorecard DM records
-      const pendingRecord = await this.db.get<{ id: string }>(
-        `SELECT sdm.id FROM scorecard_dm_messages sdm
-         JOIN match_games mg ON mg.id = sdm.match_game_id
-         WHERE sdm.discord_user_id = ? AND mg.status = 'ongoing'
-         LIMIT 1`,
-        [message.author.id]
-      );
+      const gameIds = await listScorecardDmGameIds(pgDb, message.author.id);
+      const pendingRecord = await hasOngoingGame(pgDb, gameIds);
 
       if (pendingRecord) {
         await message.reply(

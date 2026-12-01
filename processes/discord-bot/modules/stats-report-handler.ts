@@ -1,13 +1,12 @@
 import type { Client } from 'discord.js';
 import { EmbedBuilder } from 'discord.js';
-import type { Database } from '../../../lib/database/connection';
 import { sendDM } from './dm-builder';
 import { logger } from '../../../src/lib/logger/server';
-
-interface StatsSettingsRow {
-  enabled: number;
-  stats_report_dm_enabled: number;
-}
+import { db as pgDb } from '../../../lib/db';
+import { getGameDisplay, listStatDefinitions } from '../../../src/lib/games';
+import { getMatch } from '../../../src/lib/matches';
+import { getStatsSettings, listUnsentStatReportRows, markStatsDmSent } from '../../../src/lib/stats';
+import { parseHexColor, teamSideColor } from './embed-colors';
 
 interface MatchInfoRow {
   id: string;
@@ -22,8 +21,8 @@ interface ParticipantStatsRow {
   discord_user_id: string;
   username: string;
   team_assignment: string | null;
-  signup_data: string | null;
-  total_stats_json: string;
+  signup_data: string | Record<string, unknown> | null;
+  total_stats_json: Record<string, number>;
   maps_played: number;
 }
 
@@ -34,7 +33,7 @@ interface GameStatDefinition {
   stat_type: string;
   category: string | null;
   sort_order: number;
-  is_primary: number;
+  is_primary: boolean;
   format: string | null;
 }
 
@@ -42,14 +41,18 @@ interface GameStatDefinition {
  * Returns the player's primary role from their signup_data JSON.
  * Handles the per-game field name differences.
  */
-export function getPlayerRole(signupData: string | null, gameId: string): string | null {
+export function getPlayerRole(signupData: string | Record<string, unknown> | null, gameId: string): string | null {
   if (!signupData) return null;
 
   let parsed: Record<string, unknown>;
-  try {
-    parsed = JSON.parse(signupData) as Record<string, unknown>;
-  } catch {
-    return null;
+  if (typeof signupData === 'string') {
+    try {
+      parsed = JSON.parse(signupData) as Record<string, unknown>;
+    } catch {
+      return null;
+    }
+  } else {
+    parsed = signupData;
   }
 
   let rawRole: unknown;
@@ -130,7 +133,7 @@ export function sortStatDefs(
   if (categoryPriority.length === 0) {
     // No reordering — sort by is_primary DESC, sort_order ASC
     return [...statDefs].sort((a, b) => {
-      if (b.is_primary !== a.is_primary) return b.is_primary - a.is_primary;
+      if (b.is_primary !== a.is_primary) return Number(b.is_primary) - Number(a.is_primary);
       return a.sort_order - b.sort_order;
     });
   }
@@ -146,7 +149,7 @@ export function sortStatDefs(
   // Sort within each group
   for (const [, group] of grouped) {
     group.sort((a, b) => {
-      if (b.is_primary !== a.is_primary) return b.is_primary - a.is_primary;
+      if (b.is_primary !== a.is_primary) return Number(b.is_primary) - Number(a.is_primary);
       return a.sort_order - b.sort_order;
     });
   }
@@ -192,23 +195,7 @@ export function buildStatsEmbed(
   matchInfo: MatchInfoRow
 ): EmbedBuilder {
   const teamSide = participant.team_assignment;
-  let color: number;
-  if (teamSide === 'blue') {
-    color = 0x5b9bd5;
-  } else if (teamSide === 'red') {
-    color = 0xe06c75;
-  } else {
-    // Parse game color or use a default
-    if (matchInfo.game_color) {
-      try {
-        color = parseInt(matchInfo.game_color.replace('#', ''), 16);
-      } catch {
-        color = 0x5865F2;
-      }
-    } else {
-      color = 0x5865F2;
-    }
-  }
+  const color = teamSide === 'blue' || teamSide === 'red' ? teamSideColor(teamSide) : parseHexColor(matchInfo.game_color);
 
   const role = getPlayerRole(participant.signup_data, matchInfo.game_id);
   const categoryPriority = getRoleCategoryPriority(matchInfo.game_id, role);
@@ -237,7 +224,7 @@ export function buildStatsEmbed(
   }
 
   // Best stat: highest value primary stat from the first-priority category (or overall)
-  const primaryDefs = sortedDefs.filter(d => d.is_primary === 1);
+  const primaryDefs = sortedDefs.filter(d => d.is_primary);
   let bestStat: { name: string; value: string } | null = null;
   if (primaryDefs.length > 0) {
     let bestDef: GameStatDefinition | null = null;
@@ -287,90 +274,63 @@ export function buildStatsEmbed(
 }
 
 export class StatsReportHandler {
-  constructor(
-    private db: Database,
-    private client: Client
-  ) {}
+  constructor(private client: Client) {}
 
   async processMatch(matchId: string): Promise<void> {
     // Check settings
-    const settings = await this.db.get<StatsSettingsRow>(
-      'SELECT enabled, stats_report_dm_enabled FROM stats_settings WHERE id = 1'
-    );
+    const settings = await getStatsSettings(pgDb);
     if (!settings?.enabled || !settings?.stats_report_dm_enabled) {
-      logger.debug(`📊 Stats report DMs disabled for match ${matchId}`);
+      logger.debug(`Stats report DMs disabled for match ${matchId}`);
       return;
     }
 
     // Get match info
-    const matchInfo = await this.db.get<MatchInfoRow>(
-      `SELECT m.id, m.name, m.game_id, g.name as game_name, g.color as game_color
-       FROM matches m
-       LEFT JOIN games g ON m.game_id = g.id
-       WHERE m.id = ?`,
-      [matchId]
-    );
+    const matchBase = await getMatch(pgDb, matchId);
+    const gameInfo = matchBase ? await getGameDisplay(pgDb, matchBase.game_id) : undefined;
+    const matchInfo: MatchInfoRow | undefined = matchBase
+      ? { ...matchBase, game_name: gameInfo?.name ?? null, game_color: gameInfo?.color ?? null } as MatchInfoRow
+      : undefined;
     if (!matchInfo) {
-      logger.warning(`📊 Match ${matchId} not found for stats report DMs`);
+      logger.warning(`Match ${matchId} not found for stats report DMs`);
       return;
     }
 
     // Get stat definitions for the game
-    const statDefs = await this.db.all<GameStatDefinition>(
-      `SELECT id, name, display_name, stat_type, category, sort_order, is_primary, format
-       FROM game_stat_definitions
-       WHERE game_id = ?
-       ORDER BY sort_order ASC`,
-      [matchInfo.game_id]
-    );
+    const statDefs = await listStatDefinitions(pgDb, matchInfo.game_id);
     if (!statDefs || statDefs.length === 0) {
-      logger.debug(`📊 No stat definitions for game ${matchInfo.game_id}, skipping stats report DMs`);
+      logger.debug(`No stat definitions for game ${matchInfo.game_id}, skipping stats report DMs`);
       return;
     }
 
-    // Get participants with stats that haven't been DM'd yet
-    const participants = await this.db.all<ParticipantStatsRow>(
-      `SELECT mps.participant_id, mp.discord_user_id, mp.username,
-              mp.team_assignment, mp.signup_data,
-              mps.total_stats_json, mps.maps_played
-       FROM match_player_stats mps
-       JOIN match_participants mp ON mps.participant_id = mp.id
-       WHERE mps.match_id = ?
-         AND mps.stats_dm_sent = 0
-         AND mps.total_stats_json IS NOT NULL
-         AND mp.discord_user_id IS NOT NULL
-         AND mp.discord_user_id != ''`,
-      [matchId]
-    );
+    // Participants (with a Discord account) whose stats have not been DM'd yet
+    const participants: ParticipantStatsRow[] = (await listUnsentStatReportRows(pgDb, matchId)).map((row) => ({
+      participant_id: row.participant_id,
+      discord_user_id: row.discord_user_id,
+      username: row.username,
+      team_assignment: row.is_reserve ? 'reserve' : row.team_order === 0 ? 'blue' : row.team_order === 1 ? 'red' : null,
+      signup_data: row.signup_data,
+      total_stats_json: row.total_stats_json as Record<string, number>,
+      maps_played: row.maps_played,
+    }));
 
-    if (!participants || participants.length === 0) {
-      logger.debug(`📊 No participants to DM for match ${matchId} (all sent or no stats)`);
+    if (participants.length === 0) {
+      logger.debug(`No participants to DM for match ${matchId} (all sent or no stats)`);
       return;
     }
 
-    logger.info(`📊 Sending stats report DMs to ${participants.length} participant(s) for match ${matchId}`);
+    logger.info(`Sending stats report DMs to ${participants.length} participant(s) for match ${matchId}`);
 
     for (const participant of participants) {
       try {
-        let totalStats: Record<string, number> = {};
-        try {
-          totalStats = JSON.parse(participant.total_stats_json) as Record<string, number>;
-        } catch {
-          logger.warning(`📊 Could not parse total_stats_json for participant ${participant.participant_id}`);
-        }
-
-        const embed = buildStatsEmbed(participant, totalStats, statDefs, matchInfo);
+        const embed = buildStatsEmbed(participant, participant.total_stats_json ?? {}, statDefs, matchInfo);
         await sendDM(this.client, participant.discord_user_id, embed);
 
         // Mark as sent
-        await this.db.run(
-          'UPDATE match_player_stats SET stats_dm_sent = 1 WHERE match_id = ? AND participant_id = ?',
-          [matchId, participant.participant_id]
-        );
+        await markStatsDmSent(pgDb, matchId, participant.participant_id);
 
-        logger.debug(`📊 Stats report DM sent to ${participant.username} (${participant.discord_user_id})`);
+        logger.debug(`Stats report DM sent to ${participant.username} (${participant.discord_user_id})`);
       } catch (error) {
-        logger.error(`📊 Error sending stats report DM to ${participant.username}:`, error);
+        logger.error(`Error sending stats report DM to ${participant.username}:`, error);
         // Continue to next participant — don't abort the whole batch
       }
     }

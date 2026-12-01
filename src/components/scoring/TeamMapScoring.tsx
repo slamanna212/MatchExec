@@ -1,9 +1,7 @@
-'use client'
-
-import { useState, useEffect } from 'react';
+import { useState } from 'react';
 import type { JSX } from 'react';
 import { useHotkeys } from '@mantine/hooks';
-import { Text, Badge, Alert, Loader, Group, Stack, Button, Modal, Tooltip, Divider } from '@mantine/core';
+import { Text, Badge, Alert, Group, Stack, Button, Tooltip, Divider } from '@mantine/core';
 import { IconMap, IconCheck, IconSwords, IconTrophy } from '@tabler/icons-react';
 import { ScorecardUpload } from './ScorecardUpload';
 import type { MatchResult } from '@/shared/types';
@@ -11,6 +9,8 @@ import { logger } from '@/lib/logger/client';
 import { getMapImageUrl, formatMapName } from '@/lib/utils/map-utils';
 import { useMatchGamesData, type MatchGame, type MatchTeam } from './hooks/useMatchGamesData';
 import styles from './MapScoring.module.css';
+import { useStatsCapability } from '@/hooks/useStatsCapability';
+import { ScoringEmptyState, ScoringErrorState, ScoringLoadingState } from './shared/ScoringStates';
 
 interface TeamMapScoringProps {
   matchId: string;
@@ -28,32 +28,6 @@ function teamAccent(index: number): string {
   return `var(--mantine-color-${TEAM_ACCENTS[index % TEAM_ACCENTS.length]}-5)`;
 }
 
-// ── Loading / error / empty states ────────────────────────────────────────────
-
-function LoadingState() {
-  return (
-    <Group justify="center" p="xl">
-      <Loader size="md" />
-      <Text>Loading match maps...</Text>
-    </Group>
-  );
-}
-
-function ErrorState({ error }: { error: string }) {
-  return (
-    <Alert color="red" icon={<IconMap size={16} />}>
-      {error}
-    </Alert>
-  );
-}
-
-function EmptyState() {
-  return (
-    <Alert color="yellow" icon={<IconMap size={16} />}>
-      No maps found for this match. Please check the match configuration.
-    </Alert>
-  );
-}
 
 // ── Team win card ──────────────────────────────────────────────────────────────
 
@@ -235,20 +209,11 @@ export function TeamMapScoring({
   initialGameId,
 }: TeamMapScoringProps): JSX.Element {
   const [error, setError] = useState<string | null>(null);
-  const [hasStatDefs, setHasStatDefs] = useState(false);
+  const { hasStatDefs } = useStatsCapability(gameType);
 
   const [pendingTeamId, setPendingTeamId] = useState<string | null>(null);
-  const [confirmModalOpen, setConfirmModalOpen] = useState(false);
   const [scorecardUploaded, setScorecardUploaded] = useState(false);
 
-  useEffect(() => {
-    fetch(`/api/games/${encodeURIComponent(gameType)}/stats`)
-      .then(r => r.json())
-      .catch(() => [])
-      .then((defs: unknown[]) => {
-        setHasStatDefs(Array.isArray(defs) && defs.length > 0);
-      });
-  }, [gameType]);
 
   const { matchGames, teams, loading, error: fetchError, refetch } = useMatchGamesData(matchId);
 
@@ -305,7 +270,6 @@ export function TeamMapScoring({
     }
     setPendingTeamId(null);
     setScorecardUploaded(false);
-    setConfirmModalOpen(false);
   };
 
   const handleTeamWin = (teamId: string) => {
@@ -320,11 +284,9 @@ export function TeamMapScoring({
     ]) as [string, () => void][]
   );
 
-  if (loading) return <LoadingState />;
-  if (fetchError || error) return <ErrorState error={fetchError || error || ''} />;
-  if (matchGames.length === 0) return <EmptyState />;
-
-  const pendingTeamName = teams.find(t => t.id === pendingTeamId)?.team_name ?? 'Selected team';
+  if (loading) return <ScoringLoadingState />;
+  if (fetchError || error) return <ScoringErrorState error={fetchError || error || ''} />;
+  if (matchGames.length === 0) return <ScoringEmptyState />;
 
   return (
     <div className={styles.container}>
@@ -341,7 +303,7 @@ export function TeamMapScoring({
           scorecardUploaded={scorecardUploaded}
           onScorecardUploaded={() => setScorecardUploaded(true)}
           matchId={matchId}
-          onConfirm={() => setConfirmModalOpen(true)}
+          onConfirm={() => { void handleConfirmResult(); }}
           onDraw={handleDraw}
         />
       ) : (
@@ -349,34 +311,6 @@ export function TeamMapScoring({
           Map not found.
         </Alert>
       )}
-
-      <Modal
-        opened={confirmModalOpen}
-        onClose={() => setConfirmModalOpen(false)}
-        title="Confirm Map Result"
-        size="sm"
-        centered
-      >
-        <Stack gap="lg">
-          <Text>
-            Confirm <Text span fw={700}>{pendingTeamName}</Text> wins{' '}
-            <Text span fw={700}>Map {selectedGame?.round}</Text>? This cannot be undone.
-          </Text>
-          <Group justify="flex-end" gap="sm">
-            <Button variant="outline" onClick={() => setConfirmModalOpen(false)}>
-              Cancel
-            </Button>
-            <Button
-              color="green"
-              leftSection={<IconCheck size={16} />}
-              loading={submitting}
-              onClick={handleConfirmResult}
-            >
-              Confirm Result
-            </Button>
-          </Group>
-        </Stack>
-      </Modal>
     </div>
   );
 }

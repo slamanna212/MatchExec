@@ -3,10 +3,7 @@ import React from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { act } from 'react';
 import { MantineProvider } from '@mantine/core';
-
-vi.mock('next/navigation', () => ({
-  useRouter: () => ({ push: vi.fn() }),
-}));
+import { MemoryRouter } from 'react-router';
 
 vi.mock('@/components/stats/StatsVisualization', () => ({
   StatsVisualization: () => React.createElement('div', { 'data-testid': 'stats-viz' }, 'Stats'),
@@ -35,7 +32,7 @@ function renderWithMantine(element: React.ReactElement): HTMLDivElement {
   act(() => {
     const root = createRoot(container);
     roots.push(root);
-    root.render(<MantineProvider>{element}</MantineProvider>);
+    root.render(<MantineProvider><MemoryRouter>{element}</MemoryRouter></MantineProvider>);
   });
   return container;
 }
@@ -61,7 +58,6 @@ function makeMatch(overrides: Partial<MatchWithGameDetails> = {}): MatchWithGame
   } as MatchWithGameDetails;
 }
 
-const parseTs = () => new Date('2024-01-01T00:00:00Z');
 
 function defaultPanel(overrides: Partial<React.ComponentProps<typeof MatchContentPanel>> = {}) {
   return (
@@ -72,7 +68,6 @@ function defaultPanel(overrides: Partial<React.ComponentProps<typeof MatchConten
       mapDetails={{}}
       mapNotes={{}}
       signupConfig={null}
-      parseDbTimestamp={parseTs}
       formatMapName={id => id}
       {...overrides}
     />

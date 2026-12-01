@@ -1,5 +1,5 @@
 import type { Client } from 'discord.js';
-import { logger } from '../../../src/lib/logger';
+import { logger } from '../../../src/lib/logger/server';
 
 /**
  * Fetches the Discord avatar URL for a given user

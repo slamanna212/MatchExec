@@ -1,7 +1,10 @@
 import { describe, it, expect, vi, beforeAll, beforeEach, afterEach } from 'vitest';
 import { mockDiscordClient, resetDiscordMocks } from '../../mocks/discord';
-import { getTestDb } from '../../utils/test-db';
-import { seedBasicTestData, createMatch } from '../../utils/fixtures';
+import { getPgTestDb, setupPgTestFile } from '../../utils/pg-test-db';
+import { seedBasicTestData, createMatch } from '../../utils/pg-fixtures';
+import { db as pgDb } from '../../../lib/db';
+import { eq } from 'drizzle-orm';
+import { matchParticipants, matches, tournamentTeams, tournaments } from '../../../lib/db/schema';
 
 vi.mock('../../../src/lib/logger/server', () => ({
   logger: { debug: vi.fn(), info: vi.fn(), warning: vi.fn(), error: vi.fn(), critical: vi.fn() },
@@ -88,11 +91,11 @@ vi.mock('../../../lib/signup-forms', () => ({
  
 let InteractionHandler: any;
 
+setupPgTestFile();
+
 describe('InteractionHandler — Extended', () => {
    
   let handler: any;
-   
-  let db: any;
    
   let game: any;
    
@@ -107,13 +110,12 @@ describe('InteractionHandler — Extended', () => {
 
   beforeEach(async () => {
     resetDiscordMocks();
-    db = getTestDb();
     const testData = await seedBasicTestData();
     game = testData.game;
     mode = testData.mode;
 
     const clientWithWs = { ...mockDiscordClient, ws: { ping: 5 } };
-    handler = new InteractionHandler(clientWithWs, db, mockSettings, vi.fn().mockResolvedValue(undefined));
+    handler = new InteractionHandler(clientWithWs, mockSettings, vi.fn().mockResolvedValue(undefined));
   });
 
   afterEach(() => {
@@ -140,9 +142,9 @@ describe('InteractionHandler — Extended', () => {
   describe('handleSlashCommand — /matches extended', () => {
     it('only shows gather/assign/battle matches (not completed)', async () => {
       const m1 = await createMatch(game.id, mode.id);
-      await db.run(`UPDATE matches SET status='complete' WHERE id=?`, [m1.id]);
+      await getPgTestDb().update(matches).set({ status: 'complete' }).where(eq(matches.id, m1.id));
       const m2 = await createMatch(game.id, mode.id);
-      await db.run(`UPDATE matches SET status='gather' WHERE id=?`, [m2.id]);
+      await getPgTestDb().update(matches).set({ status: 'gather' }).where(eq(matches.id, m2.id));
 
       const interaction = makeInteraction({ commandName: 'matches' });
       await handler.handleSlashCommand(interaction);
@@ -157,7 +159,7 @@ describe('InteractionHandler — Extended', () => {
 
     it('replies ephemerally with no-matches message when all matches are completed', async () => {
       const m = await createMatch(game.id, mode.id);
-      await db.run(`UPDATE matches SET status='complete' WHERE id=?`, [m.id]);
+      await getPgTestDb().update(matches).set({ status: 'complete' }).where(eq(matches.id, m.id));
 
       const interaction = makeInteraction({ commandName: 'matches' });
       await handler.handleSlashCommand(interaction);
@@ -216,11 +218,7 @@ describe('InteractionHandler — Extended', () => {
     it('replies with already-signed-up when user is already a participant', async () => {
       const match = await createMatch(game.id, mode.id);
       // Insert a participant with the same user ID that makeInteraction() uses ('u-ext')
-      await db.run(
-        `INSERT INTO match_participants (id, match_id, user_id, username, discord_user_id)
-         VALUES ('already-p1', ?, 'u-ext', 'ExtUser', 'u-ext')`,
-        [match.id]
-      );
+      await getPgTestDb().insert(matchParticipants).values({ id: 'already-p1', match_id: match.id, user_id: 'u-ext', username: 'ExtUser', discord_user_id: 'u-ext' });
 
       const interaction = makeInteraction({ customId: `signup_${match.id}` });
       await handler.handleButtonInteraction(interaction);
@@ -264,11 +262,7 @@ describe('InteractionHandler — Extended', () => {
     });
 
     it('replies with not-found when team does not exist', async () => {
-      await db.run(
-        `INSERT INTO tournaments (id, name, game_id, game_mode_id, status, format, rounds_per_match)
-         VALUES ('tu-ext1', 'ExtTourney', ?, ?, 'gather', 'single-elimination', 3)`,
-        [game.id, mode.id]
-      );
+      await pgDb.insert(tournaments).values({ id: 'tu-ext1', name: 'ExtTourney', game_id: game.id, game_mode_id: mode.id, status: 'gather', format: 'single-elimination', rounds_per_match: 3 });
 
       const interaction = makeInteraction({
         customId: 'team_select_tu-ext1',
@@ -284,15 +278,8 @@ describe('InteractionHandler — Extended', () => {
     });
 
     it('shows modal when tournament and team both exist', async () => {
-      await db.run(
-        `INSERT INTO tournaments (id, name, game_id, game_mode_id, status, format, rounds_per_match)
-         VALUES ('tu-ext2', 'ExtTourney2', ?, ?, 'gather', 'single-elimination', 3)`,
-        [game.id, mode.id]
-      );
-      await db.run(
-        `INSERT INTO tournament_teams (id, tournament_id, team_name)
-         VALUES ('tt-ext2', 'tu-ext2', 'ExtTeam')`,
-      );
+      await pgDb.insert(tournaments).values({ id: 'tu-ext2', name: 'ExtTourney2', game_id: game.id, game_mode_id: mode.id, status: 'gather', format: 'single-elimination', rounds_per_match: 3 });
+      await pgDb.insert(tournamentTeams).values({ id: 'tt-ext2', tournament_id: 'tu-ext2', team_name: 'ExtTeam' });
 
       const interaction = makeInteraction({
         customId: 'team_select_tu-ext2',

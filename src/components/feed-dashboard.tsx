@@ -1,8 +1,6 @@
-'use client';
-
 import { useState, useEffect, useCallback, useRef, useMemo } from 'react';
 import type { JSX } from 'react';
-import { useRouter } from 'next/navigation';
+import { useNavigate } from 'react-router';
 import {
   Stack,
   Group,
@@ -25,6 +23,8 @@ import {
   Box,
 } from '@mantine/core';
 import { DatePicker } from '@mantine/dates';
+// Date picker styles load with the components that use them (not in the entry bundle)
+import '@mantine/dates/styles.css';
 import {
   IconSwords,
   IconTrophy,
@@ -43,13 +43,20 @@ import {
   IconCalendar,
   IconUsersGroup,
   IconDownload,
+  IconDatabaseExport,
+  IconCalendarEvent,
+  IconFlag,
+  IconCrown,
 } from '@tabler/icons-react';
 import { logger } from '@/lib/logger/client';
 import { notificationHelper } from '@/lib/notifications';
 import type { FeedEvent, FeedResponse } from '@/shared/types';
-import classes from './gradient-segmented-control.module.css';
 import { PageHeader } from './PageHeader';
 import { PageLayout } from './PageLayout';
+import { usePolling } from '@/hooks/usePolling';
+import { formatMonthDay, formatRelativeTime } from '@/lib/format-date';
+import { apiConditional, apiGet } from '@/lib/api';
+import { createConditionalFetch } from '@/lib/conditional-fetch';
 
 // ─── Priority config ──────────────────────────────────────────────────────────
 
@@ -76,39 +83,36 @@ const EVENT_ICONS: Record<string, { icon: React.ComponentType<{ size: number }>,
   tournament_completed:     { icon: IconCheck,      color: 'green'   },
   match_cancelled:          { icon: IconX,          color: 'red'     },
   tournament_cancelled:     { icon: IconX,          color: 'red'     },
+  series_created:           { icon: IconCalendarEvent, color: 'violet' },
+  series_phase_changed:     { icon: IconRefresh,    color: 'blue'    },
+  series_started:           { icon: IconPlayerPlay, color: 'green'   },
+  series_stage_completed:   { icon: IconFlag,       color: 'teal'    },
+  series_completed:         { icon: IconCrown,      color: 'green'   },
+  series_cancelled:         { icon: IconX,          color: 'red'     },
   ai_error:                 { icon: IconBrain,      color: 'orange'  },
   health_alert:             { icon: IconHeartbeat,  color: 'red'     },
   update_available:         { icon: IconDownload,   color: 'orange'  },
+  backup_failed:            { icon: IconDatabaseExport, color: 'red' },
 };
 
 // ─── Utilities ────────────────────────────────────────────────────────────────
 
-function parseDbTimestamp(ts: string): Date {
-  return ts.includes('Z') || /[+-]\d{2}:?\d{2}$/.test(ts)
-    ? new Date(ts)
-    : new Date(`${ts}Z`);
-}
 
-function formatDateShort(date: Date | string | null): string {
-  if (!date) return '?';
-  const d = date instanceof Date ? date : new Date(date);
-  return d.toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
-}
+// ─── FeedItem (enter animation wrapper) ───────────────────────────────────────
 
-function formatRelativeTime(timestamp: string): string {
-  const diff = Date.now() - parseDbTimestamp(timestamp).getTime();
-  const mins = Math.floor(diff / 60_000);
-  if (mins < 1)  return 'just now';
-  if (mins < 60) return `${mins}m ago`;
-  const hrs = Math.floor(mins / 60);
-  if (hrs < 24)  return `${hrs}h ago`;
-  return `${Math.floor(hrs / 24)}d ago`;
+function FeedItem({ isNew, children }: { isNew: boolean; children: React.ReactNode }) {
+  // Always render the wrapper so the card is not remounted when the animation class is removed.
+  return (
+    <div className={isNew ? 'feed-item-enter' : undefined}>
+      <div className={isNew ? 'feed-item-enter-inner' : undefined}>{children}</div>
+    </div>
+  );
 }
 
 // ─── FeedEventCard ────────────────────────────────────────────────────────────
 
 function FeedEventCard({ event }: { event: FeedEvent }) {
-  const router = useRouter();
+  const navigate = useNavigate();
   const { colorScheme } = useMantineColorScheme();
   const isDark = colorScheme === 'dark';
 
@@ -127,6 +131,8 @@ function FeedEventCard({ event }: { event: FeedEvent }) {
     ? `/matches/${event.match_id}`
     : event.tournament_id
     ? `/tournaments/${event.tournament_id}`
+    : event.series_id
+    ? `/series/${event.series_id}`
     : null;
 
   return (
@@ -191,7 +197,7 @@ function FeedEventCard({ event }: { event: FeedEvent }) {
                 const dest = matchGameId
                   ? `/matches/${event.match_id}/stats/${matchGameId}`
                   : `/matches/${event.match_id}/stats`;
-                router.push(dest);
+                navigate(dest);
               }}
               className="feed-assign-players-btn"
             >
@@ -204,7 +210,7 @@ function FeedEventCard({ event }: { event: FeedEvent }) {
               size="xs"
               variant="filled"
               color="violet"
-              onClick={() => router.push(navigateTo)}
+              onClick={() => navigate(navigateTo)}
             >
               View
             </Button>
@@ -328,8 +334,10 @@ export function FeedDashboard(): JSX.Element {
   const [displayLimit, setDisplayLimit] = useState(10);
   const [dateRange, setDateRange] = useState<[Date | null, Date | null]>([null, null]);
   const [detectedPlatform, setDetectedPlatform] = useState<string | null>(null);
-  const etagRef = useRef<string | null>(null);
+  const [cfetch] = useState(createConditionalFetch);
   const seenHealthAlertIds = useRef<Set<string>>(new Set());
+  const knownIdsRef = useRef<Set<string> | null>(null);
+  const [newIds, setNewIds] = useState<Set<string>>(new Set());
 
   const fetchEvents = useCallback(async (silent = false, limit = displayLimit, range = dateRange) => {
     try {
@@ -341,40 +349,40 @@ export function FeedDashboard(): JSX.Element {
         params.set('date_to', endOfDay.toISOString());
       }
 
-      const headers: Record<string, string> = {};
       const hasRange = !!(range[0] || range[1]);
-      if (silent && !hasRange && etagRef.current) headers['If-None-Match'] = etagRef.current;
+      // Silent polls of the unfiltered feed revalidate with If-None-Match (304 = unchanged).
+      const data = await apiConditional<FeedResponse>(cfetch, `/api/feed?${params}`, silent && !hasRange);
+      if (!data) return;
+      const known = knownIdsRef.current;
+      if (silent && known) {
+        const fresh = data.events.filter(e => !known.has(e.id)).map(e => e.id);
+        if (fresh.length > 0) {
+          setNewIds(new Set(fresh));
+          setTimeout(() => setNewIds(new Set()), 1500);
+        }
+      }
+      knownIdsRef.current = new Set(data.events.map(e => e.id));
+      setEvents(data.events);
+      setTotal(data.total);
 
-      const res = await fetch(`/api/feed?${params}`, { headers });
-      if (res.status === 304) return;
-
-      const newEtag = res.headers.get('etag');
-      if (newEtag) etagRef.current = newEtag;
-
-      if (res.ok) {
-        const data: FeedResponse = await res.json();
-        setEvents(data.events);
-        setTotal(data.total);
-
-        // Show toast for new health alerts detected on background polls
-        if (silent) {
-          for (const event of data.events) {
-            if (event.event_type === 'health_alert' && !seenHealthAlertIds.current.has(event.id)) {
-              seenHealthAlertIds.current.add(event.id);
-              notificationHelper.error({
-                title: event.title,
-                message: event.description ?? 'A system health alert was triggered.',
-                autoClose: false,
-                id: `health_alert_${event.id}`,
-              });
-            }
+      // Show toast for new health alerts detected on background polls
+      if (silent) {
+        for (const event of data.events) {
+          if (event.event_type === 'health_alert' && !seenHealthAlertIds.current.has(event.id)) {
+            seenHealthAlertIds.current.add(event.id);
+            notificationHelper.error({
+              title: event.title,
+              message: event.description ?? 'A system health alert was triggered.',
+              autoClose: false,
+              id: `health_alert_${event.id}`,
+            });
           }
-        } else {
-          // On initial load, seed seen IDs without toasting
-          for (const event of data.events) {
-            if (event.event_type === 'health_alert') {
-              seenHealthAlertIds.current.add(event.id);
-            }
+        }
+      } else {
+        // On initial load, seed seen IDs without toasting
+        for (const event of data.events) {
+          if (event.event_type === 'health_alert') {
+            seenHealthAlertIds.current.add(event.id);
           }
         }
       }
@@ -387,14 +395,10 @@ export function FeedDashboard(): JSX.Element {
 
   useEffect(() => { fetchEvents(); }, [fetchEvents]);
 
-  useEffect(() => {
-    const id = setInterval(() => fetchEvents(true), 15_000);
-    return () => clearInterval(id);
-  }, [fetchEvents]);
+  usePolling(() => fetchEvents(true), 15_000);
 
   useEffect(() => {
-    fetch('/api/version')
-      .then(r => r.ok ? r.json() : null)
+    apiGet<{ platform?: string | null }>('/api/version')
       .then(data => { if (data?.platform) setDetectedPlatform(data.platform); })
       .catch(() => {});
   }, []);
@@ -404,6 +408,7 @@ export function FeedDashboard(): JSX.Element {
       case 'high':        return events.filter(e => e.priority <= 2);
       case 'matches':     return events.filter(e => !!e.match_id);
       case 'tournaments': return events.filter(e => !!e.tournament_id);
+      case 'series':      return events.filter(e => !!e.series_id);
       default:            return events;
     }
   }, [events, filter]);
@@ -418,6 +423,28 @@ export function FeedDashboard(): JSX.Element {
       <style>{`
         .feed-assign-players-btn {
           animation: feedScorePulse 2.4s ease-in-out infinite;
+        }
+        .feed-item-enter {
+          display: grid;
+          animation: feedItemExpand 0.4s ease-out;
+        }
+        .feed-item-enter-inner {
+          min-height: 0;
+          overflow: hidden;
+          animation: feedItemIn 0.5s ease-out;
+          border-radius: var(--mantine-radius-md);
+        }
+        @keyframes feedItemExpand {
+          from { grid-template-rows: 0fr; }
+          to   { grid-template-rows: 1fr; }
+        }
+        @keyframes feedItemIn {
+          0%   { opacity: 0; transform: translateY(-12px); box-shadow: 0 0 0 2px rgba(124, 58, 237, 0.6); }
+          60%  { box-shadow: 0 0 0 2px rgba(124, 58, 237, 0.6); }
+          100% { opacity: 1; transform: none; box-shadow: 0 0 0 2px rgba(124, 58, 237, 0); }
+        }
+        @media (prefers-reduced-motion: reduce) {
+          .feed-item-enter, .feed-item-enter-inner { animation: none; }
         }
         @keyframes feedScorePulse {
           0%, 100% { box-shadow: 0 0 0 0 rgba(234, 88, 12, 0.5); }
@@ -454,7 +481,6 @@ export function FeedDashboard(): JSX.Element {
                         onClick={() => {
                           setDateRange([null, null]);
                           setDisplayLimit(10);
-                          etagRef.current = null;
                         }}
                         aria-label="Clear date range"
                       >
@@ -462,7 +488,7 @@ export function FeedDashboard(): JSX.Element {
                       </ActionIcon>
                     }
                   >
-                    {formatDateShort(dateRange[0])} – {formatDateShort(dateRange[1])}
+                    {formatMonthDay(dateRange[0], '?')} – {formatMonthDay(dateRange[1], '?')}
                   </Badge>
                 )}
 
@@ -500,7 +526,6 @@ export function FeedDashboard(): JSX.Element {
                         // eslint-disable-next-line @typescript-eslint/no-explicit-any
                         setDateRange(val as any);
                         setDisplayLimit(10);
-                        etagRef.current = null;
                       }}
                       maxDate={new Date()}
                     />
@@ -513,16 +538,15 @@ export function FeedDashboard(): JSX.Element {
           {/* Filter */}
           <Group justify="center">
             <SegmentedControl
-              radius="xl"
               size="sm"
               value={filter}
               onChange={setFilter}
-              classNames={classes}
               data={[
                 { value: 'all',         label: 'All'           },
                 { value: 'high',        label: 'High Priority' },
                 { value: 'matches',     label: 'Matches'       },
                 { value: 'tournaments', label: 'Tournaments'   },
+                { value: 'series',      label: 'Series'        },
               ]}
             />
           </Group>
@@ -555,7 +579,7 @@ export function FeedDashboard(): JSX.Element {
                     Requires Attention
                   </Text>
                 </Group>
-                {critical.map(e => <FeedEventCard key={e.id} event={e} />)}
+                {critical.map(e => <FeedItem key={e.id} isNew={newIds.has(e.id)}><FeedEventCard event={e} /></FeedItem>)}
                 {regular.length > 0 && <Divider my={4} />}
               </>
             )}
@@ -575,7 +599,7 @@ export function FeedDashboard(): JSX.Element {
                     Scorecard Player Assignment
                   </Text>
                 </Group>
-                {playerMatchingRequired.map(e => <FeedEventCard key={e.id} event={e} />)}
+                {playerMatchingRequired.map(e => <FeedItem key={e.id} isNew={newIds.has(e.id)}><FeedEventCard event={e} /></FeedItem>)}
                 {(regular.length > 0 || updateEvents.length > 0) && <Divider my={4} />}
               </>
             )}
@@ -589,13 +613,13 @@ export function FeedDashboard(): JSX.Element {
                     Update Available
                   </Text>
                 </Group>
-                {updateEvents.map(e => <UpdateAvailableCard key={e.id} event={e} platform={detectedPlatform} />)}
+                {updateEvents.map(e => <FeedItem key={e.id} isNew={newIds.has(e.id)}><UpdateAvailableCard event={e} platform={detectedPlatform} /></FeedItem>)}
                 {regular.length > 0 && <Divider my={4} />}
               </>
             )}
 
             {/* Main list */}
-            {regular.map(e => <FeedEventCard key={e.id} event={e} />)}
+            {regular.map(e => <FeedItem key={e.id} isNew={newIds.has(e.id)}><FeedEventCard event={e} /></FeedItem>)}
 
             {/* Empty state */}
             {filtered.length === 0 && (

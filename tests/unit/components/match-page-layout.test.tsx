@@ -3,10 +3,7 @@ import React from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { act } from 'react';
 import { MantineProvider } from '@mantine/core';
-
-vi.mock('next/navigation', () => ({
-  useRouter: () => ({ push: vi.fn() }),
-}));
+import { MemoryRouter } from 'react-router';
 
 vi.mock('@mantine/modals', () => ({
   modals: { openConfirmModal: vi.fn() },
@@ -35,7 +32,7 @@ function renderWithMantine(element: React.ReactElement): HTMLDivElement {
   act(() => {
     const root = createRoot(container);
     roots.push(root);
-    root.render(<MantineProvider>{element}</MantineProvider>);
+    root.render(<MantineProvider><MemoryRouter>{element}</MemoryRouter></MantineProvider>);
   });
   return container;
 }
@@ -55,8 +52,8 @@ const BASE_MATCH = {
   updated_at: '2024-01-01T00:00:00Z',
   rules: 'competitive',
   rounds: 3,
-  player_notifications: 1,
-  stats_enabled: 0,
+  player_notifications: true,
+  stats_enabled: false,
   maps: ['hanamura'],
   map_codes_supported: false,
 };
@@ -65,7 +62,6 @@ function makeMatch(overrides = {}) {
   return { ...BASE_MATCH, ...overrides };
 }
 
-const parseTs = () => new Date('2024-01-01T00:00:00Z');
 
 function defaultProps(overrides = {}) {
   return {
@@ -75,7 +71,6 @@ function defaultProps(overrides = {}) {
     mapDetails: {},
     mapNotes: {},
     signupConfig: null,
-    parseDbTimestamp: parseTs,
     formatMapName: (id: string) => id,
     ...overrides,
   };

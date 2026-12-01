@@ -1,5 +1,6 @@
 import type { MatchFormData, SelectedMapCard } from './useMatchForm';
 import { logger } from '@/lib/logger/client';
+import { apiPost } from '@/lib/api';
 
 /**
  * Builds match payload from form data
@@ -40,11 +41,7 @@ export async function saveMapNotes(matchId: string, selectedMaps: SelectedMapCar
 
   try {
     for (const mapNote of mapNotesToSave) {
-      await fetch(`/api/matches/${matchId}/map-notes`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(mapNote),
-      });
+      await apiPost(`/api/matches/${matchId}/map-notes`, mapNote, 'Failed to save map note');
     }
   } catch (error) {
     logger.error('Error saving map notes:', error);
@@ -57,19 +54,9 @@ export async function saveMapNotes(matchId: string, selectedMaps: SelectedMapCar
  */
 export async function startMatchSignups(matchId: string): Promise<boolean> {
   try {
-    const response = await fetch(`/api/matches/${matchId}/transition`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ newStatus: 'gather' }),
-    });
-
-    if (response.ok) {
-      logger.info(`✅ Match created and moved to gather stage`);
-      return true;
-    }
-
-    logger.warning('Match created but failed to start signups automatically');
-    return false;
+    await apiPost(`/api/matches/${matchId}/transition`, { newStatus: 'gather' });
+    logger.info(`Match created and moved to gather stage`);
+    return true;
   } catch (error) {
     logger.error('Error transitioning match to gather stage:', error);
     return false;

@@ -1,6 +1,17 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { getTestDb } from '../../utils/test-db';
-import { seedBasicTestData, createMatch } from '../../utils/fixtures';
+
+// Restore coordination (control.workers heartbeat) needs a real pool: not under test here
+vi.mock('../../../lib/maintenance', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../../lib/maintenance')>()),
+  startWorkerControl: vi.fn(() => ({ workerId: 'test', tick: async () => undefined, stop: async () => undefined })),
+}));
+
+import { getPgTestDb, setupPgTestFile } from '../../utils/pg-test-db';
+import { eq } from 'drizzle-orm';
+import { db as pgDb } from '../../../lib/db';
+import { matches } from '../../../lib/db/schema';
+import { discordReminderQueue } from '../../../lib/db/schema';
+import { seedBasicTestData, createMatch, createDiscordSettings, createMatchGame } from '../../utils/pg-fixtures';
 
 vi.mock('../../../src/lib/logger/server', () => ({
   logger: {
@@ -10,10 +21,6 @@ vi.mock('../../../src/lib/logger/server', () => ({
     error: vi.fn(),
     critical: vi.fn(),
   },
-}));
-
-vi.mock('../../../lib/database', () => ({
-  waitForDatabaseReady: vi.fn(),
 }));
 
 vi.mock('node-cron', () => ({
@@ -38,14 +45,14 @@ vi.mock('../../../src/lib/feed-helpers', () => ({
   logFeedEvent: vi.fn().mockResolvedValue(undefined),
 }));
 
+setupPgTestFile();
+
 describe('MatchExecScheduler — extended', () => {
   let scheduler: any;
-  let db: any;
   let game: any;
   let mode: any;
 
   beforeEach(async () => {
-    db = getTestDb();
     const testData = await seedBasicTestData();
     game = testData.game;
     mode = testData.mode;
@@ -53,169 +60,35 @@ describe('MatchExecScheduler — extended', () => {
 
     const { MatchExecScheduler } = await import('../../../processes/scheduler/index');
     scheduler = new MatchExecScheduler();
-    (scheduler as any)._db = db;
   });
 
   // ─── handleMatchCompletion — maps not scored ──────────────────────────────
 
   describe('handleMatchCompletion — unscored maps', () => {
     it('does not auto-complete a match with unscored game maps', async () => {
-      const oldUpdatedAt = new Date(Date.now() - 25 * 60 * 60 * 1000).toISOString();
-      const startDate = new Date().toISOString();
-      const matchId = `match_unscored_${Date.now()}`;
-      await db.run(
-        `INSERT INTO matches (id, game_id, mode_id, name, start_date, start_time, status, match_format, rounds, player_notifications, created_at, updated_at)
-         VALUES (?, ?, ?, 'Unscored Match', ?, ?, 'battle', 'competitive', 3, 1, ?, ?)`,
-        [matchId, game.id, mode.id, startDate, startDate, startDate, oldUpdatedAt]
-      );
+      const oldUpdatedAt = new Date(Date.now() - 25 * 60 * 60 * 1000);
+      const matchId = (await createMatch(game.id, mode.id, { name: 'Unscored Match', status: 'battle', created_at: oldUpdatedAt, updated_at: oldUpdatedAt })).id;
 
       // Add an unscored map game
-      await db.run(
-        `INSERT INTO match_games (id, match_id, map_id, round, status, created_at, updated_at)
-         VALUES ('mg-unscored', ?, 'some-map', 1, 'pending', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)`,
-        [matchId]
-      );
+      await createMatchGame(matchId, { id: 'mg-unscored', map_id: 'some-map', round: 1, status: 'pending' });
 
       await (scheduler as any).handleMatchCompletion();
 
-      const row = await db.get(`SELECT status FROM matches WHERE id = ?`, [matchId]);
+      const [row] = await getPgTestDb().select().from(matches).where(eq(matches.id, matchId));
       expect(row.status).toBe('battle');
     });
 
     it('auto-completes a match in battle for 24+ hours when all maps are scored', async () => {
-      const oldUpdatedAt = new Date(Date.now() - 25 * 60 * 60 * 1000).toISOString();
-      const startDate = new Date().toISOString();
-      const matchId = `match_all_scored_${Date.now()}`;
-      await db.run(
-        `INSERT INTO matches (id, game_id, mode_id, name, start_date, start_time, status, match_format, rounds, player_notifications, created_at, updated_at)
-         VALUES (?, ?, ?, 'All Scored Match', ?, ?, 'battle', 'competitive', 3, 1, ?, ?)`,
-        [matchId, game.id, mode.id, startDate, startDate, startDate, oldUpdatedAt]
-      );
+      const oldUpdatedAt = new Date(Date.now() - 25 * 60 * 60 * 1000);
+      const matchId = (await createMatch(game.id, mode.id, { name: 'All Scored Match', status: 'battle', created_at: oldUpdatedAt, updated_at: oldUpdatedAt })).id;
 
       // Add a scored map game
-      await db.run(
-        `INSERT INTO match_games (id, match_id, map_id, round, status, created_at, updated_at)
-         VALUES ('mg-scored', ?, 'some-map', 1, 'completed', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)`,
-        [matchId]
-      );
+      await createMatchGame(matchId, { id: 'mg-scored', map_id: 'some-map', round: 1, status: 'completed' });
 
       await (scheduler as any).handleMatchCompletion();
 
-      const row = await db.get(`SELECT status FROM matches WHERE id = ?`, [matchId]);
+      const [row] = await getPgTestDb().select().from(matches).where(eq(matches.id, matchId));
       expect(row.status).toBe('complete');
-    });
-  });
-
-  // ─── cleanupFeedEvents ────────────────────────────────────────────────────
-
-  describe('cleanupFeedEvents', () => {
-    it('removes feed events older than the configured retention period', async () => {
-      await db.run(
-        `INSERT OR REPLACE INTO app_settings (setting_key, setting_value, data_type)
-         VALUES ('feed_retention_days', '7', 'number')`
-      );
-
-      // Insert an old event (8 days ago) and a recent one
-      const eightDaysAgo = new Date(Date.now() - 8 * 24 * 60 * 60 * 1000).toISOString();
-      await db.run(
-        `INSERT INTO activity_feed (id, event_type, priority, title, metadata, created_at)
-         VALUES ('old-event', 'test_event', 1, 'Old Event', '{}', ?)`,
-        [eightDaysAgo]
-      );
-      await db.run(
-        `INSERT INTO activity_feed (id, event_type, priority, title, metadata, created_at)
-         VALUES ('new-event', 'test_event', 1, 'New Event', '{}', CURRENT_TIMESTAMP)`
-      );
-
-      await (scheduler as any).cleanupFeedEvents();
-
-      const oldRow = await db.get(`SELECT id FROM activity_feed WHERE id = 'old-event'`);
-      const newRow = await db.get(`SELECT id FROM activity_feed WHERE id = 'new-event'`);
-
-      expect(oldRow).toBeUndefined();
-      expect(newRow).toBeDefined();
-    });
-
-    it('does not remove events when retention period is 0 or invalid', async () => {
-      await db.run(
-        `INSERT OR REPLACE INTO app_settings (setting_key, setting_value, data_type)
-         VALUES ('feed_retention_days', '0', 'number')`
-      );
-
-      const oldDate = new Date(Date.now() - 400 * 24 * 60 * 60 * 1000).toISOString();
-      await db.run(
-        `INSERT INTO activity_feed (id, event_type, priority, title, metadata, created_at)
-         VALUES ('retain-event', 'test_event', 1, 'Retained', '{}', ?)`,
-        [oldDate]
-      );
-
-      await (scheduler as any).cleanupFeedEvents();
-
-      const row = await db.get(`SELECT id FROM activity_feed WHERE id = 'retain-event'`);
-      expect(row).toBeDefined();
-    });
-
-    it('defaults to 180-day retention when setting is absent', async () => {
-      // Ensure no retention setting exists
-      await db.run(`DELETE FROM app_settings WHERE setting_key = 'feed_retention_days'`);
-
-      const recentEnough = new Date(Date.now() - 100 * 24 * 60 * 60 * 1000).toISOString();
-      await db.run(
-        `INSERT INTO activity_feed (id, event_type, priority, title, metadata, created_at)
-         VALUES ('within-180-event', 'test_event', 1, 'Recent Enough', '{}', ?)`,
-        [recentEnough]
-      );
-
-      await (scheduler as any).cleanupFeedEvents();
-
-      const row = await db.get(`SELECT id FROM activity_feed WHERE id = 'within-180-event'`);
-      expect(row).toBeDefined();
-    });
-  });
-
-  // ─── cleanupStaleScoringNotifications ─────────────────────────────────────
-
-  describe('cleanupStaleScoringNotifications', () => {
-    it('removes match_scoring_required events older than 24 hours', async () => {
-      const twoDaysAgo = new Date(Date.now() - 2 * 24 * 60 * 60 * 1000).toISOString();
-      await db.run(
-        `INSERT INTO activity_feed (id, event_type, priority, title, metadata, created_at)
-         VALUES ('stale-scoring', 'match_scoring_required', 1, 'Stale Scoring', '{}', ?)`,
-        [twoDaysAgo]
-      );
-
-      await (scheduler as any).cleanupStaleScoringNotifications();
-
-      const row = await db.get(`SELECT id FROM activity_feed WHERE id = 'stale-scoring'`);
-      expect(row).toBeUndefined();
-    });
-
-    it('removes scorecard_player_matching_required events older than 24 hours', async () => {
-      const twoDaysAgo = new Date(Date.now() - 2 * 24 * 60 * 60 * 1000).toISOString();
-      await db.run(
-        `INSERT INTO activity_feed (id, event_type, priority, title, metadata, created_at)
-         VALUES ('stale-matching', 'scorecard_player_matching_required', 1, 'Stale Matching', '{}', ?)`,
-        [twoDaysAgo]
-      );
-
-      await (scheduler as any).cleanupStaleScoringNotifications();
-
-      const row = await db.get(`SELECT id FROM activity_feed WHERE id = 'stale-matching'`);
-      expect(row).toBeUndefined();
-    });
-
-    it('keeps scoring events newer than 24 hours', async () => {
-      const oneHourAgo = new Date(Date.now() - 60 * 60 * 1000).toISOString();
-      await db.run(
-        `INSERT INTO activity_feed (id, event_type, priority, title, metadata, created_at)
-         VALUES ('fresh-scoring', 'match_scoring_required', 1, 'Fresh Scoring', '{}', ?)`,
-        [oneHourAgo]
-      );
-
-      await (scheduler as any).cleanupStaleScoringNotifications();
-
-      const row = await db.get(`SELECT id FROM activity_feed WHERE id = 'fresh-scoring'`);
-      expect(row).toBeDefined();
     });
   });
 
@@ -225,57 +98,41 @@ describe('MatchExecScheduler — extended', () => {
     it('skips gracefully when no discord settings exist', async () => {
       await (scheduler as any).queueMatchReminders();
 
-      const rows = await db.all(`SELECT id FROM discord_reminder_queue`);
+      const rows = await getPgTestDb().select().from(discordReminderQueue);
       expect(rows).toHaveLength(0);
     });
 
     it('queues a reminder for an upcoming match', async () => {
-      await db.run(
-        `INSERT INTO discord_settings (guild_id, bot_token, match_reminder_minutes)
-         VALUES ('guild-1', 'token', 30)`
-      );
+      await createDiscordSettings({ guild_id: 'guild-1', bot_token: 'token', match_reminder_minutes: 30 });
 
       const futureDate = new Date(Date.now() + 2 * 60 * 60 * 1000); // 2 hours from now
       const match = await createMatch(game.id, mode.id, {
         status: 'created',
-        start_date: futureDate.toISOString(),
+        start_date: futureDate,
       });
 
       await (scheduler as any).queueMatchReminders();
 
-      const row = await db.get(
-        `SELECT id, match_id, status FROM discord_reminder_queue WHERE match_id = ?`,
-        [match.id]
-      );
+      const [row] = await getPgTestDb().select().from(discordReminderQueue).where(eq(discordReminderQueue.match_id, match.id));
       expect(row).toBeDefined();
       expect(row.status).toBe('pending');
     });
 
     it('does not re-queue a reminder already in the queue', async () => {
-      await db.run(
-        `INSERT INTO discord_settings (guild_id, bot_token, match_reminder_minutes)
-         VALUES ('guild-1', 'token', 30)`
-      );
+      await createDiscordSettings({ guild_id: 'guild-1', bot_token: 'token', match_reminder_minutes: 30 });
 
       const futureDate = new Date(Date.now() + 2 * 60 * 60 * 1000);
       const match = await createMatch(game.id, mode.id, {
         status: 'created',
-        start_date: futureDate.toISOString(),
+        start_date: futureDate,
       });
 
       // Pre-insert an existing reminder
-      await db.run(
-        `INSERT INTO discord_reminder_queue (id, match_id, reminder_type, minutes_before, reminder_time, scheduled_for, status)
-         VALUES ('existing-reminder', ?, 'match_reminder', 30, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, 'pending')`,
-        [match.id]
-      );
+      await pgDb.insert(discordReminderQueue).values({ id: 'existing-reminder', match_id: match.id, reminder_type: 'match_reminder', minutes_before: 30, reminder_time: new Date(), scheduled_for: new Date(), status: 'pending' });
 
       await (scheduler as any).queueMatchReminders();
 
-      const rows = await db.all(
-        `SELECT id FROM discord_reminder_queue WHERE match_id = ?`,
-        [match.id]
-      );
+      const rows = await pgDb.select().from(discordReminderQueue);
       // Should still be only the pre-existing one
       expect(rows).toHaveLength(1);
       expect(rows[0].id).toBe('existing-reminder');

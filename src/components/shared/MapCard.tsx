@@ -5,7 +5,8 @@ import type { JSX } from 'react';
 
 import { Card, Stack, Group, Badge, Text, Box } from '@mantine/core';
 import { IconMap, IconCheck, IconClock, IconTrophy } from '@tabler/icons-react';
-import { getMapImageUrl, formatMapName, getStatusColor } from '@/lib/utils/map-utils';
+import { getMapImageUrl, formatMapName } from '@/lib/utils/map-utils';
+import { statusColor as statusColorOf } from '@/lib/status-meta';
 
 export interface MapCardProps {
   mapId: string;
@@ -24,9 +25,9 @@ export interface MapCardProps {
 export function getStatusIcon(status: string) {
   switch (status) {
     case 'completed':
-      return <IconCheck size={16} color="var(--mantine-color-green-6)" />;
+      return <IconCheck size={16} color={`var(--mantine-color-${statusColorOf('completed')}-6)`} />;
     case 'ongoing':
-      return <IconClock size={16} color="var(--mantine-color-blue-6)" />;
+      return <IconClock size={16} color={`var(--mantine-color-${statusColorOf('ongoing')}-6)`} />;
     case 'created':
       return <IconMap size={16} color="var(--mantine-color-gray-6)" />;
     default:
@@ -101,7 +102,7 @@ export function MapCard({
   showWinner = false
 }: MapCardProps): JSX.Element {
   const finalImageUrl = imageUrl || getMapImageUrl(gameType, mapId);
-  const statusColor = getStatusColor(status);
+  const statusColor = statusColorOf(status);
   const cardStyle = getCardStyle(disabled, onClick, selected, statusColor, finalImageUrl);
 
   return (
