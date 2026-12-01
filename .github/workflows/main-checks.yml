@@ -39,7 +39,7 @@ jobs:
 
   postgres-test:
     name: Postgres 18 Tests
-    runs-on: ${{ contains(fromJSON('["slamanna212", "dependabot[bot]"]'), github.actor) && 'rapture-matchexec' || 'ubuntu-latest' }}
+    runs-on: ${{ github.actor == 'slamanna212' && 'rapture-matchexec' || 'ubuntu-latest' }}
     services:
       postgres:
         image: postgres:18-alpine

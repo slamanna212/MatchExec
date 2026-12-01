@@ -29,6 +29,7 @@ const cases: Array<[keyof typeof corruptions, string, RegExp]> = [
   ['badTimestamp', 'matches', /unparseable timestamp "next tuesday"/],
   ['winnerDisagreement', 'match_games', /winner_id='team2' but placements say team1/],
   ['assignmentDisagreement', 'match_participants', /team_assignment='red' but team_id -> blue team/],
+  ['participantWithoutId', 'match_participants', /NULL in a NOT NULL column/],
 ];
 
 describe('preflight', () => {
@@ -79,5 +80,25 @@ describe('preflight', () => {
     expect(rules).toContain('orphan_row_dropped:series_events');
     expect(report.repairs.every((r) => r.known)).toBe(true);
     expect(report.tables.match_games.skipped).toBe(1);
+  });
+
+  it('drops stale data_versions rows and queue rows without an id without lossy mode (seen on a real backup)', async () => {
+    const home = makeLegacyHome({ corrupt: ['staleDataVersion', 'queueRowsWithoutId'] });
+    const { report } = await runHomeImport(home);
+    expect(report.issues).toEqual([]);
+    expect(report.repairs.every((r) => r.known)).toBe(true);
+    const rules = report.repairs.map((r) => `${r.rule}:${r.table}`);
+    expect(rules).toContain('orphan_row_dropped:data_versions');
+    expect(rules.filter((r) => r === 'queue_row_without_id_dropped:discord_announcement_queue')).toHaveLength(2);
+    expect(report.tables.data_versions.skipped).toBe(1);
+    expect(report.tables.discord_announcement_queue.skipped).toBe(2);
+
+    // the valid queue rows and the real game's data_versions row still arrive
+    const db = getPgTestDb();
+    const [{ n: queued }] = await db.select({ n: count() }).from(s.discordAnnouncementQueue);
+    expect(queued).toBe(report.tables.discord_announcement_queue.imported);
+    expect(queued).toBeGreaterThan(0);
+    const versions = await db.select({ game_id: s.dataVersions.game_id }).from(s.dataVersions);
+    expect(versions.map((v) => v.game_id)).not.toContain('cs2');
   });
 });

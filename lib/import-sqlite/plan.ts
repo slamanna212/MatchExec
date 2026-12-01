@@ -183,7 +183,16 @@ export function buildPlan(opts: PlanOptions): ImportPlan {
       let isBlocked = false;
       const row: Record<string, unknown> = {};
 
-      const report = (kind: IssueKind, column: string | undefined, detail: string, nullable: boolean): void => {
+      // Known rule: SQLite allows NULL in a non-INTEGER PRIMARY KEY, and old builds inserted some queue rows without an id.
+      // The old app could never claim or finish such a job (`WHERE id = ?` never matches NULL), so it is a dead row: drop it
+      // rather than replay a stale Discord job. Outside queue tables a NULL primary key is still a preflight issue.
+      if (mapping.queue && info.pk.length === 1 && isEmptyLegacy(info.columns.find((c) => c.key === info.pk[0])!.col, src[info.pk[0]])) {
+        repairs.push({ rule: 'queue_row_without_id_dropped', table: info.name, id: null, column: info.pk[0], action: `queue row with a NULL ${info.pk[0]} (status ${String(src.status ?? 'unknown')}, created ${String(src.created_at ?? 'unknown')}) dropped; the old app could never process it`, known: true });
+        table.skipped++;
+        continue;
+      }
+
+      const report =(kind: IssueKind, column: string | undefined, detail: string, nullable: boolean): void => {
         if (allowLossy) {
           if (column && nullable) {
             row[column] = null;

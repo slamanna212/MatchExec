@@ -302,4 +302,18 @@ export const corruptions = {
   assignmentDisagreement(db: DatabaseSync): void {
     db.prepare("UPDATE match_participants SET team_assignment = 'red' WHERE id = 'p_normal_u1'").run();
   },
+  /** Seeder bookkeeping of a renamed game (real backup: `cs2` -> `counterstrike2`): a KNOWN leftover, repaired without lossy mode. */
+  staleDataVersion(db: DatabaseSync): void {
+    insertLegacy(db, 'data_versions', { game_id: 'cs2', data_version: '1.0.6', seeded_at: T0 });
+  },
+  /** Queue rows inserted without an id (SQLite allows NULL in a TEXT PRIMARY KEY; seen on a real backup): KNOWN, dropped. */
+  queueRowsWithoutId(db: DatabaseSync): void {
+    for (let i = 0; i < 2; i++) {
+      db.prepare("INSERT INTO discord_announcement_queue (id, match_id, announcement_type, status, retry_count, created_at) VALUES (NULL, 'match_normal', 'match_start', 'pending', 0, ?)").run(T0);
+    }
+  },
+  /** A NULL primary key outside a queue table is real data that cannot be imported: still a preflight issue. */
+  participantWithoutId(db: DatabaseSync): void {
+    db.prepare("INSERT INTO match_participants (id, match_id, user_id, discord_user_id, username, joined_at) VALUES (NULL, 'match_normal', 'nullid', 'nullid', 'No Id', ?)").run(T0);
+  },
 };

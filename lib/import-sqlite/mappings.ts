@@ -43,6 +43,9 @@ export const MAPPINGS: TableMapping[] = [
     columns: {
       game_id: SAME, data_version: SAME, seeded_at: SAME,
     },
+    // Seeder bookkeeping only. Renamed / removed games (e.g. the old `cs2` id, now `counterstrike2`) left their row behind
+    // because the old app ran with foreign keys OFF; the row means nothing without its game and the seeder rewrites the rest.
+    orphans: { game_id: 'skip' },
   }),
   defineMapping(schema.discordAnnouncementQueue, 'discord_announcement_queue', {
     columns: {
