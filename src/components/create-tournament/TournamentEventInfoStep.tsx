@@ -2,7 +2,6 @@ import type { JSX } from 'react';
 import { Text, Stack, TextInput, Textarea, Select, NumberInput, Switch, Checkbox, Button, Group, Divider } from '@mantine/core';
 import { DateTimePicker } from '@mantine/dates';
 // Date picker styles load with the components that use them (not in the entry bundle)
-import '@mantine/dates/styles.css';
 import type { TournamentFormData } from '../create-tournament/useTournamentForm';
 import { EventImageUpload } from '../create-match/EventImageUpload';
 
@@ -118,7 +117,7 @@ export function TournamentEventInfoStep({
 
       <Divider
         label={
-          <Text size="xs" fw={500} c="dimmed" tt="uppercase" style={{ letterSpacing: '0.06em' }}>
+          <Text size="xs" fw={500} c="dimmed" tt="uppercase" lts="0.06em">
             Options
           </Text>
         }

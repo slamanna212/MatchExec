@@ -1,8 +1,6 @@
 import { useMemo, useState } from 'react';
 import type { JSX } from 'react';
-import {
-  Stack, Group, Text, Badge, Card, Avatar, Button, ActionIcon, Menu, Switch, ColorSwatch, Loader, Center, Alert, Tooltip, Divider,
-} from '@mantine/core';
+import { Stack, Group, Text, Badge, Card, Avatar, Button, ActionIcon, Menu, Switch, ColorSwatch, Loader, Center, Alert, Tooltip, Divider, Box } from '@mantine/core';
 import { modals } from '@mantine/modals';
 import {
   IconPlus, IconDots, IconEdit, IconTrash, IconCheck, IconUserPlus, IconUsers, IconCopy, IconLogout, IconStar,
@@ -176,7 +174,7 @@ export function SeriesEntrantsPanel({ series, onChanged }: SeriesEntrantsPanelPr
               {(groups.length > 1 || group.division !== null) && (
                 <SectionLabel>{group.label} ({group.entrants.length})</SectionLabel>
               )}
-              <div style={solo ? { display: 'flex', flexDirection: 'column', gap: 'var(--mantine-spacing-xs)' } : TEAM_GRID_STYLE}>
+              <Box style={solo ? { display: 'flex', flexDirection: 'column', gap: 'var(--mantine-spacing-xs)' } : TEAM_GRID_STYLE}>
                   {group.entrants.map((e) => {
                     const common = {
                       entrant: e,
@@ -201,7 +199,7 @@ export function SeriesEntrantsPanel({ series, onChanged }: SeriesEntrantsPanelPr
                       />
                     );
                   })}
-              </div>
+              </Box>
             </Stack>
           ))}
         </Stack>
@@ -292,14 +290,14 @@ function EntrantCard({ entrant, readOnly, onEdit, onApprove, onWithdraw, onDelet
   const player = currentMembers(entrant)[0];
 
   return (
-    <Card withBorder radius="md" padding="md" style={{ opacity: withdrawn ? 0.65 : 1 }}>
+    <Card withBorder radius="md" padding="md" opacity={withdrawn ? 0.65 : 1}>
       <Stack gap="sm">
         <Group justify="space-between" wrap="nowrap" align="flex-start">
-          <Group gap="sm" wrap="nowrap" style={{ minWidth: 0, flex: 1 }}>
+          <Group gap="sm" wrap="nowrap" miw={0} flex={1}>
             <Avatar src={player?.avatar_url ?? entrant.logo_url} size="md" radius="xl" color={entrant.color ?? undefined}>
               {entrant.name.slice(0, 1).toUpperCase()}
             </Avatar>
-            <div style={{ minWidth: 0 }}>
+            <Box miw={0}>
               <Group gap={6} wrap="wrap">
                 <Text fw={600} truncate>{entrant.name}</Text>
                 {entrant.tag && <Badge size="sm" variant="outline" color="gray">{entrant.tag}</Badge>}
@@ -308,7 +306,7 @@ function EntrantCard({ entrant, readOnly, onEdit, onApprove, onWithdraw, onDelet
               {player && player.username !== entrant.name && (
                 <Text size="xs" c="dimmed" truncate>{player.username}</Text>
               )}
-            </div>
+            </Box>
           </Group>
           <Group gap={6} wrap="nowrap" style={{ flexShrink: 0 }}>
             {entrant.seed !== null && (
@@ -398,18 +396,18 @@ function TeamEntrantCard({
       withBorder
       radius="md"
       p="md"
-      style={{ minHeight: 200, display: 'flex', flexDirection: 'column', opacity: withdrawn ? 0.65 : 1 }}
+      mih={200} display="flex" opacity={withdrawn ? 0.65 : 1} style={{ flexDirection: 'column' }}
     >
       <Group mb="sm" gap="sm" wrap="nowrap">
         <TeamMark logoUrl={entrant.logo_url} color={color} size={50} />
-        <div style={{ flex: 1, minWidth: 0 }}>
+        <Box flex={1} miw={0}>
           <Group gap={6} wrap="nowrap">
-            <Text fw={500} lineClamp={2} style={{ minWidth: 0 }}>{entrant.name}</Text>
+            <Text fw={500} lineClamp={2} miw={0}>{entrant.name}</Text>
             {entrant.tag && <Badge size="xs" variant="outline" color="gray" style={{ flexShrink: 0 }}>{entrant.tag}</Badge>}
           </Group>
           <Text size="xs" c="dimmed">{meta}</Text>
           {entrant.division && <Text size="xs" c="dimmed">{entrant.division}</Text>}
-        </div>
+        </Box>
         {!readOnly && (
           <EntrantMenu
             entrant={entrant} solo={false} withdrawn={withdrawn}
@@ -433,7 +431,7 @@ function TeamEntrantCard({
 
       <Divider mb="sm" opacity={0.7} />
 
-      <Stack gap="xs" style={{ flex: 1 }}>
+      <Stack gap="xs" flex={1}>
         {members.length === 0 && <Text size="sm" c="dimmed" fs="italic">No players on this roster yet.</Text>}
         {members.map((m, i) => (
           <MemberRow
@@ -452,7 +450,7 @@ function TeamEntrantCard({
             {former.map((m) => (
               <Group key={m.id} gap="xs" wrap="nowrap">
                 <Avatar src={m.avatar_url ?? null} size="sm" radius="xl" />
-                <Text size="sm" c="dimmed" td="line-through" truncate style={{ flex: 1 }}>{m.username}</Text>
+                <Text size="sm" c="dimmed" td="line-through" truncate flex={1}>{m.username}</Text>
                 <Text size="xs" c="dimmed">left {formatShortDate(m.left_at) ?? ''}</Text>
               </Group>
             ))}
@@ -475,8 +473,8 @@ function MemberRow({
 }): JSX.Element {
   return (
     <Group gap="sm" wrap="nowrap" justify="space-between">
-      <Group gap="sm" wrap="nowrap" style={{ minWidth: 0 }}>
-        <Avatar size="sm" radius="xl" src={member.avatar_url ?? null} color={color} variant="filled" styles={{ placeholder: { backgroundColor: color, color: '#fff' } }}>
+      <Group gap="sm" wrap="nowrap" miw={0}>
+        <Avatar size="sm" radius="xl" src={member.avatar_url ?? null} color={color} variant="filled">
           {index}
         </Avatar>
         <Text size="sm" truncate>{member.username}</Text>

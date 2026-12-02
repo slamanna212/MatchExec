@@ -1,0 +1,11 @@
+/* Dashed "Add ..." placeholder card. */
+.root {
+  cursor: pointer;
+  border-style: dashed;
+  background-color: var(--mantine-color-body);
+  transition: box-shadow 0.2s ease;
+
+  @mixin hover {
+    box-shadow: var(--mantine-shadow-md);
+  }
+}

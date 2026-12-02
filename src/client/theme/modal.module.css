@@ -1,0 +1,5 @@
+/* Modal (theme classNames): near-black surface (dark-9) in dark mode. */
+.content,
+.header {
+  background-color: light-dark(var(--mantine-color-white), var(--mantine-color-dark-9));
+}

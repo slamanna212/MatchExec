@@ -1,6 +1,4 @@
-import {
-  Card, Text, Stack, Button, Group, Switch, Select, PasswordInput, Badge, Divider, Skeleton, ActionIcon, Alert, Modal, SimpleGrid
-} from '@mantine/core';
+import { Card, Text, Stack, Button, Group, Switch, Select, PasswordInput, Badge, Divider, Skeleton, ActionIcon, Alert, Modal, SimpleGrid, Box, Flex } from '@mantine/core';
 import { SettingsSaveButton } from '@/components/SettingsSaveButton';
 import { useForm } from '@mantine/form';
 import { useDisclosure } from '@mantine/hooks';
@@ -60,58 +58,42 @@ function ProviderCard({
     : descriptor.modelShortLabel;
 
   const statusPill = state.keyConfigured
-    ? <Badge color="green" size="sm" variant="light" style={{ fontWeight: 500 }}>Active</Badge>
-    : <Badge color="orange" size="sm" variant="light" style={{ fontWeight: 500 }}>No key</Badge>;
+    ? <Badge color="green" size="sm" variant="light" fw={500}>Active</Badge>
+    : <Badge color="orange" size="sm" variant="light" fw={500}>No key</Badge>;
 
   return (
     <Card
       padding={0}
-      style={{
-        border: `1px solid ${state.keyConfigured ? 'var(--mantine-primary-color)' : 'var(--mantine-color-default-border)'}`,
-        transition: 'border-color 0.15s ease',
-        overflow: 'hidden',
-      }}
+      bd={`1px solid ${state.keyConfigured ? 'var(--mantine-primary-color)' : 'var(--mantine-color-default-border)'}`} style={{ transition: 'border-color 0.15s ease', overflow: 'hidden' }}
     >
       {/* Header row */}
       <Group px="md" py="sm" justify="space-between" wrap="nowrap">
-        <Group gap="sm" wrap="nowrap" style={{ minWidth: 0, flex: 1 }}>
+        <Group gap="sm" wrap="nowrap" miw={0} flex={1}>
           {/* Order badge */}
-          <div
-            style={{
-              width: 28,
-              height: 28,
-              borderRadius: '50%',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              flexShrink: 0,
-              backgroundColor: 'var(--mantine-color-violet-6)',
-              color: '#fff',
-              fontSize: '0.75rem',
-              fontWeight: 700,
-            }}
+          <Flex
+            w={28} h={28} bdrs="50%" bg="violet.6" c="white" fz="0.75rem" fw={700} align="center" justify="center" style={{ flexShrink: 0 }}
           >
             {order}
-          </div>
+          </Flex>
 
           {/* Logo + name */}
-          <div style={{ flexShrink: 0 }}>
+          <Box style={{ flexShrink: 0 }}>
             <Icon size="1.25rem" />
-          </div>
-          <div style={{ minWidth: 0 }}>
+          </Box>
+          <Box miw={0}>
             <Text fw={600} size="sm">
               {descriptor.name}
             </Text>
             <Text size="xs" c="dimmed">
               {modelLabel}
               {state.keyConfigured && (
-                <span style={{ color: 'var(--mantine-primary-color)' }}> · Key configured</span>
+                <Box component="span" c="var(--mantine-primary-color)"> · Key configured</Box>
               )}
               {!state.keyConfigured && (
-                <span> · No key set</span>
+                <Box component="span"> · No key set</Box>
               )}
             </Text>
-          </div>
+          </Box>
         </Group>
 
         <Group gap="xs" wrap="nowrap">
@@ -152,7 +134,7 @@ function ProviderCard({
       {/* Always-visible API key section */}
       <Divider />
       <Stack gap="md" p="md">
-        <div>
+        <Box>
           <Group justify="space-between" mb={6}>
             <Text size="sm" fw={500}>API key</Text>
             <Text
@@ -162,7 +144,7 @@ function ProviderCard({
               href={descriptor.apiKeyLink}
               target="_blank"
               rel="noopener noreferrer"
-              style={{ textDecoration: 'none' }}
+              td="none"
             >
               How do I get a {descriptor.name} key? ↗
             </Text>
@@ -183,7 +165,7 @@ function ProviderCard({
               <Text size="xs" c="green">Key configured</Text>
             </Group>
           )}
-        </div>
+        </Box>
       </Stack>
     </Card>
   );
@@ -402,11 +384,7 @@ export default function StatsSettingsPage() {
                     key={descriptor.id}
                     withBorder
                     padding="md"
-                    style={{
-                      cursor: isFullyAdded ? 'not-allowed' : 'pointer',
-                      opacity: isFullyAdded ? 0.5 : 1,
-                      transition: 'opacity 0.15s ease',
-                    }}
+                    opacity={isFullyAdded ? 0.5 : 1} style={{ cursor: isFullyAdded ? 'not-allowed' : 'pointer', transition: 'opacity 0.15s ease' }}
                     onClick={() => !isFullyAdded && handleSelectProvider(descriptor.id)}
                   >
                     <Group gap="sm" mb="xs">
@@ -442,7 +420,7 @@ export default function StatsSettingsPage() {
                     onChange={(val) => setAddModel(val ?? '')}
                   />
 
-                  <div>
+                  <Box>
                     <Group justify="space-between" mb={6}>
                       <Text size="sm" fw={500}>API key</Text>
                       <Text
@@ -452,7 +430,7 @@ export default function StatsSettingsPage() {
                         href={descriptor.apiKeyLink}
                         target="_blank"
                         rel="noopener noreferrer"
-                        style={{ textDecoration: 'none' }}
+                        td="none"
                       >
                         How do I get a {descriptor.name} key? ↗
                       </Text>
@@ -470,7 +448,7 @@ export default function StatsSettingsPage() {
                         styles={{ input: { fontFamily: 'monospace' } }}
                       />
                     )}
-                  </div>
+                  </Box>
 
                   <Group justify="space-between" mt="xs">
                     <Button variant="default" onClick={() => setAddStep(1)}>Back</Button>
@@ -530,7 +508,7 @@ export default function StatsSettingsPage() {
           {/* AI Providers */}
           <Stack gap="sm">
             <Group justify="space-between">
-              <Text size="xs" fw={700} tt="uppercase" c="dimmed" style={{ letterSpacing: '0.08em' }}>
+              <Text size="xs" fw={700} tt="uppercase" c="dimmed" lts="0.08em">
                 AI Providers
               </Text>
               <Text size="xs" c="dimmed">{providers.length} active</Text>

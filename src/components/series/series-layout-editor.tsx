@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
 import type { JSX } from 'react';
-import { Stack, Group, Text, Badge, Card, Button, ActionIcon, Menu, Alert, SimpleGrid, ThemeIcon, Tooltip } from '@mantine/core';
+import { Stack, Group, Text, Badge, Card, Button, ActionIcon, Menu, Alert, SimpleGrid, ThemeIcon, Tooltip, Box } from '@mantine/core';
 import {
   IconPlus, IconChevronDown, IconRepeat, IconFlag, IconSwords, IconTrophy, IconDots, IconEdit, IconTrash, IconArrowUp, IconArrowDown,
   IconArrowsExchange, IconCalendarOff, IconCalendarStats, IconAlertTriangle, IconLayoutList, IconSparkles,
@@ -81,12 +81,12 @@ export function SeriesLayoutEditor({ layout, onChange, series, catalog }: Series
     <Stack gap="md">
       <Card withBorder radius="md" padding="md">
         <Group justify="space-between" wrap="wrap" gap="xs">
-          <div style={{ minWidth: 0 }}>
+          <Box miw={0}>
             <Text fw={600}>Season layout</Text>
             <Text size="xs" c="dimmed">
               Plan the whole season now. Round robins and race calendars are generated, and single matches get their entrants, when you close registration.
             </Text>
-          </div>
+          </Box>
           <Group gap="xs">
             <Button size="xs" variant="light" leftSection={<IconPlus size={14} />} onClick={() => setStageForm({ open: true, stage: null })}>Add stage</Button>
             {addMenu(lastStageKey)}
@@ -206,7 +206,7 @@ function DraftSectionView({ section, index, layout, catalog, series, gameName, g
   return (
     <Stack gap="xs" data-testid={`draft-section-${stageKey ?? 'unstaged'}`}>
       <Group justify="space-between" wrap="nowrap">
-        <Group gap="xs" wrap="wrap" style={{ minWidth: 0 }}>
+        <Group gap="xs" wrap="wrap" miw={0}>
           <Text fw={600} size="lg" truncate>{stage ? stage.name : 'Unstaged'}</Text>
           {stage && !stage.counts_toward_season && (
             <Tooltip label="This stage's results do not feed the season table" withArrow>

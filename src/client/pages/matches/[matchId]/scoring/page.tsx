@@ -89,7 +89,7 @@ export default function ScoringPage() {
   if (loading) {
     return (
       <Container>
-        <Center style={{ minHeight: '400px' }}>
+        <Center mih="400px">
           <Stack align="center" gap="md">
             <Loader size="lg" />
             <Text c="dimmed">Loading scoring interface...</Text>

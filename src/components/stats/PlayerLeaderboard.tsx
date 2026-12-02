@@ -1,14 +1,14 @@
 import type { JSX } from 'react';
-import { Text, Card } from '@mantine/core';
+import { Text, Card, Box } from '@mantine/core';
 import { useMediaQuery } from '@mantine/hooks';
 import { BarChart, Bar, XAxis, YAxis, Tooltip, Cell, ResponsiveContainer } from 'recharts';
 import type { GameStatDefinition } from '@/shared/types';
 import type { PlayerStatEntry } from './StatCallouts';
 
 const TEAM_COLORS: Record<string, string> = {
-  blue: '#339af0',
-  red: '#ff6b6b',
-  reserve: '#868e96',
+  blue: 'var(--mantine-color-blue-5)',
+  red: 'var(--mantine-color-red-5)',
+  reserve: 'var(--mantine-color-gray-6)',
 };
 
 function formatTick(value: number, format?: string): string {
@@ -39,15 +39,15 @@ function StatChart({ def, players }: StatChartProps) {
   const chartHeight = sorted.length * barHeight + 40;
 
   return (
-    <Card withBorder shadow="sm" padding="md" radius="md" style={{ breakInside: 'avoid', marginBottom: '1rem' }}>
+    <Card withBorder shadow="sm" padding="md" radius="md" mb="1rem" style={{ breakInside: 'avoid' }}>
       <Text size="xs" c="dimmed" tt="uppercase" fw={600} mb={6}>{def.display_name}</Text>
       <ResponsiveContainer width="100%" height={chartHeight}>
         <BarChart data={sorted} layout="vertical" margin={{ top: 0, right: 44, left: 8, bottom: 0 }}>
           <XAxis type="number" hide />
-          <YAxis type="category" dataKey="name" width={90} tick={{ fontSize: 11, fill: '#c1c2c5' }} axisLine={false} tickLine={false} />
+          <YAxis type="category" dataKey="name" width={90} tick={{ fontSize: 11, fill: 'var(--mantine-color-dimmed)' }} axisLine={false} tickLine={false} />
           <Tooltip
             formatter={(value) => [formatTick(Number(value), def.format), def.display_name]}
-            contentStyle={{ backgroundColor: '#1e1e2e', border: '1px solid #3a3a44', borderRadius: 6 }}
+            contentStyle={{ backgroundColor: 'var(--mantine-color-surface)', border: '1px solid var(--mantine-color-default-border)', borderRadius: 'var(--mantine-radius-sm)' }}
           />
           <Bar dataKey="value" radius={[0, 3, 3, 0]} barSize={24} label={{ position: 'right', fontSize: 10, formatter: (v: unknown) => formatTick(Number(v), def.format) }}>
             {sorted.map((entry, i) => (
@@ -69,10 +69,10 @@ export function PlayerLeaderboard({ players, statDefs }: Props): JSX.Element | n
   if (!players.length || !primaryDefs.length) return null;
 
   return (
-    <div style={{ columns: String(columns), columnGap: '1rem' }}>
+    <Box style={{ columns: String(columns), columnGap: '1rem' }}>
       {primaryDefs.map(def => (
         <StatChart key={def.id} def={def} players={players} />
       ))}
-    </div>
+    </Box>
   );
 }

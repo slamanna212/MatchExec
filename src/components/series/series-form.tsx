@@ -1,9 +1,8 @@
 import { useState, useEffect, useCallback } from 'react';
 import type { JSX } from 'react';
-import { Stack, TextInput, Textarea, Group, Switch, Text } from '@mantine/core';
+import { Stack, TextInput, Textarea, Group, Switch, Text, Box } from '@mantine/core';
 import { DatePickerInput } from '@mantine/dates';
 // Date picker styles load with the components that use them (not in the entry bundle)
-import '@mantine/dates/styles.css';
 import { EventImageUpload } from '@/components/create-match/EventImageUpload';
 import type {
   SeriesDiscordConfig, SeriesEntrantType, SeriesMatchDefaults, SeriesScoringConfig, SeriesScoringType,
@@ -337,7 +336,7 @@ export function SeriesDetailsFields({
         value={form.livestream_link}
         onChange={(e) => update('livestream_link', e.currentTarget.value)}
       />
-      <div>
+      <Box>
         <EventImageUpload
           imagePreview={form.event_image_url}
           uploadingImage={image.uploading}
@@ -347,7 +346,7 @@ export function SeriesDetailsFields({
         <Text size="xs" c="dimmed" mt={6}>
           Used as the series cover. If empty, the cover follows the game of the next event.
         </Text>
-      </div>
+      </Box>
     </SeriesFormCard>
   );
 }

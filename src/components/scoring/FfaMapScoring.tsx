@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import type { JSX } from 'react';
-import { Text, Badge, Alert, Group, Stack, Button, Tooltip, Divider } from '@mantine/core';
+import { Text, Badge, Alert, Group, Stack, Button, Tooltip, Divider, Box, UnstyledButton } from '@mantine/core';
 import { IconMap, IconCheck, IconTrophy } from '@tabler/icons-react';
 import { ScorecardUpload } from './ScorecardUpload';
 import type { MatchResult } from '@/shared/types';
@@ -57,13 +57,13 @@ function MapDetailPanel({
   const pendingName = participants.find(p => p.id === pendingParticipantId)?.username ?? 'Selected player';
 
   return (
-    <div className={styles.detailPanel}>
-      <div className={styles.mapHero} style={{ backgroundImage: `url('${imageUrl}')` }}>
-        <div className={styles.mapHeroOverlay}>
-          <div className={styles.mapHeroRound}>Map {selectedGame.round}</div>
-          <div className={styles.mapHeroTitle}>{mapName}</div>
-        </div>
-      </div>
+    <Box className={styles.detailPanel}>
+      <Box className={styles.mapHero} style={{ backgroundImage: `url('${imageUrl}')` }}>
+        <Box className={styles.mapHeroOverlay}>
+          <Box className={styles.mapHeroRound}>Map {selectedGame.round}</Box>
+          <Box className={styles.mapHeroTitle}>{mapName}</Box>
+        </Box>
+      </Box>
 
       {isCompleted ? (
         <Alert color="green" icon={<IconCheck size={16} />} radius="md">
@@ -83,25 +83,20 @@ function MapDetailPanel({
             </Badge>
           </Group>
 
-          <div className={styles.ffaGrid}>
+          <Box className={styles.ffaGrid}>
             {participants.map(p => (
-              <button
+              <UnstyledButton
                 key={p.id}
                 className={styles.ffaCard}
                 onClick={() => onParticipantWin(p.id)}
                 disabled={submitting}
-                type="button"
-                style={pendingParticipantId === p.id ? {
-                  outline: '3px solid var(--mantine-color-violet-4)',
-                  outlineOffset: '2px',
-                  filter: 'brightness(1.15)',
-                } : {}}
+                data-pending={pendingParticipantId === p.id || undefined}
               >
                 <IconTrophy size={18} color="var(--mantine-color-violet-5)" />
-                <span className={styles.ffaCardName}>{p.username} Wins</span>
-              </button>
+                <Box component="span" className={styles.ffaCardName}>{p.username} Wins</Box>
+              </UnstyledButton>
             ))}
-          </div>
+          </Box>
 
           {requiresScorecard && selectedGame.status === 'ongoing' && !scorecardUploaded && (
             <>
@@ -128,7 +123,7 @@ function MapDetailPanel({
               position="top"
               withArrow
             >
-              <div>
+              <Box>
                 <Button
                   fullWidth
                   color="green"
@@ -139,12 +134,12 @@ function MapDetailPanel({
                 >
                   Confirm: {pendingName} wins Map {selectedGame.round}
                 </Button>
-              </div>
+              </Box>
             </Tooltip>
           )}
         </Stack>
       )}
-    </div>
+    </Box>
   );
 }
 
@@ -212,7 +207,7 @@ export function FfaMapScoring({
   if (matchGames.length === 0) return <ScoringEmptyState />;
 
   return (
-    <div className={styles.container}>
+    <Box className={styles.container}>
       {selectedGame ? (
         <MapDetailPanel
           selectedGame={selectedGame}
@@ -233,6 +228,6 @@ export function FfaMapScoring({
           Map not found.
         </Alert>
       )}
-    </div>
+    </Box>
   );
 }

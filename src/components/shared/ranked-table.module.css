@@ -2,26 +2,28 @@
   display: grid;
   align-items: center;
   column-gap: var(--mantine-spacing-sm);
-  padding: 10px 20px;
+  padding: rem(10px) rem(20px);
 }
 
 .row + .row {
-  border-top: 1px solid var(--mantine-color-default-border);
+  border-top: rem(1px) solid var(--mantine-color-default-border);
 }
 
 .header {
-  padding-top: 12px;
-  padding-bottom: 12px;
+  padding-top: rem(12px);
+  padding-bottom: rem(12px);
 }
 
 .leader {
-  background-color: rgba(250, 176, 5, 0.08);
-}
-
-:where([data-mantine-color-scheme='dark']) .leader {
-  background-color: rgba(250, 176, 5, 0.06);
+  background-color: light-dark(alpha(var(--mantine-color-yellow-6), 0.08), alpha(var(--mantine-color-yellow-6), 0.06));
 }
 
 .scroller {
   overflow-x: auto;
+}
+
+/* Series champion banner: the leader tint with a gold border. */
+.champion {
+  background-color: light-dark(alpha(var(--mantine-color-yellow-6), 0.08), alpha(var(--mantine-color-yellow-6), 0.06));
+  border-color: var(--mantine-color-yellow-6);
 }

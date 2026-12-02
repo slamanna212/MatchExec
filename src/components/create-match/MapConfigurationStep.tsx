@@ -54,7 +54,7 @@ export function MapConfigurationStep({
 
       {selectedMaps.length > 0 && (
         <Text size="sm" c="dimmed" mb="md">
-          <strong>Rounds:</strong> {selectedMaps.length} (based on selected maps)
+          <Text span fw={700} inherit>Rounds:</Text> {selectedMaps.length} (based on selected maps)
         </Text>
       )}
 

@@ -79,7 +79,8 @@ export const EVENT_ROLE_COLOR: Record<SeriesEventRole, string> = {
   exhibition: 'teal',
 };
 
-export const SERIES_FALLBACK_COLOR = '#7c3aed';
+/** Accent for series events without a game colour (theme colour key). */
+export const SERIES_FALLBACK_COLOR = 'violet.6';
 
 export const EVENT_TYPE_COLOR: Record<'match' | 'tournament', string> = {
   match: 'blue',

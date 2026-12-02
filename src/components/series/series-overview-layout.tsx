@@ -1,5 +1,5 @@
 import type { JSX } from 'react';
-import { Stack, Group, Text, Card, Badge, ThemeIcon, Loader, Center, Alert, Button } from '@mantine/core';
+import { Stack, Group, Text, Card, Badge, ThemeIcon, Loader, Center, Alert, Button, Box } from '@mantine/core';
 import { IconRepeat, IconFlag, IconSwords, IconTrophy, IconCalendarTime } from '@tabler/icons-react';
 import type { SeriesBatchDto, SeriesStageDto } from '@/shared/series-types';
 import { describeScheduleConfig } from './series-fixtures';
@@ -66,10 +66,10 @@ export function SeasonLayoutCard({ events, batches, stages, onOpenTab }: {
               {groups.get(k)?.map((l) => (
                 <Group key={l.key} gap="sm" wrap="nowrap" align="flex-start">
                   <ThemeIcon size="sm" variant="light" color="violet" mt={2}>{l.icon}</ThemeIcon>
-                  <div style={{ minWidth: 0 }}>
+                  <Box miw={0}>
                     <Text size="sm" fw={600}>{l.title}</Text>
                     <Text size="xs" c="dimmed">{l.detail}</Text>
-                  </div>
+                  </Box>
                 </Group>
               ))}
             </Stack>
@@ -93,16 +93,16 @@ export function CloseRegistrationCard({ series, events, batches, approved, onSta
   return (
     <Card withBorder radius="md" padding="md" data-testid="close-registration-card">
       <Group justify="space-between" wrap="wrap" gap="sm">
-        <Group gap="sm" wrap="nowrap" style={{ minWidth: 0, flex: 1 }}>
+        <Group gap="sm" wrap="nowrap" miw={0} flex={1}>
           <ThemeIcon size={36} radius="md" color="violet" variant="light"><IconCalendarTime size={20} /></ThemeIcon>
-          <div style={{ minWidth: 0 }}>
+          <Box miw={0}>
             <Text fw={600}>When sign-ups are done</Text>
             <Text size="sm" c="dimmed">
               {parts.length > 0
                 ? `Close registration to split divisions, ${parts.join(' and ')} with the approved ${series.entrant_type === 'team' ? 'teams' : 'players'}, and start the season.`
                 : 'Close registration to start the season.'}
             </Text>
-          </div>
+          </Box>
         </Group>
         {onStartSeason && (
           <Button color="violet" onClick={onStartSeason} disabled={!ready}>Close registration</Button>

@@ -6,9 +6,9 @@
  */
 .wrapper {
   content-visibility: auto;
-  contain-intrinsic-size: auto 112px;
-  padding: 20px;
-  margin: -20px;
+  contain-intrinsic-size: auto rem(112px);
+  padding: rem(20px);
+  margin: rem(-20px);
   pointer-events: none;
 }
 
@@ -23,7 +23,25 @@
 
 @media (hover: hover) {
   .clickable:hover {
-    transform: translateY(-2px);
-    box-shadow: 0 4px 14px var(--row-glow, transparent);
+    transform: translateY(rem(-2px));
+    box-shadow: 0 rem(4px) rem(14px) alpha(var(--row-color, transparent), 0.33);
   }
+}
+
+/* The next event to play: border in the event's colour. */
+.next {
+  border-color: var(--row-color);
+}
+
+/* Ready to seed */
+.ready {
+  border-color: var(--mantine-color-violet-6);
+}
+
+.done {
+  opacity: 0.85;
+}
+
+.planned {
+  border-style: dashed;
 }

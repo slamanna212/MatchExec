@@ -194,7 +194,7 @@ export function ImportEntrantsModal({ opened, onClose, seriesId, entrantType, on
                   {preview.entrants.map((e) => (
                     <Card key={e.name} withBorder radius="sm" p="xs">
                       <Group gap="xs" justify="space-between" wrap="nowrap">
-                        <Group gap={6} wrap="nowrap" style={{ minWidth: 0 }}>
+                        <Group gap={6} wrap="nowrap" miw={0}>
                           <Text size="sm" fw={600} truncate>{e.name}</Text>
                           {e.tag && <Text size="xs" c="dimmed">[{e.tag}]</Text>}
                           {e.division && <Badge size="xs" variant="outline">{e.division}</Badge>}
@@ -211,7 +211,7 @@ export function ImportEntrantsModal({ opened, onClose, seriesId, entrantType, on
                               variant={m.action === 'new' ? 'light' : 'default'}
                               color={m.role === 'captain' ? 'yellow' : undefined}
                               title={`${m.discord_user_id} · line ${m.line}${m.action === 'existing' ? ' · already on this roster' : ''}`}
-                              style={{ textTransform: 'none', opacity: m.action === 'existing' ? 0.6 : 1 }}
+                              tt="none" opacity={m.action === 'existing' ? 0.6 : 1}
                             >
                               {m.username}{m.role !== 'player' ? ` (${MEMBER_ROLE_LABEL[m.role]})` : ''}
                             </Badge>

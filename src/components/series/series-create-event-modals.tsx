@@ -1,9 +1,8 @@
 import { useMemo, useState } from 'react';
 import type { JSX } from 'react';
-import { Modal, Stack, Group, Button, TextInput, SegmentedControl, Divider, Text, Alert } from '@mantine/core';
+import { Modal, Stack, Group, Button, TextInput, SegmentedControl, Divider, Text, Alert, Box } from '@mantine/core';
 import { DateTimePicker } from '@mantine/dates';
 // Date picker styles load with the components that use them (not in the entry bundle)
-import '@mantine/dates/styles.css';
 import type { SeriesEntrantDto, SeriesStageDto, TournamentBracketFormat } from '@/shared/series-types';
 import { EntrantSelect } from './series-entrant-select';
 import { MatchTemplateFields, PlacementFields } from './series-event-fields';
@@ -180,7 +179,7 @@ function CreateTournamentForm({ onClose, series, stages, entrants, defaultStageI
     <form onSubmit={(e) => { e.preventDefault(); void submit(); }}>
       <Stack gap="md">
         <TextInput label="Name" required value={name} onChange={(e) => setName(e.currentTarget.value)} />
-        <div>
+        <Box>
           <Text size="sm" fw={500} mb={4}>Format</Text>
           <SegmentedControl
             fullWidth
@@ -188,17 +187,17 @@ function CreateTournamentForm({ onClose, series, stages, entrants, defaultStageI
             onChange={(v) => setFormat(v as TournamentBracketFormat)}
             data={formats.map((f) => ({ value: f, label: FORMAT_LABEL[f] }))}
           />
-        </div>
+        </Box>
         <EntrantSelect entrants={active} value={ids} onChange={setIds} />
         {ids.length > 0 && (
-          <div>
+          <Box>
             <Text size="sm" fw={500} mb={4}>Seed order</Text>
             <Text size="xs" c="dimmed" mb="xs">#1 is the top seed. Defaults to the entrant seeds, then name.</Text>
             <SeedOrderList
               items={ids.map((id) => ({ id, name: byId.get(id)?.name ?? id }))}
               onChange={setIds}
             />
-          </div>
+          </Box>
         )}
         <DateTimePicker
           label="Start date & time"

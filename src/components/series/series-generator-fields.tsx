@@ -1,8 +1,7 @@
 import type { JSX } from 'react';
-import { Stack, Group, Select, NumberInput, Switch, SegmentedControl, Chip, Text, TagsInput, TextInput } from '@mantine/core';
+import { Stack, Group, Select, NumberInput, Switch, SegmentedControl, Chip, Text, TagsInput, TextInput, Box } from '@mantine/core';
 import { DatePickerInput } from '@mantine/dates';
 // Date picker styles load with the components that use them (not in the entry bundle)
-import '@mantine/dates/styles.css';
 import type { SeriesEntrantDto, SeriesStageDto, TournamentBracketFormat } from '@/shared/series-types';
 import { EntrantSelect } from './series-entrant-select';
 import { MatchTemplateFields } from './series-event-fields';
@@ -81,7 +80,7 @@ export function RoundRobinFields({ form, set, series, catalog, stages, active, p
         />
       </Group>
       {hasDivisions && (
-        <div>
+        <Box>
           <Text size="sm" fw={500} mb={4}>Divisions</Text>
           <SegmentedControl
             fullWidth
@@ -96,7 +95,7 @@ export function RoundRobinFields({ form, set, series, catalog, stages, active, p
           <Text size="xs" c="dimmed" mt={6}>
             &quot;Within + across&quot; plays each division twice internally and every cross-division pairing once.
           </Text>
-        </div>
+        </Box>
       )}
       <DatePickerInput
         label="First possible match day"
@@ -105,7 +104,7 @@ export function RoundRobinFields({ form, set, series, catalog, stages, active, p
         value={form.start_date}
         onChange={(v) => set('start_date', v)}
       />
-      <div>
+      <Box>
         <Text size="sm" fw={500} mb={4}>Match days</Text>
         <Chip.Group
           multiple
@@ -116,7 +115,7 @@ export function RoundRobinFields({ form, set, series, catalog, stages, active, p
             {DAY_ORDER.map((d) => <Chip key={d} value={String(d)} size="xs" variant="outline">{DAY_LABELS[d]}</Chip>)}
           </Group>
         </Chip.Group>
-      </div>
+      </Box>
       <TagsInput
         label="Time slots"
         description="Press enter after each time, for example 19:00"
@@ -189,7 +188,7 @@ export function RaceCalendarFields({ form, set, series, catalog, stages, active,
           all={{ value: form.all_entrants, onChange: (v) => set('all_entrants', v) }}
         />
       )}
-      <div>
+      <Box>
         <Text size="sm" fw={500} mb={4}>Each event is a</Text>
         <SegmentedControl
           fullWidth
@@ -197,7 +196,7 @@ export function RaceCalendarFields({ form, set, series, catalog, stages, active,
           onChange={(v) => set('event_kind', v as RaceCalendarFormState['event_kind'])}
           data={[{ value: 'match', label: 'Match (all entrants)' }, { value: 'tournament', label: 'Tournament' }]}
         />
-      </div>
+      </Box>
       {form.event_kind === 'tournament' && (
         <Select
           label="Tournament format"

@@ -1,4 +1,4 @@
-import { Card, Text, Badge, Grid, Stack, Group, Button, Alert, Avatar, Select } from '@mantine/core';
+import { Card, Text, Badge, Grid, Stack, Group, Button, Alert, Avatar, Select, Container, Box, Code, FileButton } from '@mantine/core';
 import { useState, useEffect, useRef } from 'react';
 import { useNavigate } from 'react-router';
 import { notificationHelper, showSuccess, showError, showWarning, showInfo } from '@/lib/notifications';
@@ -6,6 +6,7 @@ import { logger } from '@/lib/logger/client';
 import { usePolling } from '@/hooks/usePolling';
 import { formatDate, formatTime } from '@/lib/format-date';
 import { apiFetch, apiGet, apiPost, errorMessage } from '@/lib/api';
+import { RESERVE_CARD_STYLE, TEAM_SELECT_CLASSNAMES } from '@/components/assign/assign-styles';
 
 export default function DevPage() {
   const navigate = useNavigate();
@@ -63,7 +64,7 @@ export default function DevPage() {
     Array<{ provider: string; model: string; rawResponse?: string; error?: string }>
   >([]);
   const [aiTestError, setAiTestError] = useState<string | null>(null);
-  const fileInputRef = useRef<HTMLInputElement>(null);
+  const aiTestReset = useRef<() => void>(null);
 
   const handleTestVoiceLines = async () => {
     setVoiceTestLoading(true);
@@ -106,7 +107,7 @@ export default function DevPage() {
   };
 
   return (
-    <div className="max-w-4xl mx-auto">
+    <Container size="md" px={0}>
       <Stack gap="xl">
 
         <Card shadow="sm" padding="lg" radius="md" withBorder>
@@ -179,7 +180,7 @@ export default function DevPage() {
           )}
 
           <Stack gap="md">
-            <div>
+            <Box>
               <Text size="sm" c="dimmed" mb="xs">Voice Line Testing</Text>
               <Text size="xs" c="dimmed" mb="md">
                 Tests voice announcements by connecting to user 123546381628604420&apos;s voice channel and playing a random line from the selected voice.
@@ -191,7 +192,7 @@ export default function DevPage() {
               >
                 Test Voice Lines
               </Button>
-            </div>
+            </Box>
           </Stack>
         </Card>
 
@@ -209,22 +210,19 @@ export default function DevPage() {
                 padding="md"
                 radius="md"
                 withBorder
-                style={{
-                  backgroundColor: '#FFD54F',
-                  borderColor: '#FFC107'
-                }}
+                style={RESERVE_CARD_STYLE}
               >
                 <Group justify="space-between" align="center" mb="xs">
                   <Group align="center">
                     <Avatar size="sm" color="violet" variant="filled">
                       1
                     </Avatar>
-                    <div>
+                    <Box>
                       <Text fw={500} size="sm" c="dark">TestPlayer</Text>
                       <Text size="xs" c="gray.7">
                         Joined: {formatDate(new Date())}
                       </Text>
-                    </div>
+                    </Box>
                   </Group>
                 </Group>
 
@@ -234,14 +232,7 @@ export default function DevPage() {
                   data={[{ value: 'reserve', label: 'Reserve' }]}
                   w={120}
                   mb="xs"
-                  styles={{
-                    input: {
-                      backgroundColor: 'light-dark(rgba(255,255,255,0.8), rgba(37, 38, 43, 0.8))',
-                      border: '1px solid var(--mantine-color-gray-5)',
-                      backdropFilter: 'blur(2px)',
-                      color: 'light-dark(var(--mantine-color-black), var(--mantine-color-white))'
-                    }
-                  }}
+                  classNames={TEAM_SELECT_CLASSNAMES}
                 />
 
                 <Group mt="xs" gap="xs">
@@ -271,22 +262,19 @@ export default function DevPage() {
                   padding="md"
                   radius="md"
                   withBorder
-                  style={{
-                    backgroundColor: team.bg,
-                    borderColor: team.border
-                  }}
+                  bg={team.bg} style={{ borderColor: team.border }}
                 >
                   <Group justify="space-between" align="center" mb="xs">
                     <Group align="center">
                       <Avatar size="sm" color={team.badge} variant="filled">
                         {index + 2}
                       </Avatar>
-                      <div>
+                      <Box>
                         <Text fw={500} size="sm" c="dark">TestPlayer</Text>
                         <Text size="xs" c="gray.7">
                           Joined: {formatDate(new Date())}
                         </Text>
-                      </div>
+                      </Box>
                     </Group>
                   </Group>
 
@@ -296,14 +284,7 @@ export default function DevPage() {
                     data={[{ value: `team${index + 1}`, label: team.name.split(' (')[0] }]}
                     w={120}
                     mb="xs"
-                    styles={{
-                      input: {
-                        backgroundColor: 'light-dark(rgba(255,255,255,0.8), rgba(37, 38, 43, 0.8))',
-                        border: '1px solid var(--mantine-color-gray-5)',
-                        backdropFilter: 'blur(2px)',
-                        color: 'light-dark(var(--mantine-color-black), var(--mantine-color-white))'
-                      }
-                    }}
+                    classNames={TEAM_SELECT_CLASSNAMES}
                   />
 
                   <Group mt="xs" gap="xs">
@@ -523,16 +504,6 @@ export default function DevPage() {
             Reads stat definitions from the database and uses the API key from Stats Settings.
           </Text>
 
-          <input
-            ref={fileInputRef}
-            type="file"
-            accept="image/jpeg,image/png,image/webp,image/gif"
-            style={{ display: 'none' }}
-            onChange={(e) => {
-              const file = e.target.files?.[0];
-              if (file) { handleAiTest(file); e.target.value = ''; }
-            }}
-          />
 
           <Stack gap="md">
             <Group align="flex-end" gap="md">
@@ -544,48 +515,34 @@ export default function DevPage() {
                 onChange={setAiTestGame}
                 w={220}
               />
-              <Button
-                onClick={() => fileInputRef.current?.click()}
-                loading={aiTestLoading}
-                disabled={!aiTestGame || aiTestLoading}
-              >
-                Test AI Extraction
-              </Button>
+              <FileButton resetRef={aiTestReset} accept="image/jpeg,image/png,image/webp,image/gif" onChange={(file) => { if (file) { handleAiTest(file); aiTestReset.current?.(); } }}>
+                {(props) => (
+                  <Button {...props} loading={aiTestLoading} disabled={!aiTestGame || aiTestLoading}>
+                    Test AI Extraction
+                  </Button>
+                )}
+              </FileButton>
             </Group>
 
             {aiTestError && <Alert color="red">{aiTestError}</Alert>}
 
             {aiTestResults.map(result => (
-              <div key={`${result.provider}-${result.model}`}>
+              <Box key={`${result.provider}-${result.model}`}>
                 <Group gap="xs" mb="xs">
                   <Badge color={result.error ? 'red' : 'green'} variant="light">
                     {result.provider}
                   </Badge>
                   <Text size="xs" c="dimmed">{result.model}</Text>
                 </Group>
-                <pre style={{
-                  backgroundColor: 'light-dark(#f8f9fa, #1a1b1e)',
-                  color: result.error ? 'var(--mantine-color-red-6)' : 'var(--mantine-color-green-6)',
-                  fontFamily: 'monospace',
-                  fontSize: '12px',
-                  padding: '12px',
-                  borderRadius: '6px',
-                  overflowX: 'auto',
-                  overflowY: 'auto',
-                  maxHeight: '400px',
-                  whiteSpace: 'pre-wrap',
-                  wordBreak: 'break-all',
-                  margin: 0,
-                  border: '1px solid light-dark(var(--mantine-color-gray-3), var(--mantine-color-dark-5))',
-                }}>
+                <Code block c={result.error ? 'red.6' : 'green.6'} fz={12} mah={400} style={{ whiteSpace: 'pre-wrap', wordBreak: 'break-all' }}>
                   {result.error ?? result.rawResponse}
-                </pre>
-              </div>
+                </Code>
+              </Box>
             ))}
           </Stack>
         </Card>
 
       </Stack>
-    </div>
+    </Container>
   );
 }

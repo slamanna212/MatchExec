@@ -1,6 +1,10 @@
+// @vitest-environment node
 import fs from 'node:fs';
 import path from 'node:path';
+import postcss from 'postcss';
 import { describe, expect, it } from 'vitest';
+
+const SRC = path.resolve(__dirname, '../../../src');
 
 /** Every .css file under src/ (CSS modules and globals). */
 function cssFiles(dir: string): string[] {
@@ -11,18 +15,30 @@ function cssFiles(dir: string): string[] {
   });
 }
 
-/** CSS with comments removed, so a comment that mentions the function does not count. */
 const stripComments = (css: string) => css.replace(/\/\*[\s\S]*?\*\//g, '');
 
 describe('stylesheets', () => {
-  // The production build (Lightning CSS) lowers light-dark() to --lightningcss-light/dark variables that are only
-  // defined next to a color-scheme rule in the same sheet. Mantine switches themes with data-mantine-color-scheme,
-  // so the lowered declaration is invalid in the built app (dev keeps light-dark() and looks fine): the event cards
-  // rendered with a transparent background. Use a light default plus
-  // `:where([data-mantine-color-scheme='dark']) .x { ... }` instead.
-  it('do not use light-dark()', () => {
-    const offenders = cssFiles(path.resolve(__dirname, '../../../src'))
-      .filter((file) => /light-dark\(/.test(stripComments(fs.readFileSync(file, 'utf8'))))
+  // Stylesheets use postcss-preset-mantine helpers (light-dark(), @mixin dark/hover/larger-than, rem(), alpha()).
+  // Without the preset, the production build lowers light-dark() to --lightningcss-light/dark variables that are
+  // never defined (Mantine switches schemes with data-mantine-color-scheme), which once left every card transparent.
+  it('compile with the Mantine PostCSS preset (no helper left unprocessed)', async () => {
+    const config = require('../../../postcss.config.cjs') as { plugins: Record<string, object> };
+    const plugins = Object.entries(config.plugins).map(([name, options]) => {
+      const plugin = require(name) as (opts: object) => postcss.AcceptedPlugin;
+      return plugin(options);
+    });
+    const leftovers: string[] = [];
+    for (const file of cssFiles(SRC)) {
+      const { css } = await postcss(plugins).process(fs.readFileSync(file, 'utf8'), { from: file });
+      const found = stripComments(css).match(/light-dark\(|@mixin|\brem\(|\balpha\(|\$mantine-/g);
+      if (found) leftovers.push(`${path.relative(process.cwd(), file)}: ${[...new Set(found)].join(', ')}`);
+    }
+    expect(leftovers).toEqual([]);
+  });
+
+  it('do not use !important (Mantine styles are layered, see providers.tsx)', () => {
+    const offenders = cssFiles(SRC)
+      .filter((file) => stripComments(fs.readFileSync(file, 'utf8')).includes('!important'))
       .map((file) => path.relative(process.cwd(), file));
     expect(offenders).toEqual([]);
   });

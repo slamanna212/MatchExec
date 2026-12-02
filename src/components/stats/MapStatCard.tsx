@@ -1,5 +1,5 @@
 import type { JSX } from 'react';
-import { Card, Group, Image, Stack, Text, Badge, Button } from '@mantine/core';
+import { Card, Group, Image, Stack, Text, Badge, Button, Box } from '@mantine/core';
 import { IconCheck, IconX } from '@tabler/icons-react';
 import classes from './map-stat-card.module.css';
 
@@ -26,7 +26,7 @@ export function MapStatCard({ round, mapName, mapImageUrl, status, blueSubmitted
   return (
     <Card shadow="sm" padding={0} radius="md" withBorder className={classes.card}>
       <Group wrap="nowrap" align="stretch" gap={0}>
-        <div className={classes.imageWrapper}>
+        <Box className={classes.imageWrapper}>
           <Image
             src={mapImageUrl}
             alt={displayName}
@@ -35,17 +35,17 @@ export function MapStatCard({ round, mapName, mapImageUrl, status, blueSubmitted
             loading="lazy"
             fallbackSrc="data:image/svg+xml,%3csvg width='100' height='100' xmlns='http://www.w3.org/2000/svg'%3e%3crect width='100' height='100' fill='%23373A40'/%3e%3c/svg%3e"
           />
-        </div>
+        </Box>
 
-        <div className={classes.content}>
-          <Stack gap="xs" justify="space-between" style={{ height: '100%' }}>
-            <div>
+        <Box className={classes.content}>
+          <Stack gap="xs" justify="space-between" h="100%">
+            <Box>
               <Group gap="xs" align="center" wrap="wrap">
                 <Text fw={500} size="sm" lineClamp={1}>{displayName}</Text>
                 <Badge size="xs" variant="light" color={cfg.color}>{cfg.label}</Badge>
               </Group>
               <Text size="xs" c="dimmed">Round {round}</Text>
-            </div>
+            </Box>
 
             <Group justify="space-between" align="center">
               <Group gap="sm">
@@ -57,7 +57,7 @@ export function MapStatCard({ round, mapName, mapImageUrl, status, blueSubmitted
               </Button>
             </Group>
           </Stack>
-        </div>
+        </Box>
       </Group>
     </Card>
   );

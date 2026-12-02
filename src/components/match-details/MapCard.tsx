@@ -1,5 +1,5 @@
 import type { JSX } from 'react';
-import { Card, Image, Stack, Text, Badge, Group } from '@mantine/core';
+import { Card, Image, Stack, Text, Badge, Group, Box } from '@mantine/core';
 import { IconTrophy } from '@tabler/icons-react';
 import responsiveTextClasses from '../responsive-text.module.css';
 import classes from './map-card.module.css';
@@ -34,8 +34,8 @@ export function MapCard({
 }: MapCardProps): JSX.Element {
   return (
     <Card shadow="sm" padding={0} radius="md" withBorder className={classes.card}>
-      <div className={classes.outerGroup}>
-        <div className={classes.imageWrapper}>
+      <Box className={classes.outerGroup}>
+        <Box className={classes.imageWrapper}>
           <Image
             src={mapDetail?.imageUrl}
             alt={mapDetail?.name || formatMapName(mapId)}
@@ -44,10 +44,10 @@ export function MapCard({
             loading="lazy"
             fallbackSrc="data:image/svg+xml,%3csvg width='100' height='100' xmlns='http://www.w3.org/2000/svg'%3e%3crect width='100' height='100' fill='%23f1f3f4'/%3e%3c/svg%3e"
           />
-        </div>
-        <div className={`${classes.content}${children ? ` ${classes.contentWithAction}` : ''}`}>
-          <Stack gap="xs" justify="center" style={{ height: '100%' }}>
-            <div>
+        </Box>
+        <Box className={`${classes.content}${children ? ` ${classes.contentWithAction}` : ''}`}>
+          <Stack gap="xs" justify="center" h="100%">
+            <Box>
               <Text fw={500} lineClamp={1} className={responsiveTextClasses.mapNameResponsive}>
                 {mapDetail?.name || formatMapName(mapId)}
               </Text>
@@ -66,7 +66,7 @@ export function MapCard({
                   📝 {mapNote}
                 </Text>
               )}
-            </div>
+            </Box>
             {winner && (
               <Group gap={4} justify="flex-start">
                 <IconTrophy size={14} color="gold" />
@@ -76,13 +76,13 @@ export function MapCard({
               </Group>
             )}
             {children && (
-              <div className={classes.action}>
+              <Box className={classes.action}>
                 {children}
-              </div>
+              </Box>
             )}
           </Stack>
-        </div>
-      </div>
+        </Box>
+      </Box>
     </Card>
   );
 }

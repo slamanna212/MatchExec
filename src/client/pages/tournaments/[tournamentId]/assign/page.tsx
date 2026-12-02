@@ -2,24 +2,7 @@ import { logger } from '@/lib/logger/client';
 import { useState, useEffect, useCallback } from 'react';
 import { useNavigate, useParams } from 'react-router';
 import { useMediaQuery } from '@mantine/hooks';
-import {
-  Container,
-  Stack,
-  Group,
-  Text,
-  Anchor,
-  Loader,
-  Center,
-  Alert,
-  Button,
-  Card,
-  Grid,
-  Badge,
-  Divider,
-  ActionIcon,
-  TextInput,
-  Select
-} from '@mantine/core';
+import { Container, Stack, Group, Text, Anchor, Loader, Center, Alert, Button, Card, Grid, Badge, Divider, ActionIcon, TextInput, Select, Box, Flex } from '@mantine/core';
 import { IconUsers, IconAlertCircle, IconPlus, IconX, IconSearch, IconStar } from '@tabler/icons-react';
 import { PageHeader } from '@/components/PageHeader';
 import type { TournamentTeamMember } from '@/shared/types';
@@ -27,6 +10,7 @@ import { showError, showSuccess } from '@/lib/notifications';
 import { TeamLogoControl } from '@/components/shared/team-logo';
 import type { TournamentTeamWithMembers as TeamWithMembers } from '@/shared/types';
 import { AssignParticipantCard } from '@/components/assign/AssignParticipantCard';
+import { RESERVE_CARD_STYLE } from '@/components/assign/assign-styles';
 import { ApiError, apiDelete, apiGet, apiPost, apiPut, errorMessage } from '@/lib/api';
 
 interface SignupField {
@@ -268,7 +252,7 @@ export default function AssignTournamentPage() {
 
   const getPlayerCardStyles = (teamId: string | undefined) => {
     if (teamId === 'reserve' || !teamId) {
-      return { backgroundColor: '#FFD54F', borderColor: '#FFC107' };
+      return RESERVE_CARD_STYLE;
     }
     const teamIndex = teams.findIndex(t => t.id === teamId);
     const colors = [
@@ -292,7 +276,7 @@ export default function AssignTournamentPage() {
   if (loading) {
     return (
       <Container>
-        <Center style={{ minHeight: '400px' }}>
+        <Center mih="400px">
           <Stack align="center" gap="md">
             <Loader size="lg" />
             <Text c="dimmed">Loading assignment interface...</Text>
@@ -339,7 +323,7 @@ export default function AssignTournamentPage() {
                   handleCreateTeam();
                 }
               }}
-              style={{ flex: 1 }}
+              flex={1}
             />
             <Button
               leftSection={<IconPlus size="1rem" />}
@@ -357,7 +341,7 @@ export default function AssignTournamentPage() {
             <Card
               withBorder
               p="md"
-              style={{ height: '600px', overflow: 'auto' }}
+              h="600px" style={{ overflow: 'auto' }}
               onDragOver={handleDragOver}
               onDrop={(e) => handleDrop(e, 'reserve')}
             >
@@ -404,7 +388,7 @@ export default function AssignTournamentPage() {
             <Card
               withBorder
               p={0}
-              style={{ height: '600px', overflow: 'hidden', display: 'flex', flexDirection: 'column' }}
+              h="600px" display="flex" style={{ overflow: 'hidden', flexDirection: 'column' }}
               onDragOver={handleDragOver}
               onDrop={(e) => selectedTeamId && handleDrop(e, selectedTeamId)}
             >
@@ -418,11 +402,11 @@ export default function AssignTournamentPage() {
                       value: team.id,
                       label: team.team_name
                     }))}
-                    style={{ flex: 1, maxWidth: '70%' }}
+                    flex={1} maw="70%"
                     size="sm"
                     renderOption={({ option }) => (
                       <Group justify="space-between" w="100%">
-                        <span>{option.label}</span>
+                        <Box component="span">{option.label}</Box>
                         <Badge size="xs" color="violet" variant="filled">
                           {getParticipantsByTeam(option.value).length}
                         </Badge>
@@ -461,7 +445,7 @@ export default function AssignTournamentPage() {
                 </Group>
               )}
               <Divider />
-              <div style={{ flex: 1, overflow: 'auto', padding: 'var(--mantine-spacing-md)' }}>
+              <Box flex={1} p="var(--mantine-spacing-md)" style={{ overflow: 'auto' }}>
                 {selectedTeamId ? (
                   <Stack gap="xs">
                     {getParticipantsByTeam(selectedTeamId).map((participant, index) => {
@@ -497,7 +481,7 @@ export default function AssignTournamentPage() {
                     })}
                   </Stack>
                 ) : (
-                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', height: '100%' }}>
+                  <Flex h="100%" align="center" justify="center">
                     <Stack align="center" gap="md">
                       <Text size="lg" c="dimmed">
                         {teams.length === 0 ? 'No teams created yet' : 'Select a team to view and edit'}
@@ -509,9 +493,9 @@ export default function AssignTournamentPage() {
                         }
                       </Text>
                     </Stack>
-                  </div>
+                  </Flex>
                 )}
-              </div>
+              </Box>
             </Card>
           </Grid.Col>
         </Grid>

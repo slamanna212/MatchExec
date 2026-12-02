@@ -4,17 +4,15 @@
   width: 100%;
 }
 
-.card:hover {
-  border-color: var(--mantine-color-blue-4);
-}
-
-:where([data-mantine-color-scheme='dark']) .card:hover {
-  border-color: var(--mantine-color-blue-7);
+.card {
+  @mixin hover {
+    border-color: light-dark(var(--mantine-color-blue-4), var(--mantine-color-blue-7));
+  }
 }
 
 .imageWrapper {
   flex: 0 0 35%;
-  min-height: 100px;
+  min-height: rem(100px);
   position: relative;
 }
 
@@ -25,13 +23,9 @@
   right: 0;
   bottom: 0;
   width: 40%;
-  background: linear-gradient(to right, transparent, var(--mantine-color-white));
+  background: linear-gradient(to right, transparent, light-dark(var(--mantine-color-white), var(--mantine-color-dark-7)));
   pointer-events: none;
   z-index: 1;
-}
-
-:where([data-mantine-color-scheme='dark']) .imageWrapper::after {
-  background: linear-gradient(to right, transparent, var(--mantine-color-dark-7));
 }
 
 .image {

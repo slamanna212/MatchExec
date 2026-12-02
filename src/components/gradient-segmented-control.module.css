@@ -1,43 +1,30 @@
+/* Every SegmentedControl (theme classNames): pill shape, purple active indicator, no dividers. */
+
 .root {
-  border: none !important;
+  border: none;
 }
 
 .indicator {
   background-color: var(--mantine-primary-color-filled);
 }
 
-.control:not(:has([data-active])) {
-  background-color: var(--mantine-color-gray-2) !important;
-  border: none !important;
-}
-
-:where([data-mantine-color-scheme='dark']) .control:not(:has([data-active])) {
-  background-color: var(--mantine-color-dark-7) !important;
-}
-
 .control {
-  border: none !important;
-  border-right: none !important;
-  border-left: none !important;
-}
+  border: none;
 
-.control:not(:first-of-type) {
-  border-left: none !important;
-}
+  &::before,
+  &::after {
+    display: none;
+  }
 
-.control::before,
-.control::after {
-  display: none !important;
+  &:not(:has([data-active])) {
+    background-color: light-dark(var(--mantine-color-gray-2), var(--mantine-color-dark-7));
+  }
 }
 
 .label {
-  color: var(--mantine-color-dark-9) !important;
-}
+  color: light-dark(var(--mantine-color-dark-9), var(--mantine-color-gray-2));
 
-:where([data-mantine-color-scheme='dark']) .label {
-  color: var(--mantine-color-gray-2) !important;
-}
-
-.label[data-active] {
-  color: var(--mantine-color-white) !important;
+  &[data-active] {
+    color: var(--mantine-color-white);
+  }
 }

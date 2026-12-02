@@ -1,0 +1,25 @@
+/* NavLink (theme classNames). Desktop sidebar: purple hover and gradient active. Mobile drawer: subtle highlight. */
+.root {
+  border-radius: var(--mantine-radius-md);
+
+  @mixin larger-than $mantine-breakpoint-md {
+    @mixin hover {
+      background-color: alpha(var(--mantine-color-violet-6), 0.25);
+    }
+
+    &[data-active] {
+      background: linear-gradient(135deg, alpha(var(--mantine-color-violet-7), 0.7), alpha(var(--mantine-color-violet-8), 0.5));
+      box-shadow: 0 rem(2px) rem(8px) alpha(var(--mantine-color-violet-7), 0.3);
+    }
+  }
+
+  @mixin smaller-than $mantine-breakpoint-md {
+    @mixin hover {
+      background-color: alpha(var(--mantine-color-white), 0.08);
+    }
+
+    &[data-active] {
+      background-color: transparent;
+    }
+  }
+}

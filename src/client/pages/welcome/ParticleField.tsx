@@ -1,5 +1,5 @@
 import { useEffect, useRef } from 'react';
-import { useComputedColorScheme } from '@mantine/core';
+import { useComputedColorScheme, useMantineTheme, alpha as mantineAlpha, Box } from '@mantine/core';
 
 const KEYFRAME_ID = 'matchexec-particle-kf';
 
@@ -26,6 +26,7 @@ function targetCount() {
 export function ParticleField() {
   const containerRef = useRef<HTMLDivElement>(null);
   const colorScheme = useComputedColorScheme('dark');
+  const theme = useMantineTheme();
 
   useEffect(() => {
     if (!containerRef.current) return () => {};
@@ -52,8 +53,8 @@ export function ParticleField() {
           ? 0.55 + Math.random() * 0.4
           : 0.35 + Math.random() * 0.35;
         const color = isGold
-          ? `rgba(247,204,2,${alpha.toFixed(2)})`
-          : `rgba(168,85,247,${alpha.toFixed(2)})`;
+          ? mantineAlpha(theme.colors.gold[6], alpha)
+          : mantineAlpha(theme.colors.violet[4], alpha);
 
         const angle = Math.random() * Math.PI * 2;
         const dist = 85 + Math.random() * 65;
@@ -97,18 +98,12 @@ export function ParticleField() {
       clearTimeout(timer);
       fragments.forEach((p) => p.remove());
     };
-  }, [colorScheme]);
+  }, [colorScheme, theme]);
 
   return (
-    <div
+    <Box
       ref={containerRef}
-      style={{
-        position: 'fixed',
-        inset: 0,
-        pointerEvents: 'none',
-        overflow: 'hidden',
-        zIndex: 0,
-      }}
+      pos="fixed" inset={0} style={{ pointerEvents: 'none', overflow: 'hidden', zIndex: 0 }}
     />
   );
 }

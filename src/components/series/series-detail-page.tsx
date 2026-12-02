@@ -1,9 +1,7 @@
 import { useState, useEffect, useCallback } from 'react';
 import type { JSX } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router';
-import {
-  Stack, Group, Text, Grid, Skeleton, Alert, Anchor, Breadcrumbs, SegmentedControl,
-} from '@mantine/core';
+import { Stack, Group, Text, Grid, Skeleton, Alert, Anchor, Breadcrumbs, SegmentedControl, Container } from '@mantine/core';
 import { modals } from '@mantine/modals';
 import { IconAlertCircle } from '@tabler/icons-react';
 import { logger } from '@/lib/logger/client';
@@ -46,7 +44,7 @@ const TRANSITION_MESSAGES: Record<string, { loading: string; success: string }> 
 
 function DetailSkeleton(): JSX.Element {
   return (
-    <div className="container mx-auto py-6 px-2">
+    <Container size="xl" py="lg" px="xs">
       <Stack gap="lg">
         <Group gap="xs">
           <Skeleton height={16} width={80} />
@@ -68,7 +66,7 @@ function DetailSkeleton(): JSX.Element {
           </Grid.Col>
         </Grid>
       </Stack>
-    </div>
+    </Container>
   );
 }
 
@@ -187,12 +185,12 @@ export function SeriesDetailPage({ seriesId }: { seriesId: string }): JSX.Elemen
 
   if (error || !series) {
     return (
-      <div className="container mx-auto py-6 px-2">
+      <Container size="xl" py="lg" px="xs">
         <Stack>
           <Alert color="red" icon={<IconAlertCircle size={16} />}>{error ?? 'Series not found'}</Alert>
           <Anchor component={Link} to="/series">← Back to Series</Anchor>
         </Stack>
-      </div>
+      </Container>
     );
   }
 
@@ -201,8 +199,8 @@ export function SeriesDetailPage({ seriesId }: { seriesId: string }): JSX.Elemen
   const parentHref = isHistory ? '/series/history' : '/series';
 
   return (
-    <div className="container mx-auto py-6 pl-2 pr-2">
-      <Breadcrumbs mb="xs" visibleFrom="sm" style={{ marginLeft: '0.5rem' }}>
+    <Container size="xl" py="lg" px="xs">
+      <Breadcrumbs mb="xs" visibleFrom="sm" ml="0.5rem">
         <Anchor size="sm" c="dimmed" component={Link} to={parentHref}>{parentTitle}</Anchor>
         <Text size="sm">{series.name}</Text>
       </Breadcrumbs>
@@ -212,7 +210,7 @@ export function SeriesDetailPage({ seriesId }: { seriesId: string }): JSX.Elemen
         size="sm"
         c="dimmed"
         hiddenFrom="sm"
-        style={{ display: 'block', marginBottom: '0.5rem', marginLeft: '0.5rem' }}
+        display="block" mb="0.5rem" ml="0.5rem"
       >
         ← {parentTitle}
       </Anchor>
@@ -241,7 +239,7 @@ export function SeriesDetailPage({ seriesId }: { seriesId: string }): JSX.Elemen
               <SegmentedControl
                 size="sm"
                 value={tab}
-                style={{ maxWidth: '100%', overflowX: 'auto' }}
+                maw="100%" style={{ overflowX: 'auto' }}
                 onChange={changeTab}
                 data={[
                   { label: 'Overview', value: 'overview' },
@@ -280,6 +278,6 @@ export function SeriesDetailPage({ seriesId }: { seriesId: string }): JSX.Elemen
         onClose={() => setClosing(false)}
         onClosed={() => { void fetchData(); }}
       />
-    </div>
+    </Container>
   );
 }

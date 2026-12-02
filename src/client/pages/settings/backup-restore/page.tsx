@@ -147,12 +147,7 @@ function StatusDot({ tone }: { tone: StatusTone }) {
       mt={7}
       w={10}
       h={10}
-      style={{
-        borderRadius: '50%',
-        flexShrink: 0,
-        background: `var(--mantine-color-${color}-6)`,
-        boxShadow: `0 0 0 4px color-mix(in srgb, var(--mantine-color-${color}-6) 18%, transparent)`,
-      }}
+      bdrs="50%" bg={`var(--mantine-color-${color}-6)`} style={{ flexShrink: 0, boxShadow: `0 0 0 4px color-mix(in srgb, var(--mantine-color-${color}-6) 18%, transparent)` }}
     />
   );
 }
@@ -362,9 +357,9 @@ export default function BackupRestorePage() {
             )}
 
             <Group justify="space-between" align="flex-start" gap="md">
-              <Group gap="sm" align="flex-start" wrap="nowrap" style={{ flex: '1 1 320px', minWidth: 0 }}>
+              <Group gap="sm" align="flex-start" wrap="nowrap" flex="1 1 320px" miw={0}>
                 <StatusDot tone={status.tone} />
-                <Stack gap={2} style={{ minWidth: 0 }}>
+                <Stack gap={2} miw={0}>
                   <Text size="md" fw={600}>{status.title}</Text>
                   {status.line && <Text size="sm">{status.line}</Text>}
                   {status.last && <Text size="sm" c="dimmed">{status.last}</Text>}
@@ -392,10 +387,10 @@ export default function BackupRestorePage() {
             <Divider />
 
             <Group justify="space-between" align="center" wrap="nowrap">
-              <div>
+              <Box>
                 <Text fw={500}>Run automatic backups</Text>
                 <Text size="xs" c="dimmed">On by default for the built-in database, off for an external one.</Text>
-              </div>
+              </Box>
               <Switch
                 aria-label="Toggle automatic backups"
                 checked={enabled}
@@ -403,12 +398,12 @@ export default function BackupRestorePage() {
               />
             </Group>
 
-            <Stack gap={8} style={{ opacity: enabled ? 1 : 0.45 }}>
+            <Stack gap={8} opacity={enabled ? 1 : 0.45}>
               <Text fw={500}>
                 Schedule <Text span size="xs" c="dimmed" fw={400}>(server time zone)</Text>
               </Text>
               <SegmentedControl
-                style={{ alignSelf: 'flex-start', maxWidth: '100%' }}
+                maw="100%" style={{ alignSelf: 'flex-start' }}
                 data={PRESET_OPTIONS.map((p) => ({ value: p.value, label: p.label }))}
                 value={preset}
                 onChange={(v) => setPreset(v as BackupPreset)}
@@ -425,7 +420,7 @@ export default function BackupRestorePage() {
               )}
             </Stack>
 
-            <Stack gap={8} style={{ opacity: enabled ? 1 : 0.45 }}>
+            <Stack gap={8} opacity={enabled ? 1 : 0.45}>
               <Text fw={500}>Keep</Text>
               <Group gap="xs" align="center">
                 <NumberInput
@@ -499,7 +494,7 @@ export default function BackupRestorePage() {
                 gap={6}
                 py="xl"
                 px="md"
-                style={{ border: '1px dashed var(--mantine-color-default-border)', borderRadius: 'var(--mantine-radius-md)', textAlign: 'center' }}
+                bd="1px dashed var(--mantine-color-default-border)" bdrs="var(--mantine-radius-md)" ta="center"
               >
                 <Text fw={500}>No backups yet</Text>
                 <Text size="sm" c="dimmed" maw={420}>
@@ -521,7 +516,7 @@ export default function BackupRestorePage() {
                         onClick={() => { setFilter(f.value); setShowAll(false); }}
                       >
                         {f.label}
-                        <Text span size="xs" ml={6} style={{ opacity: 0.7 }}>{counts[f.value]}</Text>
+                        <Text span size="xs" ml={6} opacity={0.7}>{counts[f.value]}</Text>
                       </Button>
                     );
                   })}
@@ -538,7 +533,7 @@ export default function BackupRestorePage() {
                       px={8}
                       style={{ borderTop: '1px solid var(--mantine-color-default-border)' }}
                     >
-                      <Group gap="md" align="center" style={{ minWidth: 0 }}>
+                      <Group gap="md" align="center" miw={0}>
                         <Box w={124} style={{ flexShrink: 0 }}>
                           <Tooltip label={KIND_LABEL[b.kind].hint}>
                             <Badge color={KIND_LABEL[b.kind].color} variant="light" styles={{ label: { overflow: 'visible' } }}>

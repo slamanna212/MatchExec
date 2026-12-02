@@ -15,7 +15,8 @@ interface StageRingProps {
   thickness?: number;
 }
 
-const FALLBACK_COLOR = '#95a5a6';
+/** Ring colour without a game colour (theme colour key). */
+const FALLBACK_COLOR = 'gray.6';
 
 function getProgress(status: string, type: ItemType): number {
   const steps = type === 'tournament' ? TOURNAMENT_FLOW_STEPS : MATCH_FLOW_STEPS;

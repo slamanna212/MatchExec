@@ -1,0 +1,30 @@
+/* Game settings header (blurred cover behind the game's details) and the map pool grid. */
+
+.hero {
+  --accent-color: var(--mantine-color-gray-6);
+  position: relative;
+  overflow: hidden;
+  border-radius: var(--mantine-radius-md);
+  border: rem(1px) solid alpha(var(--accent-color), 0.35);
+  background-color: var(--mantine-color-dark-6);
+}
+
+.heroBackdrop {
+  position: absolute;
+  inset: rem(-40px);
+  width: calc(100% + rem(80px));
+  height: calc(100% + rem(80px));
+  object-fit: cover;
+  filter: blur(rem(28px)) brightness(0.4) saturate(1.3);
+}
+
+.heroCover {
+  flex-shrink: 0;
+  box-shadow: 0 rem(8px) rem(24px) alpha(var(--mantine-color-black), 0.5);
+}
+
+.mapGrid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(rem(190px), 1fr));
+  gap: rem(12px);
+}

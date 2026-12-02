@@ -310,7 +310,7 @@ export default function EditMatchPage() {
   if (loading) {
     return (
       <Container>
-        <Center style={{ minHeight: '400px' }}>
+        <Center mih="400px">
           <Loader size="lg" />
         </Center>
       </Container>
@@ -382,7 +382,7 @@ export default function EditMatchPage() {
 
             <Divider
               label={
-                <Text size="xs" fw={500} c="dimmed" tt="uppercase" style={{ letterSpacing: '0.06em' }}>
+                <Text size="xs" fw={500} c="dimmed" tt="uppercase" lts="0.06em">
                   Options
                 </Text>
               }

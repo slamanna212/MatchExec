@@ -1,0 +1,98 @@
+/* Date pickers (theme classNames for DateTimePicker, DatePickerInput, DatePicker): violet accents instead of red. */
+
+.dropdown {
+  @mixin dark {
+    background-color: var(--mantine-color-surface);
+    border-color: alpha(var(--mantine-color-violet-5), 0.35);
+    box-shadow: var(--mantine-shadow-xl);
+  }
+}
+
+/* Inline calendar (DatePicker range in the feed filters). */
+.inline {
+  @mixin dark {
+    background-color: var(--mantine-color-surface);
+    border: rem(1px) solid alpha(var(--mantine-color-violet-5), 0.25);
+    border-radius: var(--mantine-radius-md);
+    padding: var(--mantine-spacing-xs);
+  }
+}
+
+.weekday {
+  @mixin dark {
+    color: alpha(var(--mantine-color-violet-5), 0.75);
+    font-weight: 600;
+  }
+}
+
+.day {
+  border-radius: var(--mantine-radius-sm);
+
+  @mixin dark {
+    color: var(--mantine-color-gray-1);
+  }
+
+  &[data-weekend] {
+    color: light-dark(var(--mantine-color-violet-6), var(--mantine-color-violet-3));
+  }
+
+  &[data-today] {
+    border: rem(1px) solid var(--mantine-color-violet-5);
+    color: light-dark(var(--mantine-color-violet-7), var(--mantine-color-violet-2));
+  }
+
+  &[data-in-range] {
+    background-color: light-dark(alpha(var(--mantine-color-violet-6), 0.12), alpha(var(--mantine-color-violet-6), 0.2));
+  }
+
+  &[data-selected] {
+    background-color: var(--mantine-color-violet-6);
+    color: var(--mantine-color-white);
+  }
+
+  &[data-outside] {
+    @mixin dark {
+      color: alpha(var(--mantine-color-white), 0.18);
+    }
+  }
+
+  &[data-disabled] {
+    @mixin dark {
+      color: alpha(var(--mantine-color-white), 0.25);
+    }
+  }
+}
+
+.calendarHeaderLevel {
+  @mixin dark {
+    color: var(--mantine-color-gray-1);
+    font-weight: 600;
+  }
+}
+
+.calendarHeaderControl {
+  color: light-dark(var(--mantine-color-violet-6), var(--mantine-color-violet-4));
+
+  @mixin dark {
+    @mixin hover {
+      background-color: alpha(var(--mantine-color-violet-6), 0.2);
+    }
+  }
+}
+
+.timeWrapper {
+  @mixin dark {
+    border-top: rem(1px) solid alpha(var(--mantine-color-violet-5), 0.2);
+    padding-top: var(--mantine-spacing-xs);
+    margin-top: rem(4px);
+  }
+}
+
+.submitButton {
+  background-color: var(--mantine-color-violet-6);
+  color: var(--mantine-color-white);
+
+  @mixin hover {
+    background-color: var(--mantine-color-violet-7);
+  }
+}

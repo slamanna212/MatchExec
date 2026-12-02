@@ -1,4 +1,4 @@
-import { Text, Stack, Card, Group, Badge, Button } from '@mantine/core';
+import { Text, Stack, Card, Group, Badge, Button, Box } from '@mantine/core';
 import { useEffect, useState } from 'react';
 import type { JSX } from 'react';
 import type { GameWithIcon, TournamentFormData } from './useTournamentForm';
@@ -129,7 +129,7 @@ export function TournamentReviewStep({
           )}
 
           {formData.preCreatedTeams && formData.preCreatedTeams.length > 0 && (
-            <div>
+            <Box>
               <Text fw={500} mb="xs">Pre-Created Teams:</Text>
               <Group gap="xs">
                 {formData.preCreatedTeams.map((teamName, index) => (
@@ -138,7 +138,7 @@ export function TournamentReviewStep({
                   </Badge>
                 ))}
               </Group>
-            </div>
+            </Box>
           )}
 
           <Group>

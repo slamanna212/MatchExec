@@ -3,7 +3,7 @@ import { Container, Title, Text, Button, Group } from '@mantine/core';
 
 export default function NotFound() {
   return (
-    <Container size="md" style={{ textAlign: 'center', paddingTop: '5rem' }}>
+    <Container size="md" ta="center" pt="5rem">
       <Title order={1} size="h1" mb="md">
         404 - Page Not Found
       </Title>

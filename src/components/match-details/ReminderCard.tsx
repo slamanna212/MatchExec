@@ -59,7 +59,7 @@ export function ReminderCard({ reminder, showDescription }: ReminderCardProps): 
   return (
     <Card key={reminder.id} shadow="sm" padding="sm" radius="md" withBorder w="100%" maw={500}>
       <Group justify="space-between" align="flex-start">
-        <Stack gap="xs" style={{ flex: 1 }}>
+        <Stack gap="xs" flex={1}>
           <Group gap="xs">
             <Badge
               size="xs"

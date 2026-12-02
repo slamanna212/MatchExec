@@ -1,5 +1,5 @@
 import type { JSX, ReactNode } from 'react';
-import { Stack, Group, Text, Card, ThemeIcon, Badge, Button, Table } from '@mantine/core';
+import { Stack, Group, Text, Card, ThemeIcon, Badge, Button, Table, Box } from '@mantine/core';
 import { IconTrophy, IconListDetails, IconArrowRight } from '@tabler/icons-react';
 import { EmptyState } from '@/components/EmptyState';
 import { SectionLabel } from '@/components/SectionLabel';
@@ -9,6 +9,7 @@ import { recentResults, upcomingEvents } from './series-schedule-helpers';
 import { formatPoints, ordinal } from './series-shared';
 import type { SeriesEventView, SeriesSummary } from './series-shared';
 import type { SeriesTab } from './series-detail-page';
+import rankedClasses from '../shared/ranked-table.module.css';
 
 export type OpenTab = (tab: SeriesTab) => void;
 
@@ -19,17 +20,17 @@ export function ChampionBanner({ champion }: { champion: NonNullable<SeriesSumma
       radius="md"
       padding="lg"
       data-testid="champion-banner"
-      style={{ borderColor: 'var(--mantine-color-yellow-6)', background: 'light-dark(rgba(250, 176, 5, 0.08), rgba(250, 176, 5, 0.06))' }}
+      className={rankedClasses.champion}
     >
       <Group gap="md" wrap="nowrap">
         <ThemeIcon size={48} radius="xl" color="yellow" variant="filled"><IconTrophy size={26} /></ThemeIcon>
-        <div style={{ minWidth: 0 }}>
+        <Box miw={0}>
           <SectionLabel>Champion</SectionLabel>
           <Text size="xl" fw={700} truncate>{champion.name}</Text>
           <Text size="xs" c="dimmed">
             {champion.source === 'season_playoff' ? 'Won the season playoffs' : 'Finished first in the season standings'}
           </Text>
-        </div>
+        </Box>
       </Group>
     </Card>
   );
@@ -136,7 +137,7 @@ export function StandingsSnapshot({ standings, limit, label = 'Standings', onOpe
                 <Table.Td w={44}><Text size="sm" fw={700} c={r.rank === 1 ? 'yellow' : 'dimmed'}>{ordinal(r.rank)}</Text></Table.Td>
                 <Table.Td>
                   <Group gap={8} wrap="nowrap">
-                    {r.color && <span style={{ width: 8, height: 8, borderRadius: 4, background: r.color, flexShrink: 0 }} />}
+                    {r.color && <Box component="span" w={8} h={8} bdrs={4} bg={r.color} style={{ flexShrink: 0 }} />}
                     <Text size="sm" fw={500} truncate>{r.name}</Text>
                   </Group>
                 </Table.Td>

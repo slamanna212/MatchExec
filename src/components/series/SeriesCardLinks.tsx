@@ -1,6 +1,6 @@
 import type { JSX } from 'react';
 import { Link } from 'react-router';
-import { Anchor, Group, Text } from '@mantine/core';
+import { Anchor, Group, Text, Box } from '@mantine/core';
 import { IconTrophy } from '@tabler/icons-react';
 
 import type { SeriesRef } from '@/shared/types';
@@ -16,11 +16,11 @@ export function SeriesCardLinks({ series }: { series?: SeriesRef[] }): JSX.Eleme
   if (!series || series.length === 0) return null;
 
   return (
-    <Group gap={4} wrap="nowrap" style={{ minWidth: 0 }}>
+    <Group gap={4} wrap="nowrap" miw={0}>
       <IconTrophy size={12} color="var(--mantine-color-teal-6)" style={{ flexShrink: 0 }} />
       <Text size="xs" fw={500} c="teal" truncate>
         {series.map((s, i) => (
-          <span key={s.id}>
+          <Box component="span" key={s.id}>
             {i > 0 && ', '}
             <Anchor
               component={Link}
@@ -32,7 +32,7 @@ export function SeriesCardLinks({ series }: { series?: SeriesRef[] }): JSX.Eleme
             >
               {s.name}
             </Anchor>
-          </span>
+          </Box>
         ))}
       </Text>
     </Group>

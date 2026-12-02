@@ -5,12 +5,10 @@
   margin: 0 auto;
 }
 
-.card:hover {
-  border-color: var(--mantine-color-blue-4);
-}
-
-:where([data-mantine-color-scheme='dark']) .card:hover {
-  border-color: var(--mantine-color-blue-7);
+.card {
+  @mixin hover {
+    border-color: light-dark(var(--mantine-color-blue-4), var(--mantine-color-blue-7));
+  }
 }
 
 .outerGroup {
@@ -23,7 +21,7 @@
 
 .imageWrapper {
   flex: 0 0 40%;
-  min-height: 80px;
+  min-height: rem(80px);
   position: relative;
 }
 
@@ -34,13 +32,9 @@
   right: 0;
   bottom: 0;
   width: 40%;
-  background: linear-gradient(to right, transparent, var(--mantine-color-white));
+  background: linear-gradient(to right, transparent, light-dark(var(--mantine-color-white), var(--mantine-color-dark-7)));
   pointer-events: none;
   z-index: 1;
-}
-
-:where([data-mantine-color-scheme='dark']) .imageWrapper::after {
-  background: linear-gradient(to right, transparent, var(--mantine-color-dark-7));
 }
 
 .image {
@@ -56,7 +50,7 @@
 }
 
 .contentWithAction {
-  padding-right: 130px;
+  padding-right: rem(130px);
 }
 
 .action {
@@ -69,7 +63,7 @@
   gap: var(--mantine-spacing-xs);
 }
 
-@media (max-width: 640px) {
+@media (max-width: $mantine-breakpoint-sm) {
   .card {
     width: 95%;
   }

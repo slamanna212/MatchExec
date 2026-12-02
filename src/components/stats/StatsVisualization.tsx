@@ -1,6 +1,6 @@
 import { useEffect, useState, useMemo } from 'react';
 import type { JSX } from 'react';
-import { Tabs, Stack, Text, Group, Divider, Skeleton } from '@mantine/core';
+import { Tabs, Stack, Text, Group, Divider, Skeleton, Box } from '@mantine/core';
 import { IconLayoutGrid, IconMap } from '@tabler/icons-react';
 import type { MatchPlayerStats, GameStatDefinition, MatchParticipant, PerMapStatRow } from '@/shared/types';
 import { StatCallouts, type PlayerStatEntry } from './StatCallouts';
@@ -23,10 +23,10 @@ interface Props {
 function SectionHeader({ label }: { label: string }) {
   return (
     <Group gap="sm" mb="xs">
-      <Text size="xs" fw={700} tt="uppercase" c="dimmed" style={{ letterSpacing: '0.1em', whiteSpace: 'nowrap' }}>
+      <Text size="xs" fw={700} tt="uppercase" c="dimmed" lts="0.1em" style={{ whiteSpace: 'nowrap' }}>
         {label}
       </Text>
-      <Divider style={{ flex: 1 }} />
+      <Divider flex={1} />
     </Group>
   );
 }
@@ -130,7 +130,7 @@ export function StatsVisualization({ matchId, gameId, games = [] }: Props): JSX.
   return (
     <Stack gap="xl">
       <Tabs value={activeTab} onChange={v => setActiveTab(v ?? 'overall')} variant="pills">
-        <Tabs.List style={{ overflowX: 'auto', flexWrap: 'nowrap', gap: 4, paddingBottom: 2 }}>
+        <Tabs.List pb={2} style={{ overflowX: 'auto', flexWrap: 'nowrap', gap: 4 }}>
           {showOverall && (
             <Tabs.Tab value="overall" leftSection={<IconLayoutGrid size={13} />}>
               Overall
@@ -155,18 +155,18 @@ export function StatsVisualization({ matchId, gameId, games = [] }: Props): JSX.
         </Text>
       ) : (
         <>
-          <div>
+          <Box>
             <SectionHeader label="Highlights" />
             <StatCallouts players={activePlayers} statDefs={statDefs} />
-          </div>
-          <div>
+          </Box>
+          <Box>
             <SectionHeader label="Team Breakdown" />
             <TeamDonutCharts players={activePlayers} statDefs={statDefs} />
-          </div>
-          <div>
+          </Box>
+          <Box>
             <SectionHeader label="Player Leaderboard" />
             <PlayerLeaderboard players={activePlayers} statDefs={statDefs} />
-          </div>
+          </Box>
         </>
       )}
     </Stack>

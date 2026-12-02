@@ -1,5 +1,6 @@
 import type { JSX } from 'react';
 import { Badge, type BadgeProps } from '@mantine/core';
+import { LiveDot } from './LiveDot';
 import { statusMeta } from '@/lib/status-meta';
 
 interface StatusBadgeProps extends Omit<BadgeProps, 'color' | 'children'> {
@@ -15,7 +16,7 @@ export function StatusBadge({ status, label, live, variant = 'light', size = 'sm
   const meta = statusMeta(status);
   return (
     <Badge color={meta.color} variant={variant} size={size} style={live ? { overflow: 'visible', ...style } : style} {...rest}>
-      {live && <span className="live-pulse-dot" style={{ color: variant === 'filled' ? 'white' : undefined }} />}
+      {live && <LiveDot c={variant === 'filled' ? 'white' : undefined} />}
       {label ?? meta.label}
     </Badge>
   );

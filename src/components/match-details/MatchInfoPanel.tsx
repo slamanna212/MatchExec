@@ -1,15 +1,5 @@
 import type { JSX } from 'react';
-import {
-  Stack,
-  Group,
-  Avatar,
-  Text,
-  Button,
-  Card,
-  Badge,
-  Image,
-  Divider,
-} from '@mantine/core';
+import { Stack, Group, Avatar, Text, Button, Card, Badge, Image, Divider, Box } from '@mantine/core';
 import { modals } from '@mantine/modals';
 import { useNavigate } from 'react-router';
 import type { MatchWithGameDetails, MatchGameResult } from '@/shared/types';
@@ -232,24 +222,24 @@ export function MatchInfoPanel({
   onStatusTransition,
 }: MatchInfoPanelProps): JSX.Element {
   return (
-    <div style={{ position: 'sticky', top: 20 }}>
+    <Box pos="sticky" top={20}>
       <Stack gap="md">
         {/* Card 1: Header & Featured Image */}
         <Card withBorder radius="md" padding="lg" shadow="sm">
           <Stack gap="md">
             <Group>
               <Avatar src={match.game_icon} alt={match.game_name} size="lg" />
-              <Stack gap="xs" style={{ flex: 1 }}>
+              <Stack gap="xs" flex={1}>
                 <Text size="xl" fw={600}>{match.name}</Text>
                 <Text size="md" c="dimmed">{match.game_name}</Text>
               </Stack>
               <StageRing status={match.status} gameColor={match.game_color} size={60} thickness={6} />
             </Group>
             {match.description && (
-              <div>
+              <Box>
                 <Text size="sm" fw={500} c="dimmed">Description:</Text>
                 <Text size="sm">{match.description}</Text>
-              </div>
+              </Box>
             )}
             {match.event_image_url && (
               <Image src={match.event_image_url} alt={match.name} radius="md" fit="cover" h={200} />
@@ -273,6 +263,6 @@ export function MatchInfoPanel({
           />
         )}
       </Stack>
-    </div>
+    </Box>
   );
 }

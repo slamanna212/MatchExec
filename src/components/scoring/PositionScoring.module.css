@@ -1,63 +1,73 @@
 /* Same master-detail layout as TeamMapScoring/FfaMapScoring */
 .container {
   display: grid;
-  grid-template-columns: 260px 1fr;
-  height: calc(100dvh - 220px);
-  min-height: 480px;
+  grid-template-columns: rem(260px) 1fr;
+  height: calc(100dvh - rem(220px));
+  min-height: rem(480px);
   overflow: hidden;
-  border-radius: 8px;
+  border-radius: var(--mantine-radius-md);
+
+  @mixin smaller-than $mantine-breakpoint-sm {
+    display: flex;
+    flex-direction: column;
+    height: auto;
+    min-height: unset;
+  }
+}
+
+/* Thin scrollbars on the two scrolling columns */
+.scroll {
+  scrollbar-width: thin;
+  scrollbar-color: alpha(var(--mantine-color-text), 0.12) transparent;
 }
 
 /* ── Sidebar ─────────────────────────────────────────── */
 .sidebarWrapper {
   position: relative;
   overflow: hidden;
-  border-right: 1px solid var(--mantine-color-dark-4);
+  border-right: rem(1px) solid var(--mantine-color-default-border);
+
+  @mixin smaller-than $mantine-breakpoint-sm {
+    display: none;
+  }
 }
 
 .sidebar {
+  composes: scroll;
   height: 100%;
   overflow-y: auto;
-  scrollbar-width: thin;
-  scrollbar-color: rgba(255, 255, 255, 0.12) transparent;
-}
-
-.sidebar::-webkit-scrollbar {
-  width: 5px;
-}
-.sidebar::-webkit-scrollbar-track { background: transparent; }
-.sidebar::-webkit-scrollbar-thumb {
-  background: rgba(255, 255, 255, 0.12);
-  border-radius: 3px;
 }
 
 .sidebarHeader {
-  padding: 12px 14px 8px;
-  font-size: 10px;
+  padding: rem(12px) rem(14px) rem(8px);
+  font-size: rem(10px);
   font-weight: 700;
   text-transform: uppercase;
   letter-spacing: 0.08em;
   color: var(--mantine-color-dimmed);
-  border-bottom: 1px solid var(--mantine-color-dark-5);
+  border-bottom: rem(1px) solid var(--mantine-color-default-border);
 }
 
 /* ── Race list items ─────────────────────────────────── */
 .raceItem {
   display: flex;
-  gap: 10px;
-  padding: 10px 12px;
+  gap: rem(10px);
+  padding: rem(10px) rem(12px);
   cursor: pointer;
-  border-left: 3px solid transparent;
+  border-left: rem(3px) solid transparent;
   align-items: flex-start;
   transition: background 0.15s ease, border-color 0.15s ease;
-}
 
-.raceItem:hover {
-  background: rgba(255, 255, 255, 0.04);
+  @mixin hover {
+    background: alpha(var(--mantine-color-text), 0.04);
+  }
 }
 
 .raceItemSelected {
-  background: rgba(255, 255, 255, 0.07) !important;
+  &,
+  &:hover {
+    background: alpha(var(--mantine-color-text), 0.07);
+  }
 }
 
 .raceItemCompleted {
@@ -65,13 +75,11 @@
 }
 
 .raceThumb {
-  width: 72px;
-  height: 48px;
-  border-radius: 5px;
-  object-fit: cover;
+  width: rem(72px);
+  height: rem(48px);
+  border-radius: var(--mantine-radius-sm);
   flex-shrink: 0;
-  background: var(--mantine-color-dark-6);
-  display: block;
+  background: var(--mantine-color-default);
   transition: transform 0.2s ease;
 }
 
@@ -82,81 +90,82 @@
 .raceInfo {
   flex: 1;
   min-width: 0;
-  padding-top: 1px;
+  padding-top: rem(1px);
 }
 
 .raceRound {
-  font-size: 10px;
+  font-size: rem(10px);
   font-weight: 700;
   text-transform: uppercase;
   letter-spacing: 0.06em;
   color: var(--mantine-color-dimmed);
-  margin-bottom: 2px;
+  margin-bottom: rem(2px);
 }
 
 .raceName {
-  font-size: 13px;
+  font-size: rem(13px);
   font-weight: 600;
   color: var(--mantine-color-text);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
   line-height: 1.3;
-  margin-bottom: 5px;
+  margin-bottom: rem(5px);
 }
 
 /* ── Detail panel ────────────────────────────────────── */
 .detailPanel {
+  composes: scroll;
   overflow-y: auto;
-  padding: 20px;
-  scrollbar-width: thin;
-  scrollbar-color: rgba(255, 255, 255, 0.12) transparent;
+  padding: rem(20px);
+
+  @mixin smaller-than $mantine-breakpoint-sm {
+    padding: rem(14px);
+  }
 }
 
-.detailPanel::-webkit-scrollbar { width: 5px; }
-.detailPanel::-webkit-scrollbar-track { background: transparent; }
-.detailPanel::-webkit-scrollbar-thumb {
-  background: rgba(255, 255, 255, 0.12);
-  border-radius: 3px;
-}
-
-/* Race hero image */
+/* Race hero image (always dark under the overlay) */
 .raceHero {
   position: relative;
-  height: 140px;
-  border-radius: 10px;
+  height: rem(140px);
+  border-radius: var(--mantine-radius-md);
   overflow: hidden;
-  background: var(--mantine-color-dark-6);
-  margin-bottom: 20px;
+  background-color: var(--mantine-color-dark-6);
+  margin-bottom: rem(20px);
   background-size: cover;
   background-position: center;
+
+  @mixin smaller-than $mantine-breakpoint-sm {
+    height: rem(110px);
+    margin-bottom: rem(14px);
+  }
 }
 
 .raceHeroOverlay {
   position: absolute;
   inset: 0;
-  background: linear-gradient(to top, rgba(10, 5, 30, 0.95) 0%, rgba(10, 5, 30, 0.4) 45%, rgba(109, 40, 217, 0.12) 100%);
   display: flex;
   flex-direction: column;
   justify-content: flex-end;
-  padding: 14px 16px;
+  padding: rem(14px) rem(16px);
+  background: linear-gradient(to top, alpha(var(--mantine-color-midnight-9), 0.95) 0%, alpha(var(--mantine-color-midnight-9), 0.4) 45%, alpha(var(--mantine-color-violet-7), 0.12) 100%);
 }
 
 .raceHeroRound {
-  font-size: 11px;
+  font-size: rem(11px);
   font-weight: 700;
   text-transform: uppercase;
   letter-spacing: 0.1em;
-  color: rgba(255, 255, 255, 0.65);
-  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.9);
-  margin-bottom: 2px;
+  color: alpha(var(--mantine-color-white), 0.65);
+  text-shadow: 0 rem(1px) rem(2px) alpha(var(--mantine-color-black), 0.9);
+  margin-bottom: rem(2px);
 }
 
 .raceHeroTitle {
-  font-size: 20px;
+  font-size: rem(20px);
   font-weight: 700;
-  color: #fff;
-  text-shadow: 0 1px 4px rgba(0, 0, 0, 0.95);
+  color: var(--mantine-color-white);
+  text-shadow: 0 rem(1px) rem(4px) alpha(var(--mantine-color-black), 0.95);
   line-height: 1.2;
 }
 
@@ -164,43 +173,43 @@
 .participantList {
   display: flex;
   flex-direction: column;
-  gap: 8px;
-  margin-bottom: 16px;
+  gap: rem(8px);
+  margin-bottom: rem(16px);
 }
 
 .participantRow {
   display: flex;
   align-items: center;
-  gap: 12px;
-  padding: 12px 14px;
-  border-radius: 8px;
-  background: var(--mantine-color-dark-6);
-  border: 1px solid var(--mantine-color-dark-4);
+  gap: rem(12px);
+  padding: rem(12px) rem(14px);
+  border-radius: var(--mantine-radius-md);
+  background: var(--mantine-color-default);
+  border: rem(1px) solid var(--mantine-color-default-border);
   transition: border-color 0.15s;
 }
 
 .participantRowAssigned {
-  border-color: rgba(64, 192, 87, 0.3);
-  background: rgba(64, 192, 87, 0.05);
+  border-color: alpha(var(--mantine-color-green-6), 0.3);
+  background: alpha(var(--mantine-color-green-6), 0.05);
 }
 
 .participantAvatar {
-  width: 32px;
-  height: 32px;
+  width: rem(32px);
+  height: rem(32px);
   border-radius: 50%;
-  background: var(--mantine-color-dark-4);
+  background: var(--mantine-color-default-hover);
   display: flex;
   align-items: center;
   justify-content: center;
   flex-shrink: 0;
-  font-size: 13px;
+  font-size: rem(13px);
   font-weight: 700;
   color: var(--mantine-color-dimmed);
 }
 
 .participantName {
   flex: 1;
-  font-size: 14px;
+  font-size: rem(14px);
   font-weight: 600;
   color: var(--mantine-color-text);
   min-width: 0;
@@ -211,32 +220,43 @@
 
 .participantSelect {
   flex-shrink: 0;
-  width: 160px;
+  width: rem(160px);
+
+  @mixin smaller-than $mantine-breakpoint-sm {
+    width: rem(130px);
+  }
 }
 
 /* ── Mobile horizontal race list ─────────────────────── */
 .mobileRaceList {
   display: none;
+
+  @mixin smaller-than $mantine-breakpoint-sm {
+    display: flex;
+    gap: rem(10px);
+    overflow-x: auto;
+    padding: rem(12px) rem(16px);
+    border-bottom: rem(1px) solid var(--mantine-color-default-border);
+    scrollbar-width: none;
+  }
 }
 
 .mobileRaceItem {
   flex-shrink: 0;
-  width: 90px;
+  width: rem(90px);
   cursor: pointer;
   display: flex;
   flex-direction: column;
-  gap: 5px;
+  gap: rem(5px);
 }
 
 .mobileRaceThumb {
-  width: 90px;
-  height: 60px;
-  border-radius: 6px;
-  object-fit: cover;
-  background: var(--mantine-color-dark-6);
-  border: 2px solid transparent;
+  width: rem(90px);
+  height: rem(60px);
+  border-radius: var(--mantine-radius-sm);
+  background: var(--mantine-color-default);
+  border: rem(2px) solid transparent;
   transition: border-color 0.15s ease;
-  display: block;
 }
 
 .mobileRaceThumbSelected {
@@ -248,7 +268,7 @@
 }
 
 .mobileRaceName {
-  font-size: 11px;
+  font-size: rem(11px);
   font-weight: 600;
   color: var(--mantine-color-text);
   text-align: center;
@@ -258,44 +278,4 @@
   -webkit-line-clamp: 2;
   -webkit-box-orient: vertical;
   word-break: break-word;
-}
-
-/* ── Responsive ──────────────────────────────────────── */
-@media (max-width: 768px) {
-  .container {
-    display: flex;
-    flex-direction: column;
-    height: auto;
-    min-height: unset;
-  }
-
-  .sidebarWrapper {
-    display: none;
-  }
-
-  .mobileRaceList {
-    display: flex;
-    gap: 10px;
-    overflow-x: auto;
-    padding: 12px 16px;
-    border-bottom: 1px solid var(--mantine-color-dark-4);
-    scrollbar-width: none;
-  }
-
-  .mobileRaceList::-webkit-scrollbar {
-    display: none;
-  }
-
-  .detailPanel {
-    padding: 14px;
-  }
-
-  .raceHero {
-    height: 110px;
-    margin-bottom: 14px;
-  }
-
-  .participantSelect {
-    width: 130px;
-  }
 }

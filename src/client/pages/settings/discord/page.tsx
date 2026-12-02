@@ -1,4 +1,4 @@
-import { Card, Text, Stack, TextInput, Button, Group, PasswordInput, Checkbox, Skeleton, Switch, NumberInput, Collapse, UnstyledButton, SimpleGrid, Menu, ActionIcon } from '@mantine/core';
+import { Card, Text, Stack, TextInput, Button, Group, PasswordInput, Checkbox, Skeleton, Switch, NumberInput, Collapse, UnstyledButton, SimpleGrid, Menu, ActionIcon, Box } from '@mantine/core';
 import { modals } from '@mantine/modals';
 import { Link } from 'react-router';
 import { SettingsSaveButton } from '@/components/SettingsSaveButton';
@@ -12,6 +12,7 @@ import { PageLayout } from '@/components/PageLayout';
 import { PageHeader } from '@/components/PageHeader';
 import { discordIdError } from '@/shared/discord-ids';
 import { apiDelete, apiGet, apiPost, apiPut, errorMessage } from '@/lib/api';
+import classes from './discord-settings.module.css';
 
 interface DiscordSettings {
   application_id?: string;
@@ -55,13 +56,13 @@ function SectionHeader({ icon, title, summary, open, onToggle, last }: {
       px="md"
       py="sm"
       mih={44}
-      style={{ display: 'flex', alignItems: 'center', gap: 12, borderBottom: last && !open ? 'none' : '1px solid var(--mantine-color-default-border)' }}
+      display="flex" style={{ alignItems: 'center', gap: 12, borderBottom: last && !open ? 'none' : '1px solid var(--mantine-color-default-border)' }}
     >
-      <span style={{ display: 'flex', color: 'var(--mantine-color-indigo-4)' }}>{icon}</span>
-      <div style={{ flex: 1, minWidth: 0 }}>
+      <Box component="span" display="flex" c="indigo.4">{icon}</Box>
+      <Box flex={1} miw={0}>
         <Text fw={600} size="sm">{title}</Text>
         <Text size="xs" c="dimmed" truncate>{summary}</Text>
-      </div>
+      </Box>
       <IconChevronDown size={18} style={{ transform: open ? 'rotate(180deg)' : undefined, transition: 'transform 0.2s ease' }} />
     </UnstyledButton>
   );
@@ -283,9 +284,9 @@ export default function DiscordSettingsPage() {
           />
 
           {/* Where notifications post */}
-          <div>
+          <Box>
             <Group justify="space-between" align="baseline" mb="sm">
-              <Text size="xs" fw={600} tt="uppercase" c="dimmed" style={{ letterSpacing: '0.05em' }}>Where notifications post</Text>
+              <Text size="xs" fw={600} tt="uppercase" c="dimmed" lts="0.05em">Where notifications post</Text>
               {!channelsLoading && (
                 <Text size="xs" c="dimmed">
                   {NOTIFICATION_TYPES.filter(t => textChannels.some(ch => ch[t.flag])).length} of {NOTIFICATION_TYPES.length} types have a channel
@@ -305,20 +306,17 @@ export default function DiscordSettingsPage() {
                       padding="md"
                       radius="md"
                       withBorder
-                      style={ok ? undefined : { borderColor: 'rgba(255,107,107,0.45)' }}
+                      className={ok ? undefined : classes.missing}
                     >
                       <Stack gap="sm">
                         <Group gap={8} wrap="nowrap">
-                          <span
-                            aria-hidden
-                            style={{ width: 8, height: 8, borderRadius: '50%', flexShrink: 0, background: ok ? '#51cf66' : '#ff6b6b', boxShadow: `0 0 8px ${ok ? '#51cf66' : '#ff6b6b'}` }}
-                          />
-                          <Text fw={600} size="sm" style={{ flex: 1 }}>{type.label}</Text>
+                          <Box component="span" aria-hidden className={classes.dot} data-ok={ok || undefined} />
+                          <Text fw={600} size="sm" flex={1}>{type.label}</Text>
                         </Group>
                         <Text size="xs" c="dimmed" mih={34}>{type.description}</Text>
                         <Group gap={6}>
                           {assigned.map(ch => (
-                            <Group key={ch.id} gap={4} wrap="nowrap" px="xs" mih={{ base: 36, sm: 28 }} style={{ borderRadius: 4, background: 'var(--mantine-color-default-hover)' }}>
+                            <Group key={ch.id} gap={4} wrap="nowrap" px="xs" mih={{ base: 36, sm: 28 }} bdrs={4} bg="var(--mantine-color-default-hover)">
                               <IconHash size={13} style={{ opacity: 0.6 }} />
                               <Text size="sm">{channelLabel(ch)}</Text>
                               <ActionIcon
@@ -340,7 +338,8 @@ export default function DiscordSettingsPage() {
                                   size="compact-sm"
                                   mih={{ base: 36, sm: 28 }}
                                   leftSection={<IconPlus size={13} />}
-                                  style={{ borderStyle: 'dashed', color: ok ? undefined : '#ff8787' }}
+                                  c={ok ? undefined : 'red.4'}
+                                  className={classes.add}
                                 >
                                   {ok ? 'Add' : 'Assign a channel'}
                                 </Button>
@@ -361,7 +360,8 @@ export default function DiscordSettingsPage() {
                               size="compact-sm"
                               mih={{ base: 36, sm: 28 }}
                               leftSection={<IconPlus size={13} />}
-                              style={{ borderStyle: 'dashed', color: ok ? undefined : '#ff8787' }}
+                              c={ok ? undefined : 'red.4'}
+                              className={classes.add}
                             >
                               {textChannels.length === 0 ? 'Add a channel' : 'New channel'}
                             </Button>
@@ -372,11 +372,11 @@ export default function DiscordSettingsPage() {
                   );
                 })}
             </SimpleGrid>
-          </div>
+          </Box>
 
           {/* Configuration */}
-          <div>
-            <Text size="xs" fw={600} tt="uppercase" c="dimmed" mb="sm" style={{ letterSpacing: '0.05em' }}>Configuration</Text>
+          <Box>
+            <Text size="xs" fw={600} tt="uppercase" c="dimmed" mb="sm" lts="0.05em">Configuration</Text>
             <Card padding={0} radius="md" withBorder style={{ overflow: 'hidden' }}>
               <SectionHeader
                 icon={<IconKey size={18} />}
@@ -396,7 +396,7 @@ export default function DiscordSettingsPage() {
                       description="Application ID from Discord Developer Portal"
                       {...form.getInputProps('application_id')}
                       disabled={loading}
-                      style={{ flex: 1 }}
+                      flex={1}
                     />
                     <Button
                       variant="outline"
@@ -491,7 +491,7 @@ export default function DiscordSettingsPage() {
                         placeholder="Role ID for announcements"
                         {...form.getInputProps('announcement_role_id')}
                         disabled={loading || form.values.mention_everyone}
-                        style={{ flex: 1 }}
+                        flex={1}
                       />
 
                       <Checkbox
@@ -542,7 +542,7 @@ export default function DiscordSettingsPage() {
                 </Stack>
               </Collapse>
             </Card>
-          </div>
+          </Box>
 
           <SettingsSaveButton loading={saving} disabled={loading} />
         </Stack>

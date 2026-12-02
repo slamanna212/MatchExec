@@ -1,8 +1,5 @@
 import type { JSX } from 'react';
-import {
-  Stack, Text, Group, NumberInput, Switch, UnstyledButton, CloseButton, SegmentedControl, Select, ActionIcon, Menu,
-  Button, Badge, Alert,
-} from '@mantine/core';
+import { Stack, Text, Group, NumberInput, Switch, UnstyledButton, CloseButton, SegmentedControl, Select, ActionIcon, Menu, Button, Badge, Alert, Box } from '@mantine/core';
 import { IconPlus, IconArrowUp, IconArrowDown, IconX, IconChevronDown, IconInfoCircle } from '@tabler/icons-react';
 import type { SeriesScoringConfig, SeriesScoringType, SeriesStandingsMode } from '@/shared/series-types';
 import { ordinal } from './series-shared';
@@ -39,12 +36,12 @@ function PointsSpreadEditor({ title, description, values, onChange, noun, preset
   };
 
   return (
-    <div>
+    <Box>
       <Group justify="space-between" align="flex-end" mb="xs" wrap="nowrap">
-        <div>
+        <Box>
           <Text size="sm" fw={500}>{title}</Text>
           <Text size="xs" c="dimmed">{description}</Text>
-        </div>
+        </Box>
         {presets && (
           <Menu withinPortal position="bottom-end">
             <Menu.Target>
@@ -83,21 +80,12 @@ function PointsSpreadEditor({ title, description, values, onChange, noun, preset
         <UnstyledButton
           onClick={() => onChange([...values, suggestNextPlace(values)])}
           aria-label={`Add a ${noun}`}
-          style={{
-            width: TILE_WIDTH,
-            height: 36,
-            border: '1px dashed var(--mantine-color-default-border)',
-            borderRadius: 'var(--mantine-radius-sm)',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-            color: 'var(--mantine-color-dimmed)',
-          }}
+          w={TILE_WIDTH} h={36} bd="1px dashed var(--mantine-color-default-border)" bdrs="var(--mantine-radius-sm)" display="flex" c="dimmed" style={{ alignItems: 'center', justifyContent: 'center' }}
         >
           <IconPlus size={16} />
         </UnstyledButton>
       </Group>
-    </div>
+    </Box>
   );
 }
 
@@ -110,7 +98,7 @@ function TiebreakerEditor({
   const set = (next: typeof list) => onChange({ ...value, tiebreakers: next });
 
   return (
-    <div>
+    <Box>
       <Text size="sm" fw={500}>Tiebreakers</Text>
       <Text size="xs" c="dimmed" mb="xs">
         {leagueActive ? 'Entrants are ranked by league points first; the rest of the order breaks ties.' : `Applied in this order when entrants are level${value.tiebreakers ? '.' : ' (default order, change it to customise).'}`}
@@ -119,7 +107,7 @@ function TiebreakerEditor({
         {list.map((t, i) => (
           <Group key={t} gap="xs" wrap="nowrap">
             <Badge variant="light" color="gray" w={28} px={0}>{i + 1}</Badge>
-            <Text size="sm" style={{ flex: 1 }}>{TIEBREAKER_LABELS[t]}</Text>
+            <Text size="sm" flex={1}>{TIEBREAKER_LABELS[t]}</Text>
             <ActionIcon
               variant="subtle" size="sm" aria-label={`Move ${TIEBREAKER_LABELS[t]} up`}
               disabled={i === 0} onClick={() => set(moveItem(list, i, -1))}
@@ -152,7 +140,7 @@ function TiebreakerEditor({
           onChange={(v) => { if (v) set([...list, v as (typeof list)[number]]); }}
         />
       )}
-    </div>
+    </Box>
   );
 }
 
@@ -219,7 +207,7 @@ export function ScoringConfigEditor({ value, onChange, scoringType }: ScoringCon
 
   return (
     <Stack gap="md">
-      <div>
+      <Box>
         <Text size="sm" fw={500} mb={4}>Standings mode</Text>
         <SegmentedControl
           fullWidth
@@ -228,7 +216,7 @@ export function ScoringConfigEditor({ value, onChange, scoringType }: ScoringCon
           data={modeOptions}
         />
         {hint && <Text size="xs" c="dimmed" mt={6}>{hint}</Text>}
-      </div>
+      </Box>
 
       {legacy && (
         <Alert color="gray" variant="light" icon={<IconInfoCircle size={16} />}>

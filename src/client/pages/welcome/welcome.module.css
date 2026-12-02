@@ -1,136 +1,395 @@
-/* Direction C — Welcome Flow animations */
+/* Welcome flow: logo stage, progress rail, step hero, setup cards and the confetti burst. */
 
-@keyframes logoBob {
-  0%, 100% {
-    transform: translateY(0px);
-    filter: drop-shadow(0 0 24px rgba(124, 58, 237, 0.65));
-  }
-  50% {
-    transform: translateY(-4px);
-    filter: drop-shadow(0 0 36px rgba(124, 58, 237, 0.9));
-  }
+/* ── Layout ─────────────────────────────────────────────── */
+.page {
+  min-height: 100dvh;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  position: relative;
+  background-color: var(--mantine-color-body);
+  padding: 2rem 1rem env(safe-area-inset-bottom, 2rem) 1rem;
 }
 
-@keyframes ringPulse {
-  0% { transform: scale(0.85); opacity: 0; }
-  20% { opacity: 0.9; }
-  100% { transform: scale(1.15); opacity: 0; }
-}
-
-@keyframes nodePulse {
-  0%, 100% {
-    box-shadow: 0 0 0 4px rgba(124, 58, 237, 0.18), 0 4px 16px rgba(124, 58, 237, 0.5);
-  }
-  50% {
-    box-shadow: 0 0 0 8px rgba(124, 58, 237, 0.08), 0 6px 22px rgba(124, 58, 237, 0.65);
-  }
-}
-
-
-.logoBob {
-  animation: logoBob 5s ease-in-out infinite;
-}
-
-.ring {
-  position: absolute;
-  border-radius: 50%;
-  border: 1px solid rgba(124, 58, 237, 0.3);
-  animation: ringPulse 4s ease-in-out infinite;
-  animation-fill-mode: both;
-}
-
-.ring1 {
-  inset: 10px;
-  animation-delay: 0s;
-}
-
-.ring2 {
-  inset: -8px;
-  border-color: rgba(247, 204, 2, 0.25);
-  animation-delay: 1.3s;
-}
-
-.ring3 {
-  inset: -26px;
-  animation-delay: 2.6s;
-}
-
-.nodePulseAnim {
-  animation: nodePulse 2.4s ease-in-out infinite;
+.content {
+  position: relative;
+  z-index: 1;
+  width: 100%;
+  max-width: rem(1000px);
+  min-height: rem(700px);
 }
 
 .stage {
   position: relative;
   z-index: 1;
-  padding: 28px 36px 36px;
+  padding: rem(28px) rem(36px) rem(36px);
   display: flex;
   flex-direction: column;
-  gap: 24px;
+  gap: rem(24px);
+
+  @mixin smaller-than $mantine-breakpoint-sm {
+    padding: rem(20px) rem(16px) rem(28px);
+  }
+}
+
+/* ── Progress rail ──────────────────────────────────────── */
+.rail {
+  position: relative;
+}
+
+.track {
+  position: absolute;
+  left: rem(15px);
+  right: rem(15px);
+  top: rem(14px);
+  height: rem(2px);
+  border-radius: rem(999px);
+  background-color: var(--mantine-color-default-border);
+}
+
+.trackFill {
+  height: 100%;
+  border-radius: rem(999px);
+  background: linear-gradient(90deg, var(--mantine-color-violet-6), var(--mantine-color-gold-6));
+  box-shadow: 0 0 rem(12px) alpha(var(--mantine-color-violet-6), 0.6);
+  transition: width 0.4s ease;
+}
+
+.steps {
+  position: relative;
+  z-index: 1;
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+}
+
+.step {
+  display: flex;
+  flex-direction: column;
+  gap: rem(8px);
+  align-items: center;
+
+  &:first-child {
+    align-items: flex-start;
+  }
+
+  &:last-child {
+    align-items: flex-end;
+  }
+}
+
+.stepLabels {
+  display: flex;
+  flex-direction: column;
+  align-items: inherit;
+}
+
+.node {
+  width: rem(30px);
+  height: rem(30px);
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  border: rem(2px) solid var(--mantine-color-default-border);
+  background-color: var(--mantine-color-default);
+  color: var(--mantine-color-dimmed);
+  transition: box-shadow 0.2s;
+
+  &[data-state='done'] {
+    cursor: pointer;
+    border-color: var(--mantine-color-violet-5);
+    background-color: alpha(var(--mantine-color-violet-6), 0.25);
+    color: var(--mantine-color-violet-3);
+  }
+
+  &[data-state='active'] {
+    border-color: transparent;
+    background: linear-gradient(135deg, var(--mantine-color-violet-6), var(--mantine-color-midnight-6));
+    color: var(--mantine-color-white);
+    animation: node-pulse 2.4s ease-in-out infinite;
+  }
+}
+
+/* ── Step hero ──────────────────────────────────────────── */
+.heroNumber {
+  font-family: var(--mantine-font-family-headings);
+  font-size: rem(56px);
+  font-weight: 800;
+  line-height: 0.85;
+  letter-spacing: -0.04em;
+  flex-shrink: 0;
+  user-select: none;
+  background: linear-gradient(135deg, var(--mantine-color-violet-3), var(--mantine-color-violet-6));
+  background-clip: text;
+  -webkit-text-fill-color: transparent;
+}
+
+.heroTitle {
+  font-size: clamp(rem(26px), 4vw, rem(36px));
+  font-weight: 800;
+  letter-spacing: -0.025em;
+  line-height: 1;
+}
+
+/* ── Welcome screen ─────────────────────────────────────── */
+.intro {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--mantine-spacing-md);
+  padding: rem(20px) 0 rem(8px);
+  text-align: center;
+}
+
+.welcomeTitle {
+  font-size: clamp(rem(42px), 6vw, rem(62px));
+  font-weight: 800;
+  letter-spacing: -0.03em;
+  line-height: 0.98;
+  margin-top: rem(6px);
+}
+
+.brandText {
+  background: linear-gradient(135deg, var(--mantine-color-gold-6), var(--mantine-color-violet-3), var(--mantine-color-violet-6));
+  background-clip: text;
+  -webkit-text-fill-color: transparent;
+}
+
+.lede {
+  max-width: rem(560px);
+  line-height: 1.55;
+}
+
+.logoStage {
+  position: relative;
+  width: rem(300px);
+  height: rem(300px);
+  display: grid;
+  place-items: center;
+  margin: rem(4px) 0;
+  overflow: visible;
+
+  @mixin smaller-than $mantine-breakpoint-sm {
+    width: rem(240px);
+    height: rem(240px);
+  }
+}
+
+.logoBob {
+  animation: logo-bob 5s ease-in-out infinite;
+}
+
+.logoImg {
+  position: relative;
+  z-index: 2;
+  width: rem(275px);
+  height: rem(275px);
+
+  @mixin smaller-than $mantine-breakpoint-sm {
+    width: rem(190px);
+    height: rem(190px);
+  }
+}
+
+.ring {
+  position: absolute;
+  border-radius: 50%;
+  border: rem(1px) solid alpha(var(--mantine-color-violet-6), 0.3);
+  animation: ring-pulse 4s ease-in-out infinite both;
+}
+
+.ring1 {
+  inset: rem(10px);
+}
+
+.ring2 {
+  inset: rem(-8px);
+  border-color: alpha(var(--mantine-color-gold-6), 0.25);
+  animation-delay: 1.3s;
+}
+
+.ring3 {
+  inset: rem(-26px);
+  animation-delay: 2.6s;
 }
 
 .ctaRow {
   display: flex;
-  gap: 12px;
-  margin-top: 14px;
+  gap: rem(12px);
+  margin-top: rem(14px);
   flex-wrap: wrap;
   justify-content: center;
-}
 
-@media (max-width: 480px) {
-  .ctaRow {
+  @mixin smaller-than $mantine-breakpoint-xs {
     flex-direction: column;
     width: 100%;
   }
 }
 
 .resourceGrid {
-  display: grid;
-  grid-template-columns: repeat(3, 1fr);
-  gap: 10px;
-  margin-top: 24px;
+  margin-top: rem(24px);
   width: 100%;
-  max-width: 720px;
+  max-width: rem(720px);
 }
 
-@media (max-width: 640px) {
-  .resourceGrid {
-    grid-template-columns: 1fr;
-  }
-}
-
-.logoStage {
-  position: relative;
-  width: 300px;
-  height: 300px;
+.resource {
   display: grid;
-  place-items: center;
-  margin: 4px 0;
-  overflow: visible;
-}
+  grid-template-columns: rem(32px) 1fr auto;
+  align-items: center;
+  gap: rem(10px);
+  padding: rem(12px) rem(14px);
+  text-align: left;
+  background-color: var(--mantine-color-default);
+  border: rem(1px) solid var(--mantine-color-default-border);
+  border-radius: var(--mantine-radius-lg);
+  transition: border-color 0.15s, transform 0.15s;
 
-.logoImg {
-  display: block;
-  position: relative;
-  z-index: 2;
-  width: 275px;
-  height: 275px;
-}
-
-@media (max-width: 640px) {
-  .logoStage {
-    width: 240px;
-    height: 240px;
-  }
-
-  .logoImg {
-    width: 190px;
-    height: 190px;
+  @mixin hover {
+    border-color: var(--mantine-color-violet-5);
+    transform: translateY(rem(-1px));
   }
 }
 
-@media (max-width: 640px) {
-  .stage {
-    padding: 20px 16px 28px;
+/* ── Setup cards ────────────────────────────────────────── */
+.card {
+  background-color: var(--mantine-color-default);
+  transition: border-color 0.2s, box-shadow 0.2s;
+}
+
+.hoverCard {
+  @mixin hover {
+    border-color: alpha(var(--mantine-color-violet-6), 0.35);
+    box-shadow: 0 0 0 rem(4px) alpha(var(--mantine-color-violet-6), 0.06);
   }
 }
 
+.highlightCard {
+  border-color: alpha(var(--mantine-color-violet-6), 0.3);
+}
+
+.emptyCard {
+  border-style: dashed;
+}
+
+.numBadge {
+  font-family: var(--mantine-font-family-headings);
+  font-weight: 800;
+  border: rem(1px) solid alpha(var(--mantine-color-violet-6), 0.4);
+}
+
+.statValue {
+  font-family: var(--mantine-font-family-headings);
+  font-size: rem(28px);
+  font-weight: 800;
+  letter-spacing: -0.02em;
+}
+
+.statLabel {
+  font-size: rem(11.5px);
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  font-weight: 700;
+}
+
+/* Channel row: violet stripe on the left */
+.channelRow {
+  display: grid;
+  grid-template-columns: rem(4px) 1fr;
+  overflow: hidden;
+}
+
+.channelStripe {
+  background: linear-gradient(180deg, var(--mantine-color-violet-5), var(--mantine-color-midnight-6));
+}
+
+.ctaBar {
+  position: sticky;
+  bottom: rem(12px);
+  backdrop-filter: blur(rem(8px));
+}
+
+/* Gradient buttons with the brand glow */
+.glow {
+  box-shadow: 0 rem(4px) rem(16px) alpha(var(--mantine-color-violet-6), 0.45);
+  transition: box-shadow 0.2s, transform 0.15s;
+
+  @mixin hover {
+    transform: translateY(rem(-1px));
+    box-shadow: 0 rem(6px) rem(24px) alpha(var(--mantine-color-violet-6), 0.65);
+  }
+}
+
+/* ── Confetti (finish) ──────────────────────────────────── */
+.confetti {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 9999;
+  overflow: hidden;
+}
+
+.confettiPiece {
+  position: absolute;
+  bottom: 8%;
+  animation: confetti-burst 1.4s cubic-bezier(0.2, 0.6, 0.4, 1) forwards;
+}
+
+/* ── Animations ─────────────────────────────────────────── */
+@keyframes logo-bob {
+  0%,
+  100% {
+    transform: translateY(0);
+    filter: drop-shadow(0 0 rem(24px) alpha(var(--mantine-color-violet-6), 0.65));
+  }
+
+  50% {
+    transform: translateY(rem(-4px));
+    filter: drop-shadow(0 0 rem(36px) alpha(var(--mantine-color-violet-6), 0.9));
+  }
+}
+
+@keyframes ring-pulse {
+  0% {
+    transform: scale(0.85);
+    opacity: 0;
+  }
+
+  20% {
+    opacity: 0.9;
+  }
+
+  100% {
+    transform: scale(1.15);
+    opacity: 0;
+  }
+}
+
+@keyframes node-pulse {
+  0%,
+  100% {
+    box-shadow: 0 0 0 rem(4px) alpha(var(--mantine-color-violet-6), 0.18), 0 rem(4px) rem(16px) alpha(var(--mantine-color-violet-6), 0.5);
+  }
+
+  50% {
+    box-shadow: 0 0 0 rem(8px) alpha(var(--mantine-color-violet-6), 0.08), 0 rem(6px) rem(22px) alpha(var(--mantine-color-violet-6), 0.65);
+  }
+}
+
+@keyframes confetti-burst {
+  0% {
+    transform: translate(0, 0) rotate(0deg) scale(1);
+    opacity: 1;
+  }
+
+  100% {
+    transform: translate(var(--tx), var(--ty)) rotate(var(--rot)) scale(0.3);
+    opacity: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .logoBob,
+  .ring,
+  .node[data-state='active'] {
+    animation: none;
+  }
+}

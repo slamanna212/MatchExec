@@ -212,7 +212,7 @@ export function MatchDashboard(): JSX.Element { // NOSONAR typescript:S3776
                 placeholder="Search matches..."
                 value={searchQuery}
                 onChange={(event) => setSearchQuery(event.currentTarget.value)}
-                style={{ width: 'clamp(150px, 50vw, 300px)', flexShrink: 1 }}
+                w="clamp(150px, 50vw, 300px)" style={{ flexShrink: 1 }}
               />
             )}
             <Button size="md" onClick={handleCreateMatch} style={{ flexShrink: 0 }}>

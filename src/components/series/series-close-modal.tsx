@@ -1,8 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import type { JSX } from 'react';
-import {
-  Modal, Stack, Group, Button, Text, Stepper, NumberInput, TextInput, Select, Alert, Card, Badge, Table, Loader, Center, SimpleGrid,
-} from '@mantine/core';
+import { Modal, Stack, Group, Button, Text, Stepper, NumberInput, TextInput, Select, Alert, Card, Badge, Table, Loader, Center, SimpleGrid, Box } from '@mantine/core';
 import { IconAlertTriangle, IconUsers, IconSwords, IconListCheck, IconArrowsShuffle } from '@tabler/icons-react';
 import type { GeneratorPreview, RoundRobinDivisionMode, SeriesBatchDto } from '@/shared/series-types';
 import { useSeriesEntrants } from './series-entrants-api';
@@ -228,10 +226,10 @@ function CloseFlow({ series, events, batches, onClose, onClosed }: Omit<CloseReg
             <Card key={b.id} withBorder radius="md" padding="sm">
               <Stack gap="xs">
                 <Group justify="space-between" wrap="wrap">
-                  <div>
+                  <Box>
                     <Text fw={600}>{b.kind === 'round_robin' ? 'Round robin' : 'Race calendar'}</Text>
                     <Text size="xs" c="dimmed">{describeScheduleConfig(b.kind, b.config)}</Text>
-                  </div>
+                  </Box>
                   {b.kind === 'round_robin' && multi && (
                     <Select size="xs" w={260} data={DIVISION_MODE_OPTIONS} value={batchModes[b.id] ?? 'within'} onChange={(v) => { if (v) setBatchModes((p) => ({ ...p, [b.id]: v as RoundRobinDivisionMode })); }} allowDeselect={false} />
                   )}

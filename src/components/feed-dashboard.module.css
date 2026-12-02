@@ -1,0 +1,94 @@
+/* Activity feed cards. --feed-accent (set per card) colours the left border. */
+
+.card {
+  border-left-width: rem(3px);
+  border-left-color: var(--feed-accent, var(--mantine-color-gray-6));
+  border-top-color: light-dark(var(--mantine-color-gray-3), alpha(var(--mantine-color-white), 0.08));
+  border-right-color: light-dark(var(--mantine-color-gray-3), alpha(var(--mantine-color-white), 0.08));
+  border-bottom-color: light-dark(var(--mantine-color-gray-3), alpha(var(--mantine-color-white), 0.08));
+  transition: box-shadow 0.15s ease;
+}
+
+/* Cards that need attention (player matching, AI errors, updates) */
+.warm {
+  background-color: light-dark(alpha(var(--mantine-color-orange-8), 0.04), alpha(var(--mantine-color-orange-8), 0.07));
+}
+
+.nowrap {
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+  flex-shrink: 0;
+}
+
+.prose {
+  background-color: light-dark(var(--mantine-color-gray-0), var(--mantine-color-dark-6));
+  border-radius: var(--mantine-radius-sm);
+}
+
+.command {
+  user-select: all;
+}
+
+.pulse {
+  animation: score-pulse 2.4s ease-in-out infinite;
+}
+
+/* New items expand into place, then fade in with a short violet ring. */
+.enter {
+  display: grid;
+  animation: item-expand 0.4s ease-out;
+}
+
+.enterInner {
+  min-height: 0;
+  overflow: hidden;
+  border-radius: var(--mantine-radius-md);
+  animation: item-in 0.5s ease-out;
+}
+
+@keyframes item-expand {
+  from {
+    grid-template-rows: 0fr;
+  }
+
+  to {
+    grid-template-rows: 1fr;
+  }
+}
+
+@keyframes item-in {
+  0% {
+    opacity: 0;
+    transform: translateY(rem(-12px));
+    box-shadow: 0 0 0 rem(2px) alpha(var(--mantine-color-violet-6), 0.6);
+  }
+
+  60% {
+    box-shadow: 0 0 0 rem(2px) alpha(var(--mantine-color-violet-6), 0.6);
+  }
+
+  100% {
+    opacity: 1;
+    transform: none;
+    box-shadow: 0 0 0 rem(2px) alpha(var(--mantine-color-violet-6), 0);
+  }
+}
+
+@keyframes score-pulse {
+  0%,
+  100% {
+    box-shadow: 0 0 0 0 alpha(var(--mantine-color-orange-8), 0.5);
+  }
+
+  50% {
+    box-shadow: 0 0 0 rem(7px) alpha(var(--mantine-color-orange-8), 0);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .enter,
+  .enterInner,
+  .pulse {
+    animation: none;
+  }
+}

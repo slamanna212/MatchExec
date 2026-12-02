@@ -1,4 +1,5 @@
-import { Card, Text, Stack, Group, Button, useMantineColorScheme, SimpleGrid, Table, Avatar, Skeleton } from '@mantine/core';
+import { Card, Text, Stack, Group, Button, SimpleGrid, Table, Avatar, Skeleton, Box, ThemeIcon, parseThemeColor, useMantineTheme } from '@mantine/core';
+import classes from './home-page.module.css';
 import { useNavigate } from 'react-router';
 import { useEffect, useState, useMemo } from 'react';
 import type { JSX } from 'react';
@@ -25,12 +26,13 @@ interface StatItem {
   title: string;
   value: number;
   icon: typeof IconSwords;
+  /** Theme colour, e.g. cyan.5 */
   color: string;
 }
 
 export function HomePage(): JSX.Element {
   const navigate = useNavigate();
-  const { colorScheme } = useMantineColorScheme();
+  const theme = useMantineTheme();
   const [stats, setStats] = useState<Stats>({ totalMatches: 0, totalTournaments: 0, totalSignups: 0 });
   const [matches, setMatches] = useState<MatchItem[]>([]);
   const [tournaments, setTournaments] = useState<TournamentItem[]>([]);
@@ -78,19 +80,19 @@ export function HomePage(): JSX.Element {
       title: 'Total Matches',
       value: stats.totalMatches,
       icon: IconSwords,
-      color: '#06B6D4'
+      color: 'cyan.5'
     },
     {
       title: 'Total Tournaments',
       value: stats.totalTournaments,
       icon: IconTrophy,
-      color: '#4895EF'
+      color: 'blue.5'
     },
     {
       title: 'Total Signups',
       value: stats.totalSignups,
       icon: IconUsers,
-      color: '#763c62'
+      color: 'grape.9'
     }
   ];
 
@@ -121,36 +123,32 @@ export function HomePage(): JSX.Element {
         <PageHeader icon={IconLayoutDashboard} title="Home" subtitle="Active matches, tournaments, series, and overall stats" docLink="https://docs.matchexec.com/docs/getting-started/at-a-glance/#homepage" />
         {/* Mission Control Card */}
         <Card
-          shadow={colorScheme === 'light' ? 'lg' : 'sm'}
           p={{ base: 'xs', md: 'xl' }}
           radius="md"
           withBorder
-          bg={colorScheme === 'light' ? 'white' : undefined}
-          style={{
-            borderColor: colorScheme === 'light' ? 'var(--mantine-color-gray-3)' : undefined,
-          }}
+          className={classes.panel}
         >
           <Stack gap="md">
             <Text size="xl" fw={700}>Mission Control</Text>
 
-            <Table horizontalSpacing="md" verticalSpacing="xs" striped highlightOnHover stripedColor={colorScheme === 'dark' ? 'rgba(255,255,255,0.04)' : undefined}>
+            <Table horizontalSpacing="md" verticalSpacing="xs" striped highlightOnHover className={classes.table}>
               <Table.Thead>
                 <Table.Tr>
                   <Table.Th>Name</Table.Th>
-                  <Table.Th style={{ width: 56, textAlign: 'center' }}>Stage</Table.Th>
-                  <Table.Th className="hidden md:table-cell" style={{ width: 130 }}>Status</Table.Th>
-                  <Table.Th className="hidden md:table-cell" style={{ width: 70, textAlign: 'center' }}>Players</Table.Th>
-                  <Table.Th className="hidden md:table-cell" style={{ width: 140 }}>Start</Table.Th>
+                  <Table.Th w={56} ta="center">Stage</Table.Th>
+                  <Table.Th visibleFrom="md" w={130}>Status</Table.Th>
+                  <Table.Th visibleFrom="md" w={70} ta="center">Players</Table.Th>
+                  <Table.Th visibleFrom="md" w={140}>Start</Table.Th>
                 </Table.Tr>
               </Table.Thead>
               <Table.Tbody>
                 {loading && Array.from({ length: 8 }).map((_, i) => (
                   <Table.Tr key={`sk-${i}`}>
                     <Table.Td><Skeleton height={18} /></Table.Td>
-                    <Table.Td style={{ width: 56, textAlign: 'center' }}><Skeleton height={18} width={28} mx="auto" /></Table.Td>
-                    <Table.Td className="hidden md:table-cell"><Skeleton height={18} /></Table.Td>
-                    <Table.Td className="hidden md:table-cell"><Skeleton height={18} /></Table.Td>
-                    <Table.Td className="hidden md:table-cell"><Skeleton height={18} /></Table.Td>
+                    <Table.Td w={56} ta="center"><Skeleton height={18} width={28} mx="auto" /></Table.Td>
+                    <Table.Td visibleFrom="md"><Skeleton height={18} /></Table.Td>
+                    <Table.Td visibleFrom="md"><Skeleton height={18} /></Table.Td>
+                    <Table.Td visibleFrom="md"><Skeleton height={18} /></Table.Td>
                   </Table.Tr>
                 ))}
                 {!loading && pagedRows.length > 0 ? (
@@ -177,20 +175,20 @@ export function HomePage(): JSX.Element {
                           <Text size="sm" lineClamp={1}>{row.name}</Text>
                         </Group>
                       </Table.Td>
-                      <Table.Td style={{ textAlign: 'center' }}>
+                      <Table.Td ta="center">
                         {row.type === 'series' ? (
                           <StageRing value={row.progress ?? 0} gameColor={row.game_color} size={28} thickness={3} />
                         ) : (
                           <StageRing status={row.status} gameColor={row.game_color} type={row.type} size={28} thickness={3} />
                         )}
                       </Table.Td>
-                      <Table.Td className="hidden md:table-cell"><StatusBadge status={row.status} variant="filled" live={row.status === 'battle' || row.status === 'active'} /></Table.Td>
-                      <Table.Td className="hidden md:table-cell" style={{ textAlign: 'center' }}>
+                      <Table.Td visibleFrom="md"><StatusBadge status={row.status} variant="filled" live={row.status === 'battle' || row.status === 'active'} /></Table.Td>
+                      <Table.Td visibleFrom="md" ta="center">
                         <Text size="sm" c="dimmed">
                           {row.participant_count ?? 0}{row.max_participants ? `/${row.max_participants}` : ''}
                         </Text>
                       </Table.Td>
-                      <Table.Td className="hidden md:table-cell"><Text size="sm" c="dimmed">{formatMonthDayTime(row.start_time, '—')}</Text></Table.Td>
+                      <Table.Td visibleFrom="md"><Text size="sm" c="dimmed">{formatMonthDayTime(row.start_time, '—')}</Text></Table.Td>
                     </Table.Tr>
                   ))
                 ) : null}
@@ -199,9 +197,9 @@ export function HomePage(): JSX.Element {
                   <Table.Tr>
                     <Table.Td><Text size="sm" c="dimmed">&nbsp;</Text></Table.Td>
                     <Table.Td />
-                    <Table.Td className="hidden md:table-cell" />
-                    <Table.Td className="hidden md:table-cell" />
-                    <Table.Td className="hidden md:table-cell" />
+                    <Table.Td visibleFrom="md" />
+                    <Table.Td visibleFrom="md" />
+                    <Table.Td visibleFrom="md" />
                   </Table.Tr>
                 )}
               </Table.Tbody>
@@ -245,64 +243,29 @@ export function HomePage(): JSX.Element {
               return (
                 <motion.div key={stat.title} variants={itemVariants}>
                   <Card
-                key={stat.title}
-                shadow={colorScheme === 'light' ? 'lg' : 'sm'}
-                p="lg"
-                radius="md"
-                withBorder
-                bg={colorScheme === 'light' ? 'white' : undefined}
-                style={{
-                  borderColor: colorScheme === 'light' ? 'var(--mantine-color-gray-3)' : `${stat.color}22`,
-                  transition: 'all 0.25s ease',
-                }}
-                onMouseOver={(e) => {
-                  e.currentTarget.style.transform = 'translateY(-3px)';
-                  e.currentTarget.style.boxShadow = `0 8px 24px ${stat.color}33`;
-                }}
-                onMouseOut={(e) => {
-                  e.currentTarget.style.transform = '';
-                  e.currentTarget.style.boxShadow = '';
-                }}
-              >
-                <Group justify="space-between">
-                  <div>
-                    <Text size="xs" c="dimmed" tt="uppercase" fw={700}>
-                      {stat.title}
-                    </Text>
-                    {loading ? (
-                      <Skeleton height={28} width={60} mt="xs" />
-                    ) : (
-                      <Text
-                        fw={800}
-                        size="xl"
-                        mt="xs"
-                        style={{
-                          background: `linear-gradient(135deg, ${stat.color}, ${stat.color}99)`,
-                          WebkitBackgroundClip: 'text',
-                          WebkitTextFillColor: 'transparent',
-                          backgroundClip: 'text',
-                          fontFamily: 'var(--font-outfit, sans-serif)',
-                          fontSize: '1.75rem',
-                        }}
-                      >
-                        <AnimatedCounter value={stat.value} />
-                      </Text>
-                    )}
-                  </div>
-                  <div
-                    style={{
-                      background: `linear-gradient(135deg, ${stat.color}33, ${stat.color}11)`,
-                      border: `1px solid ${stat.color}44`,
-                      borderRadius: '12px',
-                      padding: '10px',
-                      display: 'flex',
-                      alignItems: 'center',
-                      justifyContent: 'center',
-                    }}
+                    p="lg"
+                    radius="md"
+                    withBorder
+                    className={`${classes.panel} ${classes.stat}`}
+                    style={{ '--stat-color': parseThemeColor({ color: stat.color, theme }).value }}
                   >
-                    <Icon size={28} stroke={1.5} style={{ color: stat.color }} />
-                  </div>
-                </Group>
+                    <Group justify="space-between">
+                      <Box>
+                        <Text size="xs" c="dimmed" tt="uppercase" fw={700}>
+                          {stat.title}
+                        </Text>
+                        {loading ? (
+                          <Skeleton height={28} width={60} mt="xs" />
+                        ) : (
+                          <Text fw={800} mt="xs" className={classes.statValue}>
+                            <AnimatedCounter value={stat.value} />
+                          </Text>
+                        )}
+                      </Box>
+                      <ThemeIcon size={50} radius="md" variant="light" color={stat.color.split('.')[0]}>
+                        <Icon size={28} stroke={1.5} />
+                      </ThemeIcon>
+                    </Group>
                   </Card>
                 </motion.div>
               );

@@ -1,5 +1,5 @@
 import type { JSX } from 'react';
-import { Stack, Card, Group, Avatar, Text, Badge, Skeleton, Grid, ActionIcon } from '@mantine/core';
+import { Stack, Card, Group, Avatar, Text, Badge, Skeleton, Grid, ActionIcon, Box } from '@mantine/core';
 import { IconMapRoute, IconBrandDiscord } from '@tabler/icons-react';
 import { TeamMark } from '@/components/shared/team-logo';
 import { layoutParticipants, type TeamGroup } from './participant-groups';
@@ -92,7 +92,7 @@ export function ParticipantsList({
           <Avatar size="lg" color={getAvatarColor(teamColor)} src={participant.avatar_url || undefined}>
             {index}
           </Avatar>
-          <Stack gap={4} style={{ flex: 1, minWidth: 0 }}>
+          <Stack gap={4} flex={1} miw={0}>
             <Group gap={4} align="center">
               <Text fw={500} size="sm">{participant.username}</Text>
               {participant.discord_user_id && (
@@ -145,7 +145,7 @@ export function ParticipantsList({
     logoUrl?: string | null
   ) => {
     return (
-      <div>
+      <Box>
         <Group justify="space-between" mb="sm">
           <Group gap="sm" wrap="nowrap">
             {logoUrl && <TeamMark logoUrl={logoUrl} color={`var(--mantine-color-${teamColor}-6)`} size={28} />}
@@ -171,7 +171,7 @@ export function ParticipantsList({
             )
           )}
         </Stack>
-      </div>
+      </Box>
     );
   };
 
@@ -184,7 +184,7 @@ export function ParticipantsList({
               <Card key={i} shadow="sm" padding="md" radius="md" withBorder>
                 <Group gap="md">
                   <Skeleton height={50} width={50} circle />
-                  <Stack gap={4} style={{ flex: 1 }}>
+                  <Stack gap={4} flex={1}>
                     <Skeleton height={14} width="60%" />
                     <Skeleton height={12} width="40%" />
                   </Stack>
@@ -199,7 +199,7 @@ export function ParticipantsList({
               <Card key={i} shadow="sm" padding="md" radius="md" withBorder>
                 <Group gap="md">
                   <Skeleton height={50} width={50} circle />
-                  <Stack gap={4} style={{ flex: 1 }}>
+                  <Stack gap={4} flex={1}>
                     <Skeleton height={14} width="60%" />
                     <Skeleton height={12} width="40%" />
                   </Stack>
@@ -251,7 +251,7 @@ export function ParticipantsList({
   }
 
   const renderUnassigned = (unassigned: MatchParticipant[], offset: number) => (
-    <div>
+    <Box>
       <Text size="md" fw={600} c="gray" mb="sm">Unassigned Players</Text>
       <Grid gap="md">
         {unassigned.map((participant, index) => (
@@ -260,7 +260,7 @@ export function ParticipantsList({
           </Grid.Col>
         ))}
       </Grid>
-    </div>
+    </Box>
   );
 
   // Three or more teams: one section per team.

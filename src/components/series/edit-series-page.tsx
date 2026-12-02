@@ -87,7 +87,7 @@ export function EditSeriesPage({ seriesId }: { seriesId: string }): JSX.Element 
   };
 
   if (loading) {
-    return <Center style={{ minHeight: 400 }}><Loader size="lg" /></Center>;
+    return <Center mih={400}><Loader size="lg" /></Center>;
   }
 
   if (error) {

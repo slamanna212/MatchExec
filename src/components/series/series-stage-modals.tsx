@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import type { JSX } from 'react';
-import { Modal, Stack, Group, Button, TextInput, Switch, Divider, Text } from '@mantine/core';
+import { Modal, Stack, Group, Button, TextInput, Switch, Divider, Text, Box } from '@mantine/core';
 import type { SeriesScoringConfig, SeriesScoringType, SeriesStageDto } from '@/shared/series-types';
 import { defaultScoringConfig } from './scoring-config';
 import { ScoringConfigEditor } from './scoring-config-editor';
@@ -115,7 +115,7 @@ function StageScoringForm({ stage, seriesScoring, scoringType, onClose, onSave }
       <Group justify="space-between">
         {stage.scoring_config !== null ? (
           <Button variant="subtle" color="red" onClick={() => { void save(null); }} disabled={saving}>Use series scoring</Button>
-        ) : <span />}
+        ) : <Box component="span" />}
         <Group>
           <Button variant="outline" onClick={onClose} disabled={saving}>Cancel</Button>
           <Button onClick={() => { void save(config); }} loading={saving} disabled={config === null && stage.scoring_config === null}>Save</Button>

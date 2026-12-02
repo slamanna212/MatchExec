@@ -24,6 +24,7 @@ import { showError, notificationHelper } from '@/lib/notifications';
 import { PageHeader } from '@/components/PageHeader';
 import { apiGet, apiPut, errorMessage } from '@/lib/api';
 import { fromLocalDateTimeInputs, toLocalDateTimeInputs } from '@/lib/format-date';
+import { AddCard } from '@/components/shared/AddCard';
 
 interface AnnouncementTime {
   id: string;
@@ -177,7 +178,7 @@ export default function EditTournamentPage() {
   if (loading) {
     return (
       <Container>
-        <Center style={{ minHeight: '400px' }}>
+        <Center mih="400px">
           <Loader size="lg" />
         </Center>
       </Container>
@@ -242,7 +243,7 @@ export default function EditTournamentPage() {
 
             <Divider
               label={
-                <Text size="xs" fw={500} c="dimmed" tt="uppercase" style={{ letterSpacing: '0.06em' }}>
+                <Text size="xs" fw={500} c="dimmed" tt="uppercase" lts="0.06em">
                   Read-only
                 </Text>
               }
@@ -264,7 +265,7 @@ export default function EditTournamentPage() {
 
             <Divider
               label={
-                <Text size="xs" fw={500} c="dimmed" tt="uppercase" style={{ letterSpacing: '0.06em' }}>
+                <Text size="xs" fw={500} c="dimmed" tt="uppercase" lts="0.06em">
                   Options
                 </Text>
               }
@@ -306,7 +307,7 @@ export default function EditTournamentPage() {
                           onChange={(value) => updateAnnouncement(ann.id, 'value', Number(value) || 1)}
                           min={1}
                           max={999}
-                          style={{ width: 80 }}
+                          w={80}
                         />
                         <Select
                           size="sm"
@@ -317,7 +318,7 @@ export default function EditTournamentPage() {
                           ]}
                           value={ann.unit}
                           onChange={(value) => updateAnnouncement(ann.id, 'unit', value)}
-                          style={{ width: 100 }}
+                          w={100}
                         />
                         <Text size="sm" c="dimmed">before event</Text>
                       </Group>
@@ -330,24 +331,7 @@ export default function EditTournamentPage() {
               </Stack>
             )}
 
-            <Card
-              withBorder
-              padding="md"
-              className="cursor-pointer hover:shadow-md transition-shadow"
-              onClick={addAnnouncement}
-              style={{
-                borderStyle: 'dashed',
-                borderColor: 'var(--mantine-color-default-border)',
-                backgroundColor: 'var(--mantine-color-body)',
-              }}
-            >
-              <Stack align="center" justify="center" style={{ minHeight: 60 }}>
-                <ActionIcon size="lg" variant="light">
-                  <IconPlus />
-                </ActionIcon>
-                <Text size="sm" c="dimmed">Add Announcement</Text>
-              </Stack>
-            </Card>
+            <AddCard icon={<IconPlus />} label="Add Announcement" iconSize="lg" minHeight={60} onClick={addAnnouncement} />
           </Stack>
         </Card>
 

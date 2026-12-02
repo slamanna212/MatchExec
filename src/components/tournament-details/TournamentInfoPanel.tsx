@@ -1,15 +1,5 @@
 import type { JSX } from 'react';
-import {
-  Stack,
-  Group,
-  Avatar,
-  Text,
-  Button,
-  Card,
-  Badge,
-  Image,
-  Divider
-} from '@mantine/core';
+import { Stack, Group, Avatar, Text, Button, Card, Badge, Image, Divider, Box } from '@mantine/core';
 import { modals } from '@mantine/modals';
 import type { TournamentWithGameDetails } from '@/shared/types';
 import { StageRing } from '../StageRing';
@@ -128,7 +118,7 @@ export function TournamentInfoPanel({
   })();
 
   return (
-    <div style={{ position: 'sticky', top: 20 }}>
+    <Box pos="sticky" top={20}>
       <Stack gap="md">
         {/* Card 1: Header */}
         <Card withBorder radius="md" padding="lg" shadow="sm">
@@ -139,7 +129,7 @@ export function TournamentInfoPanel({
                 alt={tournament.game_name}
                 size="lg"
               />
-              <Stack gap="xs" style={{ flex: 1 }}>
+              <Stack gap="xs" flex={1}>
                 <Text size="xl" fw={600}>{tournament.name}</Text>
                 <Text size="md" c="dimmed">{tournament.game_name}</Text>
               </Stack>
@@ -147,10 +137,10 @@ export function TournamentInfoPanel({
             </Group>
 
             {tournament.description && (
-              <div>
+              <Box>
                 <Text size="sm" fw={500} c="dimmed">Description:</Text>
                 <Text size="sm">{tournament.description}</Text>
-              </div>
+              </Box>
             )}
 
             {tournament.event_image_url && (
@@ -255,6 +245,6 @@ export function TournamentInfoPanel({
           </Card>
         )}
       </Stack>
-    </div>
+    </Box>
   );
 }

@@ -1,6 +1,6 @@
 import type { CSSProperties, JSX, ReactNode } from 'react';
 import { useNavigate } from 'react-router';
-import { Stack, Group, Text, Badge, Card, Avatar, Box, ColorSwatch } from '@mantine/core';
+import { Stack, Group, Text, Badge, Card, Avatar, Box, ColorSwatch, useMantineTheme } from '@mantine/core';
 import { IconCalendar, IconTrophy } from '@tabler/icons-react';
 import { StageRing } from '@/components/StageRing';
 import {
@@ -10,6 +10,7 @@ import type { SeriesEventView } from './series-shared';
 import { versusLine } from './series-schedule-helpers';
 import classes from './series-event-row.module.css';
 import { StatusBadge } from '@/components/shared/StatusBadge';
+import { resolveColor } from '@/lib/theme-color';
 
 function EntrantsLine({ event }: { event: SeriesEventView }): JSX.Element | null {
   const versus = versusLine(event);
@@ -45,6 +46,7 @@ interface SeriesEventRowProps {
 /** One series event: order, game, name, role / week / type badges, date, entrants and target status. */
 export function SeriesEventRow({ event, isNext, ready, actions }: SeriesEventRowProps): JSX.Element {
   const navigate = useNavigate();
+  const theme = useMantineTheme();
   const color = event.game_color || SERIES_FALLBACK_COLOR;
   const planned = event.status === 'planned';
   const href = planned ? null : eventHref(event);
@@ -54,25 +56,21 @@ export function SeriesEventRow({ event, isNext, ready, actions }: SeriesEventRow
   const label = event.name ?? (missing ? 'Deleted event' : `Event #${event.event_order}`);
 
   return (
-    <div className={classes.wrapper}>
+    <Box className={classes.wrapper}>
     <Card
       withBorder
       radius="md"
       p="sm"
-      className={href ? `${classes.row} ${classes.clickable}` : classes.row}
+      className={[classes.row, href && classes.clickable, ready ? classes.ready : isNext && classes.next, done && classes.done].filter(Boolean).join(' ')}
       data-testid="series-event-row"
       data-event-id={event.id}
-      style={{
-        '--row-glow': `${color}55`,
-        borderColor: ready ? 'var(--mantine-color-violet-6)' : isNext ? color : undefined,
-        opacity: done ? 0.85 : 1,
-      } as CSSProperties}
+      style={{ '--row-color': resolveColor(color, theme) } as CSSProperties}
       onClick={() => { if (href) navigate(href); }}
     >
       <Group gap="sm" wrap="nowrap" align="center">
         <Text size="xs" fw={700} c="dimmed" w={28} ta="center" style={{ flexShrink: 0 }}>#{event.event_order}</Text>
 
-        <Stack gap={4} style={{ flex: 1, minWidth: 0 }}>
+        <Stack gap={4} flex={1} miw={0}>
           <Group gap={6} wrap="nowrap">
             <Text fw={600} fz={15} truncate>{label}</Text>
             {isNext && <Badge size="xs" variant="filled" color={color} style={{ flexShrink: 0 }}>Up next</Badge>}
@@ -121,6 +119,6 @@ export function SeriesEventRow({ event, isNext, ready, actions }: SeriesEventRow
         )}
       </Group>
     </Card>
-    </div>
+    </Box>
   );
 }

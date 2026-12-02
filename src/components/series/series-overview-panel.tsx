@@ -1,5 +1,5 @@
 import type { JSX } from 'react';
-import { Stack, Group, Text, Card, Badge, Progress, SimpleGrid, Alert, Button } from '@mantine/core';
+import { Stack, Group, Text, Card, Badge, Progress, SimpleGrid, Alert, Button, Box } from '@mantine/core';
 import { IconBan, IconUserExclamation, IconCalendarTime } from '@tabler/icons-react';
 import type { SeriesBatchDto, SeriesStageDto } from '@/shared/series-types';
 import { PlayoffPictureSection } from './series-overview-layout';
@@ -45,15 +45,15 @@ function SeasonProgressCard({ series, events, stages }: { series: SeriesSummary;
   return (
     <Card withBorder radius="md" padding="md" data-testid="season-progress">
       <Stack gap="sm">
-        <div>
+        <Box>
           <Group justify="space-between" mb={4}>
             <Text size="sm" fw={600}>Season</Text>
             <Text size="sm" c="dimmed">{series.completed_event_count} / {series.event_count} events played</Text>
           </Group>
           <Progress value={seriesProgress(series)} color="violet" radius="xl" />
-        </div>
+        </Box>
         {current && stage && stages && (
-          <div>
+          <Box>
             <Group justify="space-between" mb={4}>
               <Group gap={6}>
                 <Text size="sm" fw={600}>{current.name}</Text>
@@ -62,7 +62,7 @@ function SeasonProgressCard({ series, events, stages }: { series: SeriesSummary;
               <Text size="sm" c="dimmed">{stage.done} / {stage.total} played</Text>
             </Group>
             <Progress value={stage.total > 0 ? (stage.done / stage.total) * 100 : 0} color="grape" radius="xl" size="sm" />
-          </div>
+          </Box>
         )}
       </Stack>
     </Card>

@@ -2,6 +2,7 @@ import { useCallback } from 'react';
 import type { JSX } from 'react';
 import { Card, Group, Text, Select, NumberInput, Stack, Alert } from '@mantine/core';
 import { IconClock } from '@tabler/icons-react';
+import { TimeInput } from '@mantine/dates';
 
 interface SchedulerConfigProps {
   value: SchedulerSettings;
@@ -215,7 +216,7 @@ function ScheduleItem({ label, description, value, onChange, disabled }: Schedul
             min={1}
             max={currentSchedule.interval === 'minutes' ? 60 : 24}
             disabled={disabled}
-            style={{ width: 80 }}
+            w={80}
           />
         )}
 
@@ -234,7 +235,7 @@ function ScheduleItem({ label, description, value, onChange, disabled }: Schedul
             }
           }}
           disabled={disabled}
-          style={{ minWidth: 100 }}
+          miw={100}
         />
 
         {currentSchedule.interval === 'weekly' && (
@@ -250,15 +251,15 @@ function ScheduleItem({ label, description, value, onChange, disabled }: Schedul
               });
             }}
             disabled={disabled}
-            style={{ minWidth: 120 }}
+            miw={120}
           />
         )}
 
         {(currentSchedule.interval === 'daily' || currentSchedule.interval === 'weekly') && (
           <Group gap="xs" align="center">
             <Text size="xs">at</Text>
-            <input
-              type="time"
+            <TimeInput
+              size="xs"
               value={currentSchedule.timeOfDay || '00:00'}
               onChange={(e) => {
                 handleScheduleChange({
@@ -267,12 +268,7 @@ function ScheduleItem({ label, description, value, onChange, disabled }: Schedul
                 });
               }}
               disabled={disabled}
-              style={{ 
-                padding: '4px 8px', 
-                border: '1px solid #ced4da', 
-                borderRadius: '4px',
-                fontSize: '12px'
-              }}
+              aria-label="Time of day"
             />
           </Group>
         )}

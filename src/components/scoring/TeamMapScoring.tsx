@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import type { JSX } from 'react';
 import { useHotkeys } from '@mantine/hooks';
-import { Text, Badge, Alert, Group, Stack, Button, Tooltip, Divider } from '@mantine/core';
+import { Text, Badge, Alert, Group, Stack, Button, Tooltip, Divider, Box, UnstyledButton } from '@mantine/core';
 import { IconMap, IconCheck, IconSwords, IconTrophy } from '@tabler/icons-react';
 import { ScorecardUpload } from './ScorecardUpload';
 import type { MatchResult } from '@/shared/types';
@@ -45,26 +45,21 @@ function TeamWinCard({
   isPending?: boolean;
 }) {
   const accent = teamAccent(accentIndex);
-  const pendingStyle: React.CSSProperties = isPending ? {
-    outline: `3px solid ${accent}`,
-    outlineOffset: '2px',
-    filter: 'brightness(1.15)',
-  } : {};
 
   return (
-    <button
+    <UnstyledButton
       className={styles.teamCard}
       onClick={onClick}
       disabled={disabled}
-      type="button"
-      style={{ ...pendingStyle, ['--team-accent' as string]: accent }}
+      data-pending={isPending || undefined}
+      style={{ '--team-accent': accent }}
     >
-      <div className={styles.teamCardIcon}>
+      <Box className={styles.teamCardIcon}>
         {isPending ? <IconCheck size={18} /> : <IconTrophy size={18} />}
-      </div>
-      <div className={styles.teamCardName}>{teamName}</div>
-      <div className={styles.teamCardLabel}>{isPending ? 'Selected — confirm below' : 'Wins this map'}</div>
-    </button>
+      </Box>
+      <Box className={styles.teamCardName}>{teamName}</Box>
+      <Box className={styles.teamCardLabel}>{isPending ? 'Selected — confirm below' : 'Wins this map'}</Box>
+    </UnstyledButton>
   );
 }
 
@@ -108,13 +103,13 @@ function MapDetailPanel({
   const winningTeam = teams.find(t => t.id === pendingTeamId);
 
   return (
-    <div className={styles.detailPanel}>
-      <div className={styles.mapHero} style={{ backgroundImage: `url('${imageUrl}')` }}>
-        <div className={styles.mapHeroOverlay}>
-          <div className={styles.mapHeroRound}>Map {selectedGame.round}</div>
-          <div className={styles.mapHeroTitle}>{mapName}</div>
-        </div>
-      </div>
+    <Box className={styles.detailPanel}>
+      <Box className={styles.mapHero} style={{ backgroundImage: `url('${imageUrl}')` }}>
+        <Box className={styles.mapHeroOverlay}>
+          <Box className={styles.mapHeroRound}>Map {selectedGame.round}</Box>
+          <Box className={styles.mapHeroTitle}>{mapName}</Box>
+        </Box>
+      </Box>
 
       {isCompleted ? (
         <Alert color="green" icon={<IconCheck size={16} />} radius="md">
@@ -130,7 +125,7 @@ function MapDetailPanel({
             </Badge>
           </Group>
 
-          <div className={styles.winnerGrid}>
+          <Box className={styles.winnerGrid}>
             {teams.map((team, idx) => (
               <TeamWinCard
                 key={team.id}
@@ -141,7 +136,7 @@ function MapDetailPanel({
                 isPending={pendingTeamId === team.id}
               />
             ))}
-          </div>
+          </Box>
 
           <Button variant="subtle" color="gray" size="xs" onClick={onDraw} disabled={submitting}>
             Record as draw (no winner)
@@ -172,7 +167,7 @@ function MapDetailPanel({
               position="top"
               withArrow
             >
-              <div>
+              <Box>
                 <Button
                   fullWidth
                   color="green"
@@ -183,12 +178,12 @@ function MapDetailPanel({
                 >
                   Confirm: {winningTeam?.team_name ?? 'Selected team'} wins Map {selectedGame.round}
                 </Button>
-              </div>
+              </Box>
             </Tooltip>
           )}
         </Stack>
       )}
-    </div>
+    </Box>
   );
 }
 
@@ -289,7 +284,7 @@ export function TeamMapScoring({
   if (matchGames.length === 0) return <ScoringEmptyState />;
 
   return (
-    <div className={styles.container}>
+    <Box className={styles.container}>
       {selectedGame ? (
         <MapDetailPanel
           selectedGame={selectedGame}
@@ -311,6 +306,6 @@ export function TeamMapScoring({
           Map not found.
         </Alert>
       )}
-    </div>
+    </Box>
   );
 }

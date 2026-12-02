@@ -1,5 +1,6 @@
 import type { JSX } from 'react';
-import { Card, Box, Text, Select, Button } from '@mantine/core';
+import { Card, Box, Select, Button } from '@mantine/core';
+import { MapTile } from '../shared/MapTile';
 import type { GameMode, GameMapWithMode } from './useMatchForm';
 import { modeSelectData } from './mode-options';
 
@@ -25,41 +26,7 @@ export function FlexibleMapCard({
       radius="md"
       withBorder
     >
-      <Box
-        style={{
-          position: 'relative',
-          height: 160,
-          overflow: 'hidden',
-          borderRadius: '10px 10px 0 0',
-          backgroundImage: `url(${map.imageUrl})`,
-          backgroundSize: 'cover',
-          backgroundPosition: 'center',
-          backgroundColor: 'var(--mantine-color-dark-6)',
-        }}
-      >
-        <div
-          style={{
-            position: 'absolute',
-            inset: 0,
-            background: 'linear-gradient(to top, rgba(0,0,0,0.92) 0%, rgba(0,0,0,0.4) 40%, rgba(0,0,0,0.1) 65%)',
-            display: 'flex',
-            flexDirection: 'column',
-            justifyContent: 'flex-end',
-            padding: 12,
-          }}
-        >
-          <Text
-            fw={700}
-            size="sm"
-            style={{
-              color: '#fff',
-              textShadow: '0 1px 3px rgba(0,0,0,1), 0 0 8px rgba(0,0,0,0.9), 0 0 16px rgba(0,0,0,0.5)',
-            }}
-          >
-            {map.name}
-          </Text>
-        </div>
-      </Box>
+      <MapTile name={map.name} imageUrl={map.imageUrl} compact />
       <Box p="md">
         <Select
           placeholder="Select mode"

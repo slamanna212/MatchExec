@@ -1,5 +1,6 @@
 import type { JSX } from 'react';
-import { Box, Text, Card, Group, ActionIcon, Image, FileButton, Stack } from '@mantine/core';
+import { Box, Text, Card, Group, ActionIcon, Image, FileButton } from '@mantine/core';
+import { AddCard } from '../shared/AddCard';
 import { IconUpload, IconTrash } from '@tabler/icons-react';
 
 interface EventImageUploadProps {
@@ -46,29 +47,13 @@ export function EventImageUpload({
           disabled={uploadingImage}
         >
           {(props) => (
-            <Card
+            <AddCard
               {...props}
-              withBorder
-              padding="md"
-              className="cursor-pointer hover:shadow-md transition-shadow"
-              style={{
-                borderStyle: 'dashed',
-                borderColor: 'var(--mantine-color-default-border)',
-                backgroundColor: 'var(--mantine-color-body)'
-              }}
-            >
-              <Stack align="center" justify="center" style={{ minHeight: 100 }}>
-                <ActionIcon size="xl" variant="light" disabled={uploadingImage}>
-                  <IconUpload />
-                </ActionIcon>
-                <Text size="sm" c="dimmed" ta="center">
-                  {uploadingImage ? 'Uploading...' : 'Click to upload event image'}
-                </Text>
-                <Text size="xs" c="dimmed" ta="center">
-                  PNG, JPEG, WebP, GIF up to 5MB
-                </Text>
-              </Stack>
-            </Card>
+              icon={<IconUpload />}
+              label={uploadingImage ? 'Uploading...' : 'Click to upload event image'}
+              hint="PNG, JPEG, WebP, GIF up to 5MB"
+              disabled={uploadingImage}
+            />
           )}
         </FileButton>
       )}

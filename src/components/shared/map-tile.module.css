@@ -1,0 +1,85 @@
+/* Map image tile used by the map pickers (create / edit match): cover image, bottom gradient, name and badges. */
+
+.root {
+  position: relative;
+  height: rem(190px);
+  border-radius: var(--mantine-radius-md);
+  overflow: hidden;
+  background-color: var(--mantine-color-dark-6);
+  background-size: cover;
+  background-position: center;
+  content-visibility: auto;
+  contain-intrinsic-size: 0 rem(190px);
+  transition: transform 0.2s ease, box-shadow 0.2s ease, filter 0.2s ease;
+}
+
+.compact {
+  height: rem(160px);
+  border-radius: var(--mantine-radius-md) var(--mantine-radius-md) 0 0;
+}
+
+.fluid {
+  height: auto;
+  aspect-ratio: 16 / 10;
+  contain-intrinsic-size: auto;
+}
+
+/* Switched off (e.g. out of the map pool) */
+.dimmed {
+  filter: grayscale(1) brightness(0.55);
+}
+
+.clickable {
+  cursor: pointer;
+
+  @mixin hover {
+    transform: scale(1.02);
+  }
+}
+
+.overlay {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  padding: var(--mantine-spacing-sm);
+  background: linear-gradient(to top, alpha(var(--mantine-color-black), 0.92) 0%, alpha(var(--mantine-color-black), 0.4) 40%, alpha(var(--mantine-color-black), 0.1) 65%);
+}
+
+/* Text on the image: always white with a strong shadow, whatever the colour scheme. */
+.name {
+  color: var(--mantine-color-white);
+  text-shadow: 0 rem(1px) rem(3px) var(--mantine-color-black), 0 0 rem(8px) alpha(var(--mantine-color-black), 0.9), 0 0 rem(16px) alpha(var(--mantine-color-black), 0.5);
+}
+
+.note {
+  color: alpha(var(--mantine-color-white), 0.8);
+}
+
+.subtitle {
+  color: alpha(var(--mantine-color-white), 0.75);
+  text-shadow: 0 rem(1px) rem(3px) var(--mantine-color-black);
+}
+
+.actions {
+  position: absolute;
+  top: var(--mantine-spacing-xs);
+  right: var(--mantine-spacing-xs);
+}
+
+.action {
+  background-color: alpha(var(--mantine-color-black), 0.6);
+  color: var(--mantine-color-white);
+  border: rem(1px) solid alpha(var(--mantine-color-white), 0.2);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .root {
+    transition: none;
+  }
+
+  .clickable:hover {
+    transform: none;
+  }
+}
