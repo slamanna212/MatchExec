@@ -1,6 +1,7 @@
 import type { JSX } from 'react';
 import { Card, Box, Text, Select, Button } from '@mantine/core';
 import type { GameMode, GameMapWithMode } from './useMatchForm';
+import { modeSelectData } from './mode-options';
 
 interface FlexibleMapCardProps {
   map: GameMapWithMode;
@@ -63,8 +64,8 @@ export function FlexibleMapCard({
         <Select
           placeholder="Select mode"
           size="xs"
-          data={availableModes.map(mode => ({ value: mode.id, label: mode.name }))}
-          value={selectedModeId || null}
+          data={modeSelectData(availableModes)}
+          value={selectedModeId && availableModes.some(m => m.id === selectedModeId) ? selectedModeId : null}
           onChange={onModeChange}
           disabled={availableModes.length === 0}
           mb="xs"
@@ -72,7 +73,7 @@ export function FlexibleMapCard({
         <Button
           size="xs"
           fullWidth
-          disabled={!selectedModeId}
+          disabled={!selectedModeId || !availableModes.some(m => m.id === selectedModeId)}
           onClick={() => selectedModeId && onAddMap(selectedModeId)}
         >
           Add Map

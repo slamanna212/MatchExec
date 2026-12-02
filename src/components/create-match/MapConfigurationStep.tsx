@@ -3,6 +3,7 @@ import { Text, Stack, Button, Group, Checkbox } from '@mantine/core';
 import type { SelectedMapCard, GameMode, GameMapWithMode } from './useMatchForm';
 import { SelectedMapsList } from './SelectedMapsList';
 import { MapSelector } from './MapSelector';
+import { lockedScoringType } from './mode-options';
 
 interface MapConfigurationStepProps {
   selectedMaps: SelectedMapCard[];
@@ -76,6 +77,7 @@ export function MapConfigurationStep({
           mapsForMode={mapsForMode}
           selectedMode={selectedMode}
           loadingMaps={loadingMaps}
+          lockedScoringType={lockedScoringType(selectedMaps, availableModes)}
           onModeSelect={onModeSelect}
           onMapSelect={onMapSelect}
           onFlexibleMapSelect={onFlexibleMapSelect}

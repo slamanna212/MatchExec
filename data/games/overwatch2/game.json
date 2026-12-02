@@ -6,11 +6,12 @@
   "developer": "Blizzard Entertainment",
   "releaseDate": "2022-10-04",
   "patch": "2026-06-16",
-  "dataVersion": "1.8.5",
+  "dataVersion": "1.9.0",
   "minPlayers": 2,
   "maxPlayers": 12,
   "maxSignups": 20,
   "mapCodesSupported": true,
+  "customGameModes": ["elimination", "deathmatch", "teamdeathmatch", "workshop", "workshopteams"],
   "assets": {
     "iconUrl": "/assets/games/overwatch2/icon.png",
     "coverUrl": "/assets/games/overwatch2/cover.jpg"

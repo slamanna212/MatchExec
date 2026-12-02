@@ -3,9 +3,19 @@
 .card {
   cursor: pointer;
   transition: transform 0.25s ease, box-shadow 0.25s ease;
-  /* Dark: the grey card surface (dark-6), not the page body colour, so cards stand out from the background. */
-  background-color: light-dark(var(--mantine-color-white), var(--mantine-color-dark-6));
-  border-color: light-dark(var(--mantine-color-gray-3), var(--event-card-border, var(--mantine-color-dark-4)));
+  background-color: var(--mantine-color-white);
+  border-color: var(--mantine-color-gray-3);
+}
+
+/*
+ * Dark: the grey card surface (dark-6), not the page body colour, so cards stand out from the background.
+ * No light-dark() in CSS modules: the production build lowers it to --lightningcss-light/dark variables that are
+ * never defined (Mantine switches themes with data-mantine-color-scheme, not a color-scheme rule in this sheet),
+ * which left the cards transparent. tests/unit/css-modules.test.ts guards this.
+ */
+:where([data-mantine-color-scheme='dark']) .card {
+  background-color: var(--mantine-color-dark-6);
+  border-color: var(--event-card-border, var(--mantine-color-dark-4));
 }
 
 /* Active cards lift and glow in the game's accent colour. */

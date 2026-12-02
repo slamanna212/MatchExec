@@ -15,7 +15,11 @@
 }
 
 .leader {
-  background-color: light-dark(rgba(250, 176, 5, 0.08), rgba(250, 176, 5, 0.06));
+  background-color: rgba(250, 176, 5, 0.08);
+}
+
+:where([data-mantine-color-scheme='dark']) .leader {
+  background-color: rgba(250, 176, 5, 0.06);
 }
 
 .scroller {

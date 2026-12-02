@@ -45,6 +45,8 @@ export interface GameMode {
   id: string;
   name: string;
   description?: string;
+  /** 'Normal' | 'FFA' | 'Position' from GET /api/games/:id/modes. */
+  scoring_type?: string | null;
 }
 
 export interface GameMapWithMode extends GameMap {

@@ -22,6 +22,7 @@ import { showError, notificationHelper } from '@/lib/notifications';
 import { IconPencil } from '@tabler/icons-react';
 import { PageHeader } from '@/components/PageHeader';
 import type { GameMode, GameMapWithMode, SelectedMapCard } from '@/components/create-match/useMatchForm';
+import { lockedScoringType } from '@/components/create-match/mode-options';
 import { MapSelector } from '@/components/create-match/MapSelector';
 import { SelectedMapsList } from '@/components/create-match/SelectedMapsList';
 import { cleanMapId, formatMapName, indexMapsWithModeVariants } from '@/lib/utils/map-utils';
@@ -51,6 +52,8 @@ interface MapDetail {
   name: string;
   imageUrl?: string;
   modeName?: string;
+  /** GET /api/games/:id/maps sends modeId; mode-variant rows from indexMapsWithModeVariants carry mode_id. */
+  modeId?: string | null;
   mode_id?: string;
 }
 
@@ -75,8 +78,8 @@ function resolveMapMode(
   mapDetail: MapDetail | undefined,
   modes: GameMode[]
 ): { modeId: string; modeName: string } {
-  const modeId = mapDetail?.mode_id || '';
   const modeName = mapDetail?.modeName || '';
+  const modeId = mapDetail?.mode_id || mapDetail?.modeId || modes.find(m => m.name === modeName)?.id || '';
   if (modeName || modes.length === 0) return { modeId, modeName };
   const modeCandidate = modes.find(m => mapId.includes(m.id));
   if (modeCandidate) return { modeId: modeCandidate.id, modeName: modeCandidate.name };
@@ -466,6 +469,7 @@ export default function EditMatchPage() {
               mapsForMode={mapsForMode}
               selectedMode={selectedMode}
               loadingMaps={loadingMaps}
+              lockedScoringType={lockedScoringType(selectedMaps, availableModes)}
               onModeSelect={handleModeSelect}
               onMapSelect={handleMapSelect}
               onFlexibleMapSelect={handleFlexibleMapSelect}

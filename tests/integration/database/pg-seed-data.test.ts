@@ -98,6 +98,24 @@ describe('seedDatabase: data integrity', () => {
     expect(n).toBeGreaterThanOrEqual(load('overwatch2').maps.length);
   });
 
+  it('overwatch2 custom-game modes are playable on every map, next to the map\'s own row', async () => {
+    const rows = await getPgTestDb().select({ id: gameMaps.id, mode_id: gameMaps.mode_id })
+      .from(gameMaps).where(eq(gameMaps.game_id, 'overwatch2'));
+    const byId = new Map(rows.map((r) => [r.id, r.mode_id]));
+    // Own rows keep the bare id (older matches stored it).
+    expect(byId.get('kings-row')).toBe('hybrid');
+    expect(byId.get('petra')).toBe('deathmatch');
+    // Custom-game variants: FFA and team modes on standard and arena maps.
+    expect(byId.get('kings-row-deathmatch')).toBe('deathmatch');
+    expect(byId.get('kings-row-teamdeathmatch')).toBe('teamdeathmatch');
+    expect(byId.get('kings-row-elimination')).toBe('elimination');
+    expect(byId.get('kings-row-workshop')).toBe('workshop');
+    expect(byId.get('petra-elimination')).toBe('elimination');
+    expect(byId.has('petra-deathmatch')).toBe(false); // its own mode is not duplicated
+    // The generic Workshop map overrides the list: only the team Workshop variant.
+    expect(rows.filter((r) => r.id.startsWith('ow2-workshop')).map((r) => r.mode_id).sort()).toEqual(['workshop', 'workshopteams']);
+  });
+
   it('re-running with unchanged dataVersions adds no games, modes or version rows', async () => {
     const db = getPgTestDb();
     const snap = async () => [

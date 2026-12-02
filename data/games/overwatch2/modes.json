@@ -44,15 +44,27 @@
     {
       "id": "deathmatch",
       "name": "Deathmatch",
-      "description": "Every player for themselves. First to the elimination goal wins.",
+      "description": "Every player for themselves. First to the elimination goal wins. Custom games can play it on any map.",
       "scoringType": "FFA",
       "teamSize": null
     },
     {
+      "id": "teamdeathmatch",
+      "name": "Team Deathmatch",
+      "description": "Two teams race to the elimination goal. Custom games can play it on any map.",
+      "scoringType": "Normal"
+    },
+    {
       "id": "workshop",
-      "name": "Workshop",
-      "description": "Limited only by your imagination.",
+      "name": "Workshop (FFA)",
+      "description": "Limited only by your imagination. Every player for themselves.",
       "scoringType": "FFA",
       "teamSize": null
+    },
+    {
+      "id": "workshopteams",
+      "name": "Workshop (Teams)",
+      "description": "Limited only by your imagination. Played in teams.",
+      "scoringType": "Normal"
     }
 ]
