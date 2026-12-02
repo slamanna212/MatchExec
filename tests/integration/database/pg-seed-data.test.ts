@@ -112,7 +112,7 @@ describe('seedDatabase: data integrity', () => {
     expect(byId.get('kings-row-workshop')).toBe('workshop');
     expect(byId.get('petra-elimination')).toBe('elimination');
     expect(byId.has('petra-deathmatch')).toBe(false); // its own mode is not duplicated
-    // The generic Workshop map overrides the list: only the team Workshop variant.
+    // The generic Workshop map overrides the list: Workshop (FFA) is its own row, plus the team Workshop variant.
     expect(rows.filter((r) => r.id.startsWith('ow2-workshop')).map((r) => r.mode_id).sort()).toEqual(['workshop', 'workshopteams']);
   });
 

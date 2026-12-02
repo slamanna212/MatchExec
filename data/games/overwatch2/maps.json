@@ -298,7 +298,7 @@
       "id": "ow2-workshop",
       "name": "Workshop Map",
       "type": "Workshop",
-      "customGameModes": ["workshopteams"],
+      "customGameModes": ["workshop", "workshopteams"],
       "location": "Everywhere",
       "thumbnailUrl": "/public/assets/games/overwatch2/maps/ow2-workshop.jpg",
       "tournament_enabled": false
