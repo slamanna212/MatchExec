@@ -495,6 +495,9 @@ tests/
 | `processes/discord-bot/modules/*` | `tests/unit/discord-bot/*.test.ts` |
 | `processes/scheduler/*` | `tests/unit/scheduler/*.test.ts` |
 | `processes/stats-processor/*` | `tests/unit/stats-processor/*.test.ts` |
+| `src/client/theme.ts`, `src/**/*.module.css`, `postcss.config.cjs` | `tests/unit/client/css-modules.test.ts`, `tests/unit/client/design-system.test.ts` |
+| `src/lib/utils/map-utils.ts`, `src/components/create-match/mode-options.ts` | `tests/unit/lib/utils/map-utils.test.ts`, `tests/unit/create-match/mode-options.test.ts` |
+| `lib/db/seed.ts`, `data/games/*` | `tests/integration/database/pg-seeder.test.ts`, `pg-seed-data.test.ts` |
 
 ### Known Issues
 - **TypeScript is pinned to 6.0.3**: `typescript-eslint` 8.72 does not support TypeScript 7 (it throws at load), so `pnpm lint` would not run. `tsc` 7 typechecks the repo cleanly; move when typescript-eslint supports it. Dependabot ignores `typescript` semver-major.
