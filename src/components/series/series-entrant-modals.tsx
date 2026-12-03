@@ -1,9 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import type { JSX } from 'react';
-import {
-  Modal, Stack, Group, Text, TextInput, NumberInput, ColorInput, Autocomplete, Select, Switch, Button, Divider, Alert,
-  Radio, Avatar, Anchor, FileButton, Input,
-} from '@mantine/core';
+import { Modal, Stack, Group, Text, TextInput, NumberInput, ColorInput, Autocomplete, Select, Switch, Button, Divider, Alert, Radio, Avatar, Anchor, FileButton, Input, Box, useMantineTheme } from '@mantine/core';
 import { useDebouncedValue } from '@mantine/hooks';
 import { IconAlertCircle, IconUpload, IconTrash } from '@tabler/icons-react';
 import { logger } from '@/lib/logger/client';
@@ -18,6 +15,7 @@ import { MEMBER_ROLE_LABEL } from './series-entrants-shared';
 import type { SeriesSummary } from './series-shared';
 import { uploadImage } from '@/hooks/useImageUpload';
 import { apiGet } from '@/lib/api';
+import { resolveColor } from '@/lib/theme-color';
 
 const errorMessage = (err: unknown, fallback: string): string => (err instanceof Error ? err.message : fallback);
 
@@ -136,10 +134,10 @@ export function PlayerPicker({ value, onChange, excludeKeys, label = 'Player', a
           return (
             <Group gap="xs" wrap="nowrap">
               <Avatar src={hit?.avatar_url ?? value?.avatar_url ?? null} size="sm" radius="xl" />
-              <div>
+              <Box>
                 <Text size="sm">{option.label}</Text>
                 {option.disabled && <Text size="xs" c="dimmed">Already on a roster</Text>}
-              </div>
+              </Box>
             </Group>
           );
         }}
@@ -165,9 +163,13 @@ interface EntrantFormModalProps {
   onSaved: () => void;
 }
 
+/** Swatches offered for an entrant colour (stored as hex, used by the bot too). */
+const ENTRANT_SWATCHES = ['red.8', 'yellow.8', 'green.8', 'blue.8', 'violet.7', 'pink.8', 'cyan.8', 'gray.7'];
+
 export function EntrantFormModal({
   opened, onClose, seriesId, entrantType, entrant, entrants, rosteredKeys, onSaved,
 }: EntrantFormModalProps): JSX.Element {
+  const theme = useMantineTheme();
   const solo = entrantType === 'solo';
   const [name, setName] = useState('');
   const [tag, setTag] = useState('');
@@ -292,7 +294,7 @@ export function EntrantFormModal({
             value={color}
             onChange={setColor}
             format="hex"
-            swatches={['#e03131', '#f08c00', '#2f9e44', '#1971c2', '#7048e8', '#c2255c', '#0c8599', '#495057']}
+            swatches={ENTRANT_SWATCHES.map((c) => resolveColor(c, theme))}
           />
         </Group>
         <Input.Wrapper label="Logo" description="PNG, JPEG, WebP or GIF up to 5MB">
@@ -458,7 +460,7 @@ export function WithdrawEntrantModal({ entrant, onClose, seriesId, onWithdrawn }
     <Modal opened={entrant !== null} onClose={onClose} title="Withdraw from the series" size="md">
       <Stack gap="md">
         <Text size="sm">
-          Withdraw <strong>{entrant?.name}</strong>? Played results stay in the standings. Choose what happens to its matches that
+          Withdraw <Text span fw={700} inherit>{entrant?.name}</Text>? Played results stay in the standings. Choose what happens to its matches that
           have not been played yet.
         </Text>
         <Radio.Group value={unplayed} onChange={(v) => setUnplayed(v as 'cancel' | 'forfeit')}>

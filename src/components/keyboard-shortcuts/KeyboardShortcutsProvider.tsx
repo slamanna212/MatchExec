@@ -1,6 +1,6 @@
 import { useHotkeys, useDisclosure } from '@mantine/hooks';
 import { useNavigate } from 'react-router';
-import { Modal, Table, Kbd, Text, Stack } from '@mantine/core';
+import { Modal, Table, Kbd, Text, Stack, Box } from '@mantine/core';
 import type { ReactNode } from 'react';
 import type { JSX } from 'react';
 
@@ -56,7 +56,7 @@ export function KeyboardShortcutsProvider({ children }: KeyboardShortcutsProvide
       >
         <Stack gap="lg">
           {sections.map(section => (
-            <div key={section.title}>
+            <Box key={section.title}>
               <Text size="xs" fw={700} tt="uppercase" c="dimmed" mb="xs">
                 {section.title}
               </Text>
@@ -65,12 +65,12 @@ export function KeyboardShortcutsProvider({ children }: KeyboardShortcutsProvide
                   {section.shortcuts.map(shortcut => (
                     <Table.Tr key={shortcut.description}>
                       <Table.Td w={120}>
-                        <Text component="span" style={{ display: 'inline-flex', gap: 4, flexWrap: 'wrap' }}>
+                        <Text component="span" display="inline-flex" style={{ gap: 4, flexWrap: 'wrap' }}>
                           {shortcut.keys.map((key, i) => (
-                            <span key={i} style={{ display: 'inline-flex', alignItems: 'center', gap: 2 }}>
-                              {i > 0 && <span style={{ color: 'var(--mantine-color-dimmed)', fontSize: '0.7rem' }}>+</span>}
+                            <Box component="span" key={i} display="inline-flex" style={{ alignItems: 'center', gap: 2 }}>
+                              {i > 0 && <Box component="span" c="dimmed" fz="0.7rem">+</Box>}
                               <Kbd size="xs">{key}</Kbd>
-                            </span>
+                            </Box>
                           ))}
                         </Text>
                       </Table.Td>
@@ -81,7 +81,7 @@ export function KeyboardShortcutsProvider({ children }: KeyboardShortcutsProvide
                   ))}
                 </Table.Tbody>
               </Table>
-            </div>
+            </Box>
           ))}
         </Stack>
       </Modal>

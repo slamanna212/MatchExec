@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { cleanMapId, getMapImageUrl, formatMapName } from '../../../../src/lib/utils/map-utils';
+import { cleanMapId, getMapImageUrl, formatMapName, withoutModeVariants } from '../../../../src/lib/utils/map-utils';
 
 describe('cleanMapId — edge cases', () => {
   it('empty string stays empty', () => {
@@ -73,3 +73,27 @@ describe('formatMapName — edge cases', () => {
   });
 });
 
+
+describe('withoutModeVariants', () => {
+  it('drops custom-game variant rows of maps that have their own row', () => {
+    const maps = [
+      { id: 'kings-row', name: "King's Row", modeId: 'hybrid' },
+      { id: 'kings-row-deathmatch', name: "King's Row", modeId: 'deathmatch' },
+      { id: 'kings-row-teamdeathmatch', name: "King's Row", modeId: 'teamdeathmatch' },
+      { id: 'petra', name: 'Petra', modeId: 'deathmatch' },
+      { id: 'petra-elimination', name: 'Petra', modeId: 'elimination' },
+      // own id that happens to end in its own mode
+      { id: 'ow2-workshop', name: 'Workshop Map', modeId: 'workshop' },
+      { id: 'ow2-workshop-workshopteams', name: 'Workshop Map', modeId: 'workshopteams' },
+    ];
+    expect(withoutModeVariants(maps).map((m) => m.id)).toEqual(['kings-row', 'petra', 'ow2-workshop']);
+  });
+
+  it('keeps every row of games whose maps only exist per mode (supportsAllModes)', () => {
+    const maps = [
+      { id: 'dust2-competitive', name: 'Dust II', modeId: 'competitive' },
+      { id: 'dust2-wingman', name: 'Dust II', modeId: 'wingman' },
+    ];
+    expect(withoutModeVariants(maps)).toEqual(maps);
+  });
+});

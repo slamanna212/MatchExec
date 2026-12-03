@@ -1,6 +1,6 @@
 import { useState, useEffect, useCallback } from 'react';
 import type { JSX } from 'react';
-import { Text, Badge, Alert, Loader, Group, Stack, Select, Button } from '@mantine/core';
+import { Text, Badge, Alert, Loader, Group, Stack, Select, Button, Box, Image } from '@mantine/core';
 import { IconFlag, IconCheck, IconTrophy } from '@tabler/icons-react';
 import type { MatchResult } from '@/shared/types';
 import { logger } from '@/lib/logger/client';
@@ -54,11 +54,11 @@ function RaceSidebar({
   const completed = matchGames.filter(g => g.status === 'completed').length;
 
   return (
-    <div className={styles.sidebarWrapper}>
-      <div className={styles.sidebar}>
-        <div className={styles.sidebarHeader}>
+    <Box className={styles.sidebarWrapper}>
+      <Box className={styles.sidebar}>
+        <Box className={styles.sidebarHeader}>
           Races — {completed}/{matchGames.length} done
-        </div>
+        </Box>
 
         {matchGames.map(game => {
           const imageUrl = game.image_url || getMapImageUrl(gameType, game.map_id);
@@ -70,7 +70,7 @@ function RaceSidebar({
           ].filter(Boolean).join(' ');
 
           return (
-            <div
+            <Box
               key={game.id}
               className={itemClass}
               onClick={() => !disabled && onSelect(game.id)}
@@ -78,16 +78,17 @@ function RaceSidebar({
               tabIndex={0}
               onKeyDown={e => e.key === 'Enter' && !disabled && onSelect(game.id)}
             >
-              <img
+              <Image
                 src={imageUrl}
                 alt={formatMapName(game.map_id, game.map_name)}
+                fit="cover"
                 className={styles.raceThumb}
               />
-              <div className={styles.raceInfo}>
-                <div className={styles.raceRound}>Race {game.round}</div>
-                <div className={styles.raceName}>
+              <Box className={styles.raceInfo}>
+                <Box className={styles.raceRound}>Race {game.round}</Box>
+                <Box className={styles.raceName}>
                   {formatMapName(game.map_id, game.map_name)}
-                </div>
+                </Box>
                 <Badge
                   size="xs"
                   color={game.status === 'completed' ? 'green' : 'gray'}
@@ -95,12 +96,12 @@ function RaceSidebar({
                 >
                   {game.status}
                 </Badge>
-              </div>
-            </div>
+              </Box>
+            </Box>
           );
         })}
-      </div>
-    </div>
+      </Box>
+    </Box>
   );
 }
 
@@ -120,7 +121,7 @@ function MobileRaceList({
   disabled: boolean;
 }) {
   return (
-    <div className={styles.mobileRaceList}>
+    <Box className={styles.mobileRaceList}>
       {matchGames.map(game => {
         const imageUrl = game.image_url || getMapImageUrl(gameType, game.map_id);
         const isSelected = selectedGameId === game.id;
@@ -131,23 +132,24 @@ function MobileRaceList({
         ].filter(Boolean).join(' ');
 
         return (
-          <div
+          <Box
             key={game.id}
             className={styles.mobileRaceItem}
             onClick={() => !disabled && onSelect(game.id)}
           >
-            <img
+            <Image
               src={imageUrl}
               alt={formatMapName(game.map_id, game.map_name)}
+              fit="cover"
               className={thumbClass}
             />
-            <span className={styles.mobileRaceName}>
+            <Box component="span" className={styles.mobileRaceName}>
               {formatMapName(game.map_id, game.map_name)}
-            </span>
-          </div>
+            </Box>
+          </Box>
         );
       })}
-    </div>
+    </Box>
   );
 }
 
@@ -190,17 +192,17 @@ function RaceDetailPanel({
   })();
 
   return (
-    <div className={styles.detailPanel}>
+    <Box className={styles.detailPanel}>
       {/* Hero */}
-      <div
+      <Box
         className={styles.raceHero}
         style={{ backgroundImage: `url('${imageUrl}')` }}
       >
-        <div className={styles.raceHeroOverlay}>
-          <div className={styles.raceHeroRound}>Race {selectedGame.round}</div>
-          <div className={styles.raceHeroTitle}>{raceName}</div>
-        </div>
-      </div>
+        <Box className={styles.raceHeroOverlay}>
+          <Box className={styles.raceHeroRound}>Race {selectedGame.round}</Box>
+          <Box className={styles.raceHeroTitle}>{raceName}</Box>
+        </Box>
+      </Box>
 
       {/* Completed */}
       {isCompleted && (
@@ -222,17 +224,17 @@ function RaceDetailPanel({
             <Text size="xs" c="blue" ta="center">Pre-filled from scorecard AI — review before saving</Text>
           )}
 
-          <div className={styles.participantList}>
+          <Box className={styles.participantList}>
             {participants.map(participant => {
               const assigned = positionAssignments[participant.id] !== null;
               const rowClass = `${styles.participantRow} ${assigned ? styles.participantRowAssigned : ''}`;
               const initial = participant.username.charAt(0).toUpperCase();
 
               return (
-                <div key={participant.id} className={rowClass}>
-                  <div className={styles.participantAvatar}>{initial}</div>
-                  <span className={styles.participantName}>{participant.username}</span>
-                  <div className={styles.participantSelect}>
+                <Box key={participant.id} className={rowClass}>
+                  <Box className={styles.participantAvatar}>{initial}</Box>
+                  <Box component="span" className={styles.participantName}>{participant.username}</Box>
+                  <Box className={styles.participantSelect}>
                     <Select
                       placeholder="Position"
                       data={positionOptions}
@@ -242,11 +244,11 @@ function RaceDetailPanel({
                       clearable
                       size="sm"
                     />
-                  </div>
-                </div>
+                  </Box>
+                </Box>
               );
             })}
-          </div>
+          </Box>
 
           {hasDuplicates && (
             <Text size="xs" c="red" ta="center">Two participants cannot share the same position.</Text>
@@ -268,7 +270,7 @@ function RaceDetailPanel({
           </Button>
         </Stack>
       )}
-    </div>
+    </Box>
   );
 }
 
@@ -428,7 +430,7 @@ export function PositionScoring({
   const selectedGame = matchGames.find(g => g.id === selectedGameId);
 
   return (
-    <div className={styles.container}>
+    <Box className={styles.container}>
       <RaceSidebar
         matchGames={matchGames}
         gameType={gameType}
@@ -458,12 +460,12 @@ export function PositionScoring({
           prefilledNote={prefilled}
         />
       ) : (
-        <div className={styles.detailPanel}>
+        <Box className={styles.detailPanel}>
           <Alert color="blue" icon={<IconFlag size={16} />}>
             Select a race from the list to enter results.
           </Alert>
-        </div>
+        </Box>
       )}
-    </div>
+    </Box>
   );
 }

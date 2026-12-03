@@ -1,5 +1,5 @@
 import type { JSX } from 'react';
-import { Card, Text, Badge, Group, Select, Stack, Divider } from '@mantine/core';
+import { Card, Text, Badge, Group, Select, Stack, Divider, Box } from '@mantine/core';
 import type { ScorecardPlayerStat, GameStatDefinition } from '@/shared/types';
 
 interface Participant {
@@ -49,9 +49,9 @@ export function PlayerStatCard({ stat, statDefs, participants, onAssignChange }:
     <Card withBorder padding="sm">
       <Stack gap="xs">
         <Group justify="space-between">
-          <div>
+          <Box>
             <Text fw={600}>{stat.extracted_player_name}</Text>
-          </div>
+          </Box>
           {stat.confidence_score !== undefined && (
             <Badge color={confidenceColor(stat.confidence_score)} size="sm">
               {Math.round((stat.confidence_score || 0) * 100)}% confidence
@@ -62,19 +62,19 @@ export function PlayerStatCard({ stat, statDefs, participants, onAssignChange }:
         <Divider />
 
         {/* Stats grid */}
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '4px' }}>
+        <Box display="grid" style={{ gridTemplateColumns: 'repeat(3, 1fr)', gap: '4px' }}>
           {statDefs.map(def => {
             const val = statsObj[def.name] ?? 0;
             return (
-              <div key={def.id} style={{ textAlign: 'center' }}>
+              <Box key={def.id} ta="center">
                 <Text size="xs" c="dimmed">{def.display_name}</Text>
                 <Text size="sm" fw={def.is_primary ? 600 : 400}>
                   {formatStatValue(val, def.format)}
                 </Text>
-              </div>
+              </Box>
             );
           })}
-        </div>
+        </Box>
 
         <Divider />
 

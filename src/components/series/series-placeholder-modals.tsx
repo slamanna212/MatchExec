@@ -1,11 +1,8 @@
 import { useEffect, useMemo, useState } from 'react';
 import type { JSX } from 'react';
-import {
-  Modal, Stack, Group, Button, Divider, Text, TextInput, Alert, Loader, Center, Select, Badge, Card, SimpleGrid, ScrollArea,
-} from '@mantine/core';
+import { Modal, Stack, Group, Button, Divider, Text, TextInput, Alert, Loader, Center, Select, Badge, Card, SimpleGrid, ScrollArea, Box } from '@mantine/core';
 import { DateTimePicker } from '@mantine/dates';
 // Date picker styles load with the components that use them (not in the entry bundle)
-import '@mantine/dates/styles.css';
 import { IconAlertTriangle, IconTrophy } from '@tabler/icons-react';
 import { SectionLabel } from '@/components/SectionLabel';
 import type {
@@ -262,12 +259,12 @@ export function FixtureSummary({ preview, names, maxWeeks = 3 }: { preview: Gene
       <ScrollArea.Autosize mah={220}>
         <Stack gap={6}>
           {weeks.slice(0, maxWeeks).map((week) => (
-            <div key={week}>
+            <Box key={week}>
               <SectionLabel>Week {week}</SectionLabel>
               {preview.fixtures.filter((f) => f.week === week).map((f) => (
                 <Text key={`${f.start}-${f.entrant_ids.join()}`} size="xs">{formatShortDateTime(f.start)} · {label(f.entrant_ids, f.name)}</Text>
               ))}
-            </div>
+            </Box>
           ))}
           {weeks.length > maxWeeks && <Text size="xs" c="dimmed">… and {weeks.length - maxWeeks} more weeks</Text>}
         </Stack>
@@ -363,7 +360,7 @@ export function ProjectedBracketView({ bracket }: { bracket: ProjectedBracketRes
           ))}
         </SimpleGrid>
       ) : (
-        <Stack gap={2}>{bracket.qualifiers.map((q) => <div key={q.entrant_id}>{seedLine(q)}</div>)}</Stack>
+        <Stack gap={2}>{bracket.qualifiers.map((q) => <Box key={q.entrant_id}>{seedLine(q)}</Box>)}</Stack>
       )}
     </Stack>
   );

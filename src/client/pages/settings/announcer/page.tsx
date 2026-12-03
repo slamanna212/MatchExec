@@ -1,4 +1,4 @@
-import { Card, Text, Stack, Group, Grid, NumberInput, Skeleton, Switch, Badge, ThemeIcon } from '@mantine/core';
+import { Card, Text, Stack, Group, Grid, NumberInput, Skeleton, Switch, Badge, ThemeIcon, Box, UnstyledButton } from '@mantine/core';
 import { SettingsSaveButton } from '@/components/SettingsSaveButton';
 import { useForm } from '@mantine/form';
 import { useEffect, useState } from 'react';
@@ -9,6 +9,8 @@ import { PageLayout } from '@/components/PageLayout';
 import { PageHeader } from '@/components/PageHeader';
 import { DEFAULT_ANNOUNCER_VOICE, DEFAULT_MATCH_START_DELAY_SECONDS } from '@/shared/announcer';
 import { apiGet, apiPut, errorMessage } from '@/lib/api';
+import { LiveDot } from '@/components/shared/LiveDot';
+import classes from './announcer.module.css';
 
 interface AnnouncerSettings {
   announcer_voice?: string;
@@ -42,27 +44,6 @@ const VOICE_META: Record<string, { icon: React.ComponentType<{ size: number | st
     color: 'orange',
     description: 'Over-the-top WWE arena hype',
   },
-};
-
-const VOICE_GLOW: Record<string, string> = {
-  violet: 'rgba(139, 92, 246, 0.25)',
-  green:  'rgba(34, 197, 94, 0.25)',
-  blue:   'rgba(59, 130, 246, 0.25)',
-  orange: 'rgba(230, 126, 34, 0.25)',
-};
-
-const VOICE_BORDER: Record<string, string> = {
-  violet: 'var(--mantine-color-violet-5)',
-  green:  'var(--mantine-color-green-5)',
-  blue:   'var(--mantine-color-blue-5)',
-  orange: 'var(--mantine-color-orange-5)',
-};
-
-const VOICE_BG: Record<string, string> = {
-  violet: 'rgba(139, 92, 246, 0.07)',
-  green:  'rgba(34, 197, 94, 0.07)',
-  blue:   'rgba(59, 130, 246, 0.07)',
-  orange: 'rgba(230, 126, 34, 0.07)',
 };
 
 export default function AnnouncerSettingsPage() {
@@ -152,7 +133,7 @@ export default function AnnouncerSettingsPage() {
                 />
                 {isEnabled && (
                   <Badge color="red" variant="filled" size="md" style={{ flexShrink: 0 }}>
-                    <span className="live-pulse-dot" />
+                    <LiveDot />
                     ON AIR
                   </Badge>
                 )}
@@ -164,10 +145,10 @@ export default function AnnouncerSettingsPage() {
           {!loading && isEnabled && (
             <Card shadow="sm" padding="lg" radius="md" withBorder>
               <Stack gap="md">
-                <div>
+                <Box>
                   <Text size="md" fw={600} mb={2}>Announcement Timing</Text>
                   <Text size="sm" c="dimmed">Control when the announcer speaks after a match begins</Text>
-                </div>
+                </Box>
                 <NumberInput
                   label="Match Start Delay"
                   description="Seconds between match start and the announcer's opening message"
@@ -184,10 +165,10 @@ export default function AnnouncerSettingsPage() {
           {/* Voice Selection (conditional) — no outer card, sits directly on page */}
           {!loading && isEnabled && (
             <Stack gap="md">
-              <div>
+              <Box>
                 <Text size="md" fw={600} mb={2}>Announcer Voice</Text>
                 <Text size="sm" c="dimmed">Choose the personality for match announcements</Text>
-              </div>
+              </Box>
 
               <Grid>
                 {availableVoices.map((voice) => {
@@ -197,17 +178,12 @@ export default function AnnouncerSettingsPage() {
 
                     return (
                       <Grid.Col span={{ base: 12, sm: 6 }} key={voice.id}>
-                        <div
-                          style={{
-                            padding: 'var(--mantine-spacing-xl)',
-                            borderRadius: 'var(--mantine-radius-md)',
-                            border: `${selected ? 2 : 1}px solid ${selected ? VOICE_BORDER[color] : 'var(--mantine-color-default-border)'}`,
-                            backgroundColor: selected ? VOICE_BG[color] : 'var(--mantine-color-default)',
-                            boxShadow: selected ? `0 0 16px ${VOICE_GLOW[color]}` : undefined,
-                            cursor: 'pointer',
-                            position: 'relative',
-                            transition: 'box-shadow 0.15s ease, border-color 0.15s ease, background-color 0.15s ease',
-                          }}
+                        <UnstyledButton
+                          w="100%"
+                          className={classes.voice}
+                          data-selected={selected || undefined}
+                          aria-pressed={selected}
+                          style={{ '--voice-color': `var(--mantine-color-${color}-5)` }}
                           onClick={() => form.setFieldValue('announcer_voice', voice.id)}
                         >
                           {selected && (
@@ -216,7 +192,7 @@ export default function AnnouncerSettingsPage() {
                               radius="xl"
                               color={color}
                               variant="filled"
-                              style={{ position: 'absolute', top: 12, right: 12 }}
+                              className={classes.check}
                             >
                               <IconCheck size={14} />
                             </ThemeIcon>
@@ -229,7 +205,7 @@ export default function AnnouncerSettingsPage() {
                             <Text size="md" fw={700}>{voice.name}</Text>
                             <Text size="xs" c="dimmed">{description}</Text>
                           </Stack>
-                        </div>
+                        </UnstyledButton>
                       </Grid.Col>
                     );
                   })}

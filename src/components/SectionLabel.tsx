@@ -8,7 +8,7 @@ import type { JSX } from 'react';
  */
 export function SectionLabel({ children }: { children: React.ReactNode }): JSX.Element {
   return (
-    <Text size="xs" fw={600} tt="uppercase" c="dimmed" style={{ letterSpacing: '0.05em' }}>
+    <Text size="xs" fw={600} tt="uppercase" c="dimmed" lts="0.05em">
       {children}
     </Text>
   );

@@ -1,10 +1,10 @@
 import type { JSX } from 'react';
-import { Card, Text, Stack } from '@mantine/core';
+import { Card, Text, Stack, Box, Flex } from '@mantine/core';
 import type { GameStatDefinition } from '@/shared/types';
 import type { PlayerStatEntry } from './StatCallouts';
 
 const DONUT_STAT_NAMES = new Set(['damage', 'healing', 'damage_mitigated', 'damage_blocked']);
-const TEAM_COLORS = { blue: '#339af0', red: '#ff6b6b' };
+const TEAM_COLORS = { blue: 'var(--mantine-color-blue-5)', red: 'var(--mantine-color-red-5)' };
 
 function formatStatValue(value: number, format?: string): string {
   if (format === 'thousands') return `${(value / 1000).toFixed(1)}K`;
@@ -35,12 +35,12 @@ export function TeamDonutCharts({ players, statDefs }: Props): JSX.Element | nul
   return (
     <Card withBorder shadow="sm" padding="lg" radius="md">
       {/* Column headers */}
-      <div style={{ display: 'grid', gridTemplateColumns: '88px 72px 1fr 72px', gap: '10px', alignItems: 'center', marginBottom: '12px' }}>
-        <div />
-        <Text size="xs" fw={700} tt="uppercase" ta="right" style={{ color: TEAM_COLORS.red }}>Red</Text>
-        <div />
-        <Text size="xs" fw={700} tt="uppercase" ta="left" style={{ color: TEAM_COLORS.blue }}>Blue</Text>
-      </div>
+      <Box display="grid" mb="12px" style={{ gridTemplateColumns: '88px 72px 1fr 72px', gap: '10px', alignItems: 'center' }}>
+        <Box />
+        <Text size="xs" fw={700} tt="uppercase" ta="right" c={TEAM_COLORS.red}>Red</Text>
+        <Box />
+        <Text size="xs" fw={700} tt="uppercase" ta="left" c={TEAM_COLORS.blue}>Blue</Text>
+      </Box>
 
       <Stack gap="sm">
         {charts.map(({ def, redTotal, blueTotal }) => {
@@ -49,21 +49,21 @@ export function TeamDonutCharts({ players, statDefs }: Props): JSX.Element | nul
           const bluePct = 100 - redPct;
 
           return (
-            <div key={def.id} style={{ display: 'grid', gridTemplateColumns: '88px 72px 1fr 72px', gap: '10px', alignItems: 'center' }}>
-              <Text size="xs" tt="uppercase" fw={600} ta="right" style={{ whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', color: '#c1c2c5' }}>
+            <Box key={def.id} display="grid" style={{ gridTemplateColumns: '88px 72px 1fr 72px', gap: '10px', alignItems: 'center' }}>
+              <Text size="xs" tt="uppercase" fw={600} ta="right" c="dimmed" style={{ whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
                 {def.display_name}
               </Text>
-              <Text size="sm" fw={700} ta="right" style={{ color: TEAM_COLORS.red }}>
+              <Text size="sm" fw={700} ta="right" c={TEAM_COLORS.red}>
                 {formatStatValue(redTotal, def.format)}
               </Text>
-              <div style={{ height: '10px', display: 'flex', borderRadius: '5px', overflow: 'hidden', backgroundColor: 'rgba(255,255,255,0.05)' }}>
-                <div style={{ width: `${redPct}%`, backgroundColor: TEAM_COLORS.red }} />
-                <div style={{ width: `${bluePct}%`, backgroundColor: TEAM_COLORS.blue }} />
-              </div>
-              <Text size="sm" fw={700} ta="left" style={{ color: TEAM_COLORS.blue }}>
+              <Flex h="10px" bdrs="5px" bg="var(--mantine-color-default-hover)" style={{ overflow: 'hidden' }}>
+                <Box w={`${redPct}%`} bg={TEAM_COLORS.red} />
+                <Box w={`${bluePct}%`} bg={TEAM_COLORS.blue} />
+              </Flex>
+              <Text size="sm" fw={700} ta="left" c={TEAM_COLORS.blue}>
                 {formatStatValue(blueTotal, def.format)}
               </Text>
-            </div>
+            </Box>
           );
         })}
       </Stack>

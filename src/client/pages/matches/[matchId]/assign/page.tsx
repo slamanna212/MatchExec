@@ -1,22 +1,7 @@
 import { logger } from '@/lib/logger/client';
 import { useState, useEffect, useCallback, useMemo } from 'react';
 import { useNavigate, useParams } from 'react-router';
-import {
-  Container,
-  Stack,
-  Group,
-  Text,
-  Anchor,
-  Loader,
-  Center,
-  Alert,
-  Button,
-  Card,
-  Grid,
-  Badge,
-  Divider,
-  ActionIcon,
-} from '@mantine/core';
+import { Container, Stack, Group, Text, Anchor, Loader, Center, Alert, Button, Card, Grid, Badge, Divider, ActionIcon, Box } from '@mantine/core';
 import { IconUsers, IconAlertCircle, IconMapRoute } from '@tabler/icons-react';
 import { PageHeader } from '@/components/PageHeader';
 import { TeamLogoControl } from '@/components/shared/team-logo';
@@ -276,18 +261,9 @@ export default function AssignPage() {
             variant="subtle"
             onClick={() => handleMapCodesToggle(participant.id)}
             title={participant.receives_map_codes ? "Will receive map codes" : "Click to receive map codes"}
-            style={{
-              border: 'none',
-              padding: 0,
-              minWidth: 'unset',
-              minHeight: 'unset',
-              width: 'auto',
-              height: 'auto',
-              backgroundColor: 'transparent',
-              color: participant.receives_map_codes
+            bd="none" p={0} miw="unset" mih="unset" w="auto" h="auto" bg="transparent" c={participant.receives_map_codes
                 ? `var(--mantine-color-${color}-6)`
-                : 'var(--mantine-color-gray-5)'
-            }}
+                : 'var(--mantine-color-gray-5)'}
           >
             <IconMapRoute size={30} />
           </ActionIcon>
@@ -321,7 +297,7 @@ export default function AssignPage() {
         withBorder
         onDragOver={isMobile ? undefined : handleDragOver}
         onDrop={isMobile || !teamId ? undefined : (e) => handleDrop(e, teamId)}
-        style={{ minHeight: '200px' }}
+        mih="200px"
       >
         <Group justify="space-between" mb="md">
           <Text size="lg" fw={600} c={color}>{title}</Text>
@@ -358,7 +334,7 @@ export default function AssignPage() {
   if (loading) {
     return (
       <Container>
-        <Center style={{ minHeight: '400px' }}>
+        <Center mih="400px">
           <Stack align="center" gap="md">
             <Loader size="lg" />
             <Text c="dimmed">Loading assignment interface...</Text>
@@ -431,7 +407,7 @@ export default function AssignPage() {
         </Text>
 
         {/* Desktop Layout */}
-        <div className="hidden md:block">
+        <Box visibleFrom="md">
           <Grid>
             <Grid.Col span={columnSpan}>
               {renderTeamSection(reserveTeam?.id, 'Reserve', 'gray')}
@@ -442,19 +418,19 @@ export default function AssignPage() {
               </Grid.Col>
             ))}
           </Grid>
-        </div>
+        </Box>
 
         {/* Mobile Layout */}
-        <div className="block md:hidden">
+        <Box hiddenFrom="md">
           <Stack gap="lg">
             {renderTeamSection(reserveTeam?.id, 'Reserve', 'gray')}
             {activeTeams.map((team, idx) => (
-              <div key={team.id}>
+              <Box key={team.id}>
                 {renderTeamSection(team.id, team.team_name, TEAM_COLORS[idx % TEAM_COLORS.length])}
-              </div>
+              </Box>
             ))}
           </Stack>
-        </div>
+        </Box>
 
         {saveError && (
           <Alert color="red" icon={<IconAlertCircle size={16} />} withCloseButton onClose={() => setSaveError(null)}>

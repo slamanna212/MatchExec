@@ -72,7 +72,7 @@ export function FixturePreview({ fixtures, onChange, byes, warnings, names, time
                         {race ? (
                           <Group gap="xs" wrap="nowrap">
                             <TextInput
-                              size="xs" aria-label="Event name" value={f.name} style={{ flex: 1 }}
+                              size="xs" aria-label="Event name" value={f.name} flex={1}
                               onChange={(e) => onChange(updateFixture(fixtures, f.key, { name: e.currentTarget.value }))}
                             />
                             <Badge size="xs" variant="light" color="gray">{f.entrant_ids.length} entrants</Badge>

@@ -1,0 +1,5 @@
+/* Every text-like input (theme classNames): app surface with the violet border. */
+.input {
+  background-color: var(--mantine-color-surface);
+  border-color: alpha(var(--mantine-color-violet-5), 0.35);
+}

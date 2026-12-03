@@ -41,7 +41,7 @@ export function SeriesMembershipRow({ kind, id }: { kind: 'match' | 'tournament'
   return (
     <Group justify="space-between" align="flex-start" wrap="nowrap" gap="md">
       <Text size="sm" fw={500} c="dimmed" style={{ flexShrink: 0 }}>Series:</Text>
-      <Stack gap={2} align="flex-end" style={{ minWidth: 0 }}>
+      <Stack gap={2} align="flex-end" miw={0}>
         {memberships.map(m => (
           <Text key={m.series_event_id} size="sm" ta="right">
             <Anchor component={Link} to={`/series/${m.series_id}`} size="sm">{m.series_name}</Anchor>

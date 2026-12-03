@@ -1,18 +1,7 @@
 import { logger } from '@/lib/logger/client';
 import { useState, useEffect, useCallback } from 'react';
 import { Link, useNavigate, useParams } from 'react-router';
-import {
-  Skeleton,
-  Container,
-  Text,
-  Center,
-  Stack,
-  Grid,
-  Card,
-  Group,
-  Breadcrumbs,
-  Anchor
-} from '@mantine/core';
+import { Skeleton, Container, Text, Center, Stack, Grid, Card, Group, Breadcrumbs, Anchor, SimpleGrid } from '@mantine/core';
 import { modals } from '@mantine/modals';
 import type { TournamentWithGameDetails } from '@/shared/types';
 import { TournamentInfoPanel } from '@/components/tournament-details/TournamentInfoPanel';
@@ -233,7 +222,7 @@ export default function TournamentPage() {
 
   if (loading) {
     return (
-      <div className="container mx-auto py-6 px-2">
+      <Container size="xl" py="lg" px="xs">
         <Stack gap="lg">
           <Group gap="xs">
             <Skeleton height={16} width={80} />
@@ -247,7 +236,7 @@ export default function TournamentPage() {
                   <Stack gap="md">
                     <Group>
                       <Skeleton circle height={50} />
-                      <Stack gap="xs" style={{ flex: 1 }}>
+                      <Stack gap="xs" flex={1}>
                         <Skeleton height={20} width="65%" />
                         <Skeleton height={16} width="45%" />
                       </Stack>
@@ -276,12 +265,12 @@ export default function TournamentPage() {
                   </Stack>
                 </Card>
                 <Card withBorder padding="lg" shadow="sm">
-                  <div className="grid grid-cols-2 gap-2">
+                  <SimpleGrid cols={2} spacing="xs">
                     <Skeleton height={36} radius="sm" />
                     <Skeleton height={36} radius="sm" />
                     <Skeleton height={36} radius="sm" />
                     <Skeleton height={36} radius="sm" />
-                  </div>
+                  </SimpleGrid>
                 </Card>
               </Stack>
             </Grid.Col>
@@ -297,14 +286,14 @@ export default function TournamentPage() {
             </Grid.Col>
           </Grid>
         </Stack>
-      </div>
+      </Container>
     );
   }
 
   if (error || !tournament) {
     return (
       <Container>
-        <Center style={{ minHeight: '400px' }}>
+        <Center mih="400px">
           <Stack align="center" gap="md">
             <Text size="xl" fw={600} c="red">
               {error || 'Tournament not found'}
@@ -323,8 +312,8 @@ export default function TournamentPage() {
   const parentHref = isHistory ? '/tournaments/history' : '/tournaments';
 
   return (
-    <div className="container mx-auto py-6 pl-2 pr-2">
-      <Breadcrumbs mb="xs" visibleFrom="sm" style={{ marginLeft: '0.5rem' }}>
+    <Container size="xl" py="lg" px="xs">
+      <Breadcrumbs mb="xs" visibleFrom="sm" ml="0.5rem">
         <Anchor size="sm" c="dimmed" component={Link} to={parentHref}>{parentTitle}</Anchor>
         <Text size="sm">{tournament.name}</Text>
       </Breadcrumbs>
@@ -334,7 +323,7 @@ export default function TournamentPage() {
         size="sm"
         c="dimmed"
         hiddenFrom="sm"
-        style={{ display: 'block', marginBottom: '0.5rem', marginLeft: '0.5rem' }}
+        display="block" mb="0.5rem" ml="0.5rem"
       >
         ← {parentTitle}
       </Anchor>
@@ -366,6 +355,6 @@ export default function TournamentPage() {
           />
         </Grid.Col>
       </Grid>
-    </div>
+    </Container>
   );
 }

@@ -2,6 +2,7 @@ import type { JSX } from 'react';
 import { Text, Stack, Card, Group, ActionIcon, NumberInput, Select, Button } from '@mantine/core';
 import { IconPlus, IconX } from '@tabler/icons-react';
 import type { AnnouncementTime, MatchFormData } from './useMatchForm';
+import { AddCard } from '../shared/AddCard';
 
 interface AnnouncementsStepProps {
   announcements: AnnouncementTime[];
@@ -75,7 +76,7 @@ export function AnnouncementsStep({
                     onChange={(value) => updateAnnouncement(announcement.id, 'value', Number(value) || 1)}
                     min={1}
                     max={999}
-                    style={{ width: 80 }}
+                    w={80}
                   />
                   <Select
                     size="sm"
@@ -86,7 +87,7 @@ export function AnnouncementsStep({
                     ]}
                     value={announcement.unit}
                     onChange={(value) => updateAnnouncement(announcement.id, 'unit', value)}
-                    style={{ width: 100 }}
+                    w={100}
                   />
                   <Text size="sm" c="dimmed">before event</Text>
                 </Group>
@@ -103,24 +104,7 @@ export function AnnouncementsStep({
         </Stack>
       )}
 
-      <Card
-        withBorder
-        padding="md"
-        className="cursor-pointer hover:shadow-md transition-shadow"
-        onClick={addAnnouncement}
-        style={{
-          borderStyle: 'dashed',
-          borderColor: 'var(--mantine-color-default-border)',
-          backgroundColor: 'var(--mantine-color-body)'
-        }}
-      >
-        <Stack align="center" justify="center" style={{ minHeight: 60 }}>
-          <ActionIcon size="lg" variant="light">
-            <IconPlus />
-          </ActionIcon>
-          <Text size="sm" c="dimmed">Add Announcement</Text>
-        </Stack>
-      </Card>
+      <AddCard icon={<IconPlus />} label="Add Announcement" iconSize="lg" minHeight={60} onClick={addAnnouncement} />
 
       <Group justify="space-between" mt="md" gap="xs">
         <Button variant="outline" onClick={onBack}>

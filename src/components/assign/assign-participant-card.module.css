@@ -1,0 +1,7 @@
+/* Team picker on the tinted participant cards: translucent so the team colour shows through. */
+.teamSelect {
+  background-color: light-dark(alpha(var(--mantine-color-white), 0.8), alpha(var(--mantine-color-dark-7), 0.8));
+  border: rem(1px) solid var(--mantine-color-gray-5);
+  backdrop-filter: blur(rem(2px));
+  color: light-dark(var(--mantine-color-black), var(--mantine-color-white));
+}

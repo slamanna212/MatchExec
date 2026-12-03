@@ -26,7 +26,7 @@ export function SeedOrderList({ items, onChange, disabled }: SeedOrderListProps)
         {items.map((item, i) => (
           <Group key={item.id} gap="xs" wrap="nowrap" data-testid="seed-row">
             <Badge variant="light" color="violet" w={34} px={0}>#{i + 1}</Badge>
-            <Text size="sm" style={{ flex: 1 }} truncate>{item.name}</Text>
+            <Text size="sm" flex={1} truncate>{item.name}</Text>
             {item.detail}
             <ActionIcon
               variant="subtle" size="sm" aria-label={`Move ${item.name} up`}

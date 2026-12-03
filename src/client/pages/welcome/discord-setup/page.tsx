@@ -1,11 +1,13 @@
 import { useNavigate } from 'react-router';
-import { TextInput, PasswordInput, Switch, Button, Alert, Text } from '@mantine/core';
+import { TextInput, PasswordInput, Switch, Button, Alert, Text, Box, Stack } from '@mantine/core';
+import { CtaBar, InputCard, StepHero } from '../welcome-parts';
 import { useForm } from '@mantine/form';
 import { IconArrowRight, IconExternalLink } from '@tabler/icons-react';
 import { useState } from 'react';
 import { logger } from '@/lib/logger/client';
 import { discordIdError } from '@/shared/discord-ids';
 import { apiPut, errorMessage } from '@/lib/api';
+import welcomeClasses from '../welcome.module.css';
 
 interface DiscordSettings {
   application_id: string;
@@ -13,87 +15,6 @@ interface DiscordSettings {
   guild_id: string;
   announcement_role_id: string;
   mention_everyone: boolean;
-}
-
-function StepNumBig({ children }: { children: React.ReactNode }) {
-  return (
-    <div style={{
-      fontFamily: 'var(--font-outfit, sans-serif)',
-      fontSize: 56,
-      fontWeight: 800,
-      lineHeight: 0.85,
-      background: 'linear-gradient(135deg, #c084fc, #7c3aed)',
-      WebkitBackgroundClip: 'text',
-      WebkitTextFillColor: 'transparent',
-      backgroundClip: 'text',
-      letterSpacing: '-0.04em',
-      flexShrink: 0,
-      userSelect: 'none',
-    }}>
-      {children}
-    </div>
-  );
-}
-
-function NumBadge({ children }: { children: React.ReactNode }) {
-  return (
-    <div style={{
-      width: 28, height: 28,
-      borderRadius: 8,
-      background: 'rgba(124,58,237,0.15)',
-      color: 'var(--mantine-color-violet-4, #c084fc)',
-      border: '1px solid rgba(124,58,237,0.4)',
-      fontFamily: 'var(--font-outfit, sans-serif)',
-      fontWeight: 800,
-      fontSize: 14,
-      display: 'grid', placeItems: 'center',
-      flexShrink: 0,
-    }}>
-      {children}
-    </div>
-  );
-}
-
-function InputCard({ num, title, sub, trailing, children }: {
-  num: number;
-  title: string;
-  sub: string;
-  trailing?: React.ReactNode;
-  children: React.ReactNode;
-}) {
-  return (
-    <div style={{
-      background: 'var(--mantine-color-default)',
-      border: '1px solid var(--mantine-color-default-border)',
-      borderRadius: 14,
-      padding: '16px 18px 18px',
-      display: 'flex',
-      flexDirection: 'column',
-      gap: 12,
-      transition: 'border-color 0.2s, box-shadow 0.2s',
-    }}
-    onMouseEnter={(e) => {
-      e.currentTarget.style.borderColor = 'rgba(124,58,237,0.35)';
-      e.currentTarget.style.boxShadow = '0 0 0 4px rgba(124,58,237,0.06)';
-    }}
-    onMouseLeave={(e) => {
-      e.currentTarget.style.borderColor = 'var(--mantine-color-default-border)';
-      e.currentTarget.style.boxShadow = 'none';
-    }}
-    >
-      <div style={{ display: 'flex', gap: 14, alignItems: 'center' }}>
-        <NumBadge>{num}</NumBadge>
-        <div style={{ flex: 1 }}>
-          <div style={{ fontWeight: 700, fontSize: 15, fontFamily: 'var(--font-outfit, sans-serif)', letterSpacing: '-0.005em' }}>
-            {title}
-          </div>
-          <div style={{ fontSize: 12, color: 'var(--mantine-color-dimmed)' }}>{sub}</div>
-        </div>
-        {trailing}
-      </div>
-      {children}
-    </div>
-  );
 }
 
 export default function DiscordSetupPage() {
@@ -146,34 +67,10 @@ export default function DiscordSetupPage() {
 
   return (
     <form onSubmit={form.onSubmit(handleNext)}>
-      <div style={{ display: 'flex', flexDirection: 'column', gap: 20 }}>
+      <Stack gap={20}>
 
         {/* Step hero */}
-        <div style={{ display: 'flex', gap: 18, alignItems: 'flex-start' }}>
-          <StepNumBig>02</StepNumBig>
-          <div>
-            <div style={{
-              fontSize: 11, fontWeight: 700, letterSpacing: '0.1em', textTransform: 'uppercase',
-              color: '#f7cc02', fontFamily: 'var(--font-geist-mono, monospace)',
-            }}>
-              Discord
-            </div>
-            <h2 style={{
-              fontFamily: 'var(--font-outfit, sans-serif)',
-              fontSize: 'clamp(26px, 4vw, 36px)',
-              fontWeight: 800,
-              margin: '4px 0 2px',
-              letterSpacing: '-0.025em',
-              lineHeight: 1,
-              color: 'var(--mantine-color-text)',
-            }}>
-              Plug in the bot.
-            </h2>
-            <p style={{ color: 'var(--mantine-color-dimmed)', fontSize: 14, margin: '4px 0 0' }}>
-              Three IDs and a token. Five minutes, tops.
-            </p>
-          </div>
-        </div>
+        <StepHero num="02" eyebrow="Discord" title="Plug in the bot." lede="Three IDs and a token. Five minutes, tops." />
 
         {/* Error */}
         {error && (
@@ -183,7 +80,7 @@ export default function DiscordSetupPage() {
         )}
 
         {/* Input cards */}
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+        <Stack gap={14}>
 
           {/* Card 1: Application ID */}
           <InputCard
@@ -202,7 +99,8 @@ export default function DiscordSetupPage() {
                     window.open(url, '_blank');
                   }
                 }}
-                style={{ borderColor: 'rgba(124,58,237,0.4)', color: 'var(--mantine-color-violet-4, #c084fc)', flexShrink: 0 }}
+                color="violet.4"
+                style={{ flexShrink: 0 }}
               >
                 Add Bot
               </Button>
@@ -234,18 +132,18 @@ export default function DiscordSetupPage() {
             title="Server & Role"
             sub="Where matches happen, and who gets pinged."
           >
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
-              <div>
+            <Stack gap={14}>
+              <Box>
                 <Text size="sm" fw={500} mb={4}>
-                  Guild ID <span style={{ color: 'var(--mantine-color-red-5)' }}>*</span>
+                  Guild ID <Box component="span" c="red.5">*</Box>
                 </Text>
                 <TextInput
                   placeholder="Discord server ID"
                   {...form.getInputProps('guild_id')}
                   disabled={loading}
                 />
-              </div>
-              <div>
+              </Box>
+              <Box>
                 <Text size="sm" fw={500} mb={4}>
                   Announcement Role
                 </Text>
@@ -254,10 +152,10 @@ export default function DiscordSetupPage() {
                   {...form.getInputProps('announcement_role_id')}
                   disabled={loading || form.values.mention_everyone}
                 />
-              </div>
-            </div>
+              </Box>
+            </Stack>
             <Switch
-              label={<><strong>Mention @everyone</strong> instead</>}
+              label={<><Text span fw={700} inherit>Mention @everyone</Text> instead</>}
               mt={4}
               {...form.getInputProps('mention_everyone', { type: 'checkbox' })}
               disabled={loading}
@@ -267,41 +165,19 @@ export default function DiscordSetupPage() {
               }}
             />
           </InputCard>
-        </div>
+        </Stack>
 
         {/* CTA bar */}
-        <div style={{
-          display: 'grid',
-          gridTemplateColumns: 'auto 1fr auto',
-          alignItems: 'center',
-          gap: 16,
-          padding: '14px 18px',
-          background: 'var(--mantine-color-body)',
-          border: '1px solid var(--mantine-color-default-border)',
-          borderRadius: 14,
-          position: 'sticky',
-          bottom: 12,
-          backdropFilter: 'blur(8px)',
-        }}>
-          <Button variant="subtle" onClick={handleSkip} disabled={loading} style={{ color: 'var(--mantine-color-dimmed)' }}>
-            Skip for now
-          </Button>
-          <div />
-          <Button
-            type="submit"
-            rightSection={<IconArrowRight size={16} />}
-            loading={loading}
-            style={{
-              background: 'linear-gradient(135deg, #7c3aed, #4c1d95)',
-              border: 'none',
-              boxShadow: '0 4px 16px rgba(124,58,237,0.4)',
-            }}
-          >
-            Continue
-          </Button>
-        </div>
+        <CtaBar
+          left={<Button variant="subtle" onClick={handleSkip} disabled={loading} c="dimmed">Skip for now</Button>}
+          right={(
+            <Button type="submit" variant="gradient" className={welcomeClasses.glow} rightSection={<IconArrowRight size={16} />} loading={loading}>
+              Continue
+            </Button>
+          )}
+        />
 
-      </div>
+      </Stack>
     </form>
   );
 }

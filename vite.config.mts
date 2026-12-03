@@ -2,7 +2,6 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { defineConfig, type Plugin } from 'vite';
 import react from '@vitejs/plugin-react';
-import tailwindcss from '@tailwindcss/vite';
 
 const root = path.dirname(fileURLToPath(import.meta.url));
 
@@ -57,7 +56,7 @@ function serverNavigationGate(): Plugin {
 export default defineConfig({
   root: path.resolve(root, 'src/client'),
   publicDir: path.resolve(root, 'public'),
-  plugins: [react(), tailwindcss(), serverNavigationGate()],
+  plugins: [react(), serverNavigationGate()],
   resolve: {
     alias: {
       '@/shared': path.resolve(root, 'shared'),

@@ -1,5 +1,5 @@
 import { useNavigate } from 'react-router';
-import { Button, Group, Modal, Text, Stack } from '@mantine/core';
+import { Button, Group, Image, Modal, SimpleGrid, Text, ThemeIcon, Title, Stack, Box, UnstyledButton } from '@mantine/core';
 import { useDisclosure } from '@mantine/hooks';
 import { IconRocket, IconSettings, IconRestore, IconExternalLink, IconStack2, IconBrandDiscord } from '@tabler/icons-react';
 import { motion } from 'framer-motion';
@@ -56,65 +56,31 @@ export default function WelcomePage() {
         initial={{ opacity: 0, y: 20 }}
         animate={{ opacity: 1, y: 0 }}
         transition={{ duration: 0.55, ease: 'easeOut' }}
-        style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 16, padding: '20px 0 8px', textAlign: 'center' }}
+        className={styles.intro}
       >
         {/* Logo orb */}
-        <div className={styles.logoStage}>
-          <div style={{ position: 'absolute', inset: 0 }}>
-            <div className={`${styles.ring} ${styles.ring1}`} />
-            <div className={`${styles.ring} ${styles.ring2}`} />
-            <div className={`${styles.ring} ${styles.ring3}`} />
-          </div>
-          <div className={styles.logoBob}>
-            <img
-              src="/logo.svg"
-              alt="MatchExec"
-              className={styles.logoImg}
-            />
-          </div>
-        </div>
+        <Box className={styles.logoStage}>
+          <Box pos="absolute" inset={0}>
+            <Box className={`${styles.ring} ${styles.ring1}`} />
+            <Box className={`${styles.ring} ${styles.ring2}`} />
+            <Box className={`${styles.ring} ${styles.ring3}`} />
+          </Box>
+          <Box className={styles.logoBob}>
+            <Image src="/logo.svg" alt="MatchExec" className={styles.logoImg} fit="contain" />
+          </Box>
+        </Box>
 
-        {/* Heading */}
-        <motion.h1
-          initial={{ opacity: 0 }}
-          animate={{ opacity: 1 }}
-          transition={{ delay: 0.2, duration: 0.5 }}
-          style={{
-            fontFamily: 'var(--font-outfit, sans-serif)',
-            fontSize: 'clamp(42px, 6vw, 62px)',
-            fontWeight: 800,
-            letterSpacing: '-0.03em',
-            lineHeight: 0.98,
-            margin: '6px 0 0',
-            color: 'var(--mantine-color-text)',
-          }}
-        >
-          Welcome to{' '}
-          <span style={{
-            background: 'linear-gradient(135deg, #f7cc02, #c084fc, #7c3aed)',
-            WebkitBackgroundClip: 'text',
-            WebkitTextFillColor: 'transparent',
-            backgroundClip: 'text',
-          }}>
-            MatchExec
-          </span>
-        </motion.h1>
+        <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ delay: 0.2, duration: 0.5 }}>
+          <Title order={1} className={styles.welcomeTitle}>
+            Welcome to <Box component="span" className={styles.brandText}>MatchExec</Box>
+          </Title>
+        </motion.div>
 
-        {/* Lede */}
-        <motion.p
-          initial={{ opacity: 0 }}
-          animate={{ opacity: 1 }}
-          transition={{ delay: 0.35, duration: 0.5 }}
-          style={{
-            color: 'var(--mantine-color-dimmed)',
-            fontSize: 16,
-            lineHeight: 1.55,
-            maxWidth: 560,
-            margin: '4px 0 0',
-          }}
-        >
-          A few minutes to connect your Discord bot and pick your channels — then you&apos;re ready for lift off.
-        </motion.p>
+        <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ delay: 0.35, duration: 0.5 }}>
+          <Text c="dimmed" fz={16} mt={4} className={styles.lede}>
+            A few minutes to connect your Discord bot and pick your channels — then you&apos;re ready for lift off.
+          </Text>
+        </motion.div>
 
         {/* CTAs */}
         <motion.div
@@ -123,42 +89,13 @@ export default function WelcomePage() {
           transition={{ delay: 0.5, duration: 0.45 }}
           className={styles.ctaRow}
         >
-          <Button
-            size="lg"
-            leftSection={<IconRocket size={20} />}
-            onClick={handleGetStarted}
-            style={{
-              background: 'linear-gradient(135deg, #7c3aed, #4c1d95)',
-              border: 'none',
-              boxShadow: '0 4px 16px rgba(124,58,237,0.45)',
-              transition: 'box-shadow 0.2s, transform 0.15s',
-            }}
-            styles={{ root: { '&:hover': { transform: 'translateY(-1px)', boxShadow: '0 6px 24px rgba(124,58,237,0.65)' } } }}
-          >
+          <Button size="lg" variant="gradient" className={styles.glow} leftSection={<IconRocket size={20} />} onClick={handleGetStarted}>
             Get Started
           </Button>
-          <Button
-            size="lg"
-            variant="outline"
-            leftSection={<IconSettings size={20} />}
-            onClick={openProModal}
-            style={{
-              borderColor: 'rgba(124,58,237,0.5)',
-              color: 'var(--mantine-color-violet-4, #c084fc)',
-            }}
-          >
+          <Button size="lg" variant="outline" color="violet.4" leftSection={<IconSettings size={20} />} onClick={openProModal}>
             Pro Mode
           </Button>
-          <Button
-            size="lg"
-            variant="outline"
-            leftSection={<IconRestore size={20} />}
-            onClick={openRestoreModal}
-            style={{
-              borderColor: 'rgba(124,58,237,0.5)',
-              color: 'var(--mantine-color-violet-4, #c084fc)',
-            }}
-          >
+          <Button size="lg" variant="outline" color="violet.4" leftSection={<IconRestore size={20} />} onClick={openRestoreModal}>
             Restore Backup
           </Button>
         </motion.div>
@@ -170,54 +107,18 @@ export default function WelcomePage() {
           transition={{ delay: 0.65, duration: 0.45 }}
           className={styles.resourceGrid}
         >
-          {RESOURCES.map((r) => (
-            <a
-              key={r.href}
-              href={r.href}
-              target="_blank"
-              rel="noopener noreferrer"
-              style={{
-                display: 'grid',
-                gridTemplateColumns: '32px 1fr auto',
-                alignItems: 'center',
-                gap: 10,
-                padding: '12px 14px',
-                textDecoration: 'none',
-                color: 'inherit',
-                background: 'var(--mantine-color-default)',
-                border: '1px solid var(--mantine-color-default-border)',
-                borderRadius: 12,
-                transition: 'border-color 0.15s, transform 0.15s, background 0.15s',
-              }}
-              onMouseEnter={(e) => {
-                e.currentTarget.style.borderColor = '#9333ea';
-                e.currentTarget.style.transform = 'translateY(-1px)';
-              }}
-              onMouseLeave={(e) => {
-                e.currentTarget.style.borderColor = 'var(--mantine-color-default-border)';
-                e.currentTarget.style.transform = 'translateY(0)';
-              }}
-            >
-              <div style={{
-                width: 32, height: 32,
-                display: 'grid', placeItems: 'center',
-                borderRadius: 8,
-                background: 'rgba(124,58,237,0.15)',
-                color: 'var(--mantine-color-violet-4, #c084fc)',
-                border: '1px solid rgba(124,58,237,0.3)',
-                flexShrink: 0,
-              }}>
-                <r.Icon size={15} />
-              </div>
-              <div style={{ textAlign: 'left', minWidth: 0 }}>
-                <div style={{ fontWeight: 700, fontSize: 13.5 }}>{r.title}</div>
-                <div style={{ fontSize: 11.5, color: 'var(--mantine-color-dimmed)', marginTop: 1 }}>{r.sub}</div>
-              </div>
-              <div style={{ color: 'var(--mantine-color-dimmed)', flexShrink: 0 }}>
-                <IconExternalLink size={13} />
-              </div>
-            </a>
-          ))}
+          <SimpleGrid cols={{ base: 1, sm: 3 }} spacing={10}>
+            {RESOURCES.map((r) => (
+              <UnstyledButton key={r.href} component="a" href={r.href} target="_blank" rel="noopener noreferrer" className={styles.resource}>
+                <ThemeIcon size={32} radius="md" variant="light" color="violet"><r.Icon size={15} /></ThemeIcon>
+                <Box miw={0}>
+                  <Text fw={700} fz={13.5}>{r.title}</Text>
+                  <Text fz={11.5} c="dimmed" mt={1}>{r.sub}</Text>
+                </Box>
+                <IconExternalLink size={13} color="var(--mantine-color-dimmed)" />
+              </UnstyledButton>
+            ))}
+          </SimpleGrid>
         </motion.div>
       </motion.div>
 
@@ -235,27 +136,15 @@ export default function WelcomePage() {
         onClose={closeProModal}
         title={
           <Group gap="sm">
-            <div style={{
-              width: 38, height: 38,
-              borderRadius: 10,
-              display: 'grid', placeItems: 'center',
-              background: 'rgba(247,204,2,0.15)',
-              color: '#f7cc02',
-              border: '1px solid rgba(247,204,2,0.4)',
-              flexShrink: 0,
-            }}>
-              <IconSettings size={18} />
-            </div>
-            <span style={{ fontFamily: 'var(--font-outfit, sans-serif)', fontWeight: 700, fontSize: 18, letterSpacing: '-0.01em' }}>
-              Pro Mode
-            </span>
+            <ThemeIcon size={38} radius="md" variant="light" color="gold"><IconSettings size={18} /></ThemeIcon>
+            <Text span ff="heading" fw={700} fz={18} lts="-0.01em">Pro Mode</Text>
           </Group>
         }
         size="sm"
         radius="md"
       >
         <Stack gap="md">
-          <Text size="sm" c="dimmed" style={{ lineHeight: 1.55 }}>
+          <Text size="sm" c="dimmed" lh={1.55}>
             Choose Pro Mode if you already know how to set up a Discord.js bot,
             copy channel and user IDs, and configure Discord applications.
             This will skip the guided setup and take you directly to the app.
@@ -264,13 +153,7 @@ export default function WelcomePage() {
             <Button variant="subtle" onClick={closeProModal}>
               Cancel
             </Button>
-            <Button
-              onClick={handleProModeConfirm}
-              style={{
-                background: 'linear-gradient(135deg, #7c3aed, #4c1d95)',
-                border: 'none',
-              }}
-            >
+            <Button variant="gradient" onClick={handleProModeConfirm}>
               Yes, use Pro Mode
             </Button>
           </Group>

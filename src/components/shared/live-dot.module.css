@@ -1,0 +1,31 @@
+/* Pulsing dot for live / in-progress badges (inherits the text colour). */
+.dot {
+  display: inline-block;
+  width: rem(7px);
+  height: rem(7px);
+  margin-right: rem(5px);
+  margin-left: rem(3px);
+  vertical-align: middle;
+  border-radius: 50%;
+  background-color: currentColor;
+  animation: pulse-dot 1.4s ease-in-out infinite;
+}
+
+@keyframes pulse-dot {
+  0%,
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+
+  50% {
+    opacity: 0.5;
+    transform: scale(1.5);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .dot {
+    animation: none;
+  }
+}

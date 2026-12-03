@@ -1,4 +1,4 @@
-import { Card, Text, Stack, Button, Group, Anchor, SimpleGrid } from '@mantine/core';
+import { Card, Text, Stack, Button, Group, Anchor, SimpleGrid, Box } from '@mantine/core';
 import type { ReactNode } from 'react';
 import { IconBrandGithub, IconInfoCircle, IconBook, IconBug, IconBulb, IconHeart, IconBrandDiscord, IconButterfly, IconScale } from '@tabler/icons-react';
 import { PageHeader } from '@/components/PageHeader';
@@ -22,7 +22,7 @@ function InfoCard({ icon, title, children }: { icon: ReactNode; title: string; c
     <Card shadow="sm" padding="lg" radius="md" withBorder>
       <Stack gap="sm" h="100%">
         <Group gap="xs" wrap="nowrap">
-          <span style={{ display: 'flex', color: 'var(--mantine-color-violet-4)' }}>{icon}</span>
+          <Box component="span" display="flex" c="violet.4">{icon}</Box>
           <Text size="md" fw={600}>{title}</Text>
         </Group>
         {children}
@@ -52,7 +52,7 @@ export default function InfoPage() {
 
         <SimpleGrid cols={{ base: 1, md: 3 }} spacing="md">
           <InfoCard icon={<IconBook size="1.2rem" />} title="Documentation">
-            <Text size="sm" style={{ flex: 1 }}>Our documentation is full of info about MatchExec</Text>
+            <Text size="sm" flex={1}>Our documentation is full of info about MatchExec</Text>
             <Group>
               <ExternalButton href="https://docs.matchexec.com/docs/getting-started/getting-started/" icon={<IconBook size="1rem" />}>
                 Documentation
@@ -61,7 +61,7 @@ export default function InfoPage() {
           </InfoCard>
 
           <InfoCard icon={<IconBrandGithub size="1.2rem" />} title="Support">
-            <Text size="sm" style={{ flex: 1 }}>Need help or found an issue? Submit a report on our GitHub repository.</Text>
+            <Text size="sm" flex={1}>Need help or found an issue? Submit a report on our GitHub repository.</Text>
             <Group gap="xs">
               <ExternalButton href="https://github.com/slamanna212/MatchExec/issues/new?template=bug_report.yml" icon={<IconBug size="1rem" />}>
                 Submit Bug Report
@@ -73,7 +73,7 @@ export default function InfoPage() {
           </InfoCard>
 
           <InfoCard icon={<IconBrandDiscord size="1.2rem" />} title="Connect With MatchExec">
-            <Text size="sm" style={{ flex: 1 }}>Stay up to date with the latest info.</Text>
+            <Text size="sm" flex={1}>Stay up to date with the latest info.</Text>
             <Group gap="xs">
               <ExternalButton href="https://discord.gg/nPKp95Cc6k" icon={<IconBrandDiscord size="1rem" />}>Discord</ExternalButton>
               <ExternalButton href="https://bsky.app/profile/matchexec.com" icon={<IconButterfly size="1rem" />}>Bluesky</ExternalButton>

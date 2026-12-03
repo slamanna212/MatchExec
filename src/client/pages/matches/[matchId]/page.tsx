@@ -2,7 +2,7 @@ import { logger } from '@/lib/logger/client';
 import { useState, useCallback } from 'react';
 import { useHotkeys } from '@mantine/hooks';
 import { useNavigate, useParams } from 'react-router';
-import { Skeleton, Text, Stack, Grid, Card, Group } from '@mantine/core';
+import { Skeleton, Text, Stack, Grid, Card, Group, Container, SimpleGrid } from '@mantine/core';
 import { modals } from '@mantine/modals';
 import type { ReminderData, SignupConfig, MatchWithGameDetails } from '@/shared/types';
 import { MatchPageLayout } from '@/components/match-page-layout';
@@ -139,7 +139,7 @@ export default function MatchPage() {
   // Render loading state
   if (loading) {
     return (
-      <div className="container mx-auto py-6 pl-2 pr-2">
+      <Container size="xl" py="lg" px="xs">
         <Grid gap="lg">
           <Grid.Col span={{ base: 12, md: 4 }}>
             <Stack gap="md">
@@ -147,7 +147,7 @@ export default function MatchPage() {
                 <Stack gap="md">
                   <Group>
                     <Skeleton circle height={50} />
-                    <Stack gap="xs" style={{ flex: 1 }}>
+                    <Stack gap="xs" flex={1}>
                       <Skeleton height={20} width="65%" />
                       <Skeleton height={16} width="45%" />
                     </Stack>
@@ -172,12 +172,12 @@ export default function MatchPage() {
                 </Stack>
               </Card>
               <Card withBorder padding="lg" shadow="sm">
-                <div className="grid grid-cols-2 gap-2">
+                <SimpleGrid cols={2} spacing="xs">
                   <Skeleton height={36} radius="sm" />
                   <Skeleton height={36} radius="sm" />
                   <Skeleton height={36} radius="sm" />
                   <Skeleton height={36} radius="sm" />
-                </div>
+                </SimpleGrid>
               </Card>
             </Stack>
           </Grid.Col>
@@ -192,7 +192,7 @@ export default function MatchPage() {
             </Stack>
           </Grid.Col>
         </Grid>
-      </div>
+      </Container>
     );
   }
 

@@ -3,10 +3,11 @@
  * an optional action (captain star, map-code toggle), a team picker and the player's signup answers as badges.
  */
 import type { CSSProperties, DragEvent, JSX, ReactNode } from 'react';
-import { Avatar, Badge, Card, Group, Select, Text } from '@mantine/core';
+import { Avatar, Badge, Card, Group, Select, Text, Box } from '@mantine/core';
 import { IconGripVertical } from '@tabler/icons-react';
 import type { SignupConfig } from '@/shared/types';
 import { formatDate } from '@/lib/format-date';
+import { TEAM_SELECT_CLASSNAMES } from './assign-styles';
 
 /** Label for a signup answer: the form field's label, else the key turned into words ("preferredRole" -> "Preferred Role"). */
 export function signupFieldLabel(key: string, config: SignupConfig | null | undefined): string {
@@ -37,14 +38,7 @@ export function SignupBadges({ data, config, color }: {
   );
 }
 
-const TEAM_SELECT_STYLES = {
-  input: {
-    backgroundColor: 'light-dark(rgba(255,255,255,0.8), rgba(37, 38, 43, 0.8))',
-    border: '1px solid var(--mantine-color-gray-5)',
-    backdropFilter: 'blur(2px)',
-    color: 'light-dark(var(--mantine-color-black), var(--mantine-color-white))',
-  },
-};
+
 
 interface AssignParticipantCardProps {
   username: string;
@@ -92,10 +86,10 @@ export function AssignParticipantCard({
           <Avatar size="sm" color={color} variant="filled" src={avatarUrl || undefined}>
             {position}
           </Avatar>
-          <div>
+          <Box>
             <Text fw={500} size="sm" c="dark">{username}</Text>
             <Text size="xs" c="gray.7">Joined: {formatDate(joinedAt)}</Text>
-          </div>
+          </Box>
         </Group>
         {action}
       </Group>
@@ -107,7 +101,7 @@ export function AssignParticipantCard({
         data={teamOptions}
         w={selectWidth}
         mb="xs"
-        styles={TEAM_SELECT_STYLES}
+        classNames={TEAM_SELECT_CLASSNAMES}
       />
 
       <SignupBadges data={signupData} config={signupConfig} color={color} />

@@ -2,7 +2,6 @@ import type { JSX } from 'react';
 import { Text, Stack, TextInput, Textarea, Group, Select, Checkbox, Button, Divider } from '@mantine/core';
 import { DateTimePicker } from '@mantine/dates';
 // Date picker styles load with the components that use them (not in the entry bundle)
-import '@mantine/dates/styles.css';
 import type { MatchFormData } from './useMatchForm';
 import { EventImageUpload } from './EventImageUpload';
 
@@ -73,7 +72,7 @@ export function EventInfoStep({
       <Stack gap="md">
         <Divider
           label={
-            <Text size="xs" fw={500} c="dimmed" tt="uppercase" style={{ letterSpacing: '0.06em' }}>
+            <Text size="xs" fw={500} c="dimmed" tt="uppercase" lts="0.06em">
               Optional Details
             </Text>
           }
@@ -100,7 +99,7 @@ export function EventInfoStep({
       <Stack gap="md">
         <Divider
           label={
-            <Text size="xs" fw={500} c="dimmed" tt="uppercase" style={{ letterSpacing: '0.06em' }}>
+            <Text size="xs" fw={500} c="dimmed" tt="uppercase" lts="0.06em">
               Options
             </Text>
           }
@@ -131,7 +130,7 @@ export function EventInfoStep({
       <Stack gap="md">
         <Divider
           label={
-            <Text size="xs" fw={500} c="dimmed" tt="uppercase" style={{ letterSpacing: '0.06em' }}>
+            <Text size="xs" fw={500} c="dimmed" tt="uppercase" lts="0.06em">
               Media
             </Text>
           }

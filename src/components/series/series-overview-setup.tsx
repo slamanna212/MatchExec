@@ -1,6 +1,6 @@
 import type { JSX } from 'react';
 import { useNavigate } from 'react-router';
-import { Stack, Group, Text, Card, ThemeIcon, Badge, Button, SimpleGrid, Alert, Skeleton } from '@mantine/core';
+import { Stack, Group, Text, Card, ThemeIcon, Badge, Button, SimpleGrid, Alert, Skeleton, Box } from '@mantine/core';
 import {
   IconCheck, IconCircleDashed, IconAlertTriangle, IconPencil, IconInfoCircle, IconUserCheck,
 } from '@tabler/icons-react';
@@ -44,13 +44,13 @@ function ChecklistRow({ item, onOpenTab }: { item: ChecklistItem; onOpenTab: Ope
   return (
     <Group gap="sm" wrap="nowrap" align="flex-start" data-testid={`checklist-${item.key}`} data-state={item.state}>
       <ThemeIcon size={24} radius="xl" color={color} variant={variant} mt={2} style={{ flexShrink: 0 }}>{icon}</ThemeIcon>
-      <div style={{ flex: 1, minWidth: 0 }}>
+      <Box flex={1} miw={0}>
         <Group gap={6}>
           <Text size="sm" fw={600}>{item.label}</Text>
           {item.state === 'optional' && <Badge size="xs" variant="light" color="gray">Optional</Badge>}
         </Group>
         <Text size="sm" c="dimmed">{item.description}</Text>
-      </div>
+      </Box>
       {action && onAction && (
         <Button size="compact-sm" variant={item.state === 'todo' ? 'filled' : 'subtle'} color="violet" onClick={onAction} style={{ flexShrink: 0 }}>
           {action.label}
@@ -75,14 +75,14 @@ export function DraftOverview({ series, events, batches, data, onOpenTab }: Setu
             <ThemeIcon size={36} radius="md" color={ready ? 'teal' : 'violet'} variant="light">
               {ready ? <IconCheck size={20} /> : <IconPencil size={20} />}
             </ThemeIcon>
-            <div>
+            <Box>
               <Text fw={700}>{ready ? 'Ready to announce' : 'Draft: finish setting up'}</Text>
               <Text size="sm" c="dimmed">
                 {ready
                   ? 'Use Open registration or Start season in the left panel when you are ready.'
                   : 'Players cannot see or join this series yet, and nothing has been posted to Discord.'}
               </Text>
-            </div>
+            </Box>
           </Group>
           {loaded
             ? items.map((item) => <ChecklistRow key={item.key} item={item} onOpenTab={onOpenTab} />)
@@ -105,7 +105,7 @@ function PendingRow({ entrant, series, onApprove }: { entrant: SeriesEntrantDto;
   const captain = entrant.members.find((m) => m.role === 'captain')?.username;
   return (
     <Group justify="space-between" wrap="nowrap" data-testid="pending-entrant">
-      <div style={{ minWidth: 0 }}>
+      <Box miw={0}>
         <Text size="sm" fw={600} truncate>{entrant.name}{entrant.tag ? ` [${entrant.tag}]` : ''}</Text>
         {team && (
           <Group gap={6}>
@@ -115,7 +115,7 @@ function PendingRow({ entrant, series, onApprove }: { entrant: SeriesEntrantDto;
             {short && <Badge size="xs" color="yellow" variant="light">needs {series.roster_min}</Badge>}
           </Group>
         )}
-      </div>
+      </Box>
       <Button size="compact-sm" variant="light" color="teal" leftSection={<IconUserCheck size={14} />} onClick={onApprove}>Approve</Button>
     </Group>
   );

@@ -1,5 +1,5 @@
 import type { JSX } from 'react';
-import { Group, NumberInput, Button } from '@mantine/core';
+import { Group, NumberInput, Button, Box } from '@mantine/core';
 import { formatMultiplier } from './series-shared';
 
 const QUICK_MULTIPLIERS = [1, 1.5, 2, 3];
@@ -13,7 +13,7 @@ export function MultiplierInput({ value, onChange, disabled }: {
   value: number | string; onChange: (v: number | string) => void; disabled?: boolean;
 }): JSX.Element {
   return (
-    <div>
+    <Box>
       <NumberInput
         label="Points Multiplier"
         description="Points from this event are multiplied by this value"
@@ -43,6 +43,6 @@ export function MultiplierInput({ value, onChange, disabled }: {
           </Button>
         ))}
       </Group>
-    </div>
+    </Box>
   );
 }

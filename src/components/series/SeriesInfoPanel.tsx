@@ -1,5 +1,5 @@
 import type { JSX, ReactNode } from 'react';
-import { Stack, Group, Text, Button, Card, Badge, Image, Divider, Anchor } from '@mantine/core';
+import { Stack, Group, Text, Button, Card, Badge, Image, Divider, Anchor, Box } from '@mantine/core';
 import { StageRing } from '@/components/StageRing';
 import { SeriesAvatar } from './series-dashboard';
 import {
@@ -52,24 +52,24 @@ export function SeriesInfoPanel({
   else subtitle = series.event_count === 0 ? 'No events yet' : 'All events finished';
 
   return (
-    <div style={{ position: 'sticky', top: 20 }}>
+    <Box pos="sticky" top={20}>
       <Stack gap="md">
         {/* Header card: title row, then description, then image (same order as matches) */}
         <Card withBorder radius="md" padding="lg" shadow="sm">
           <Stack gap="md">
             <Group wrap="nowrap">
               <SeriesAvatar icon={identity?.game_icon} name={identity?.game_name} size="lg" />
-              <Stack gap="xs" style={{ flex: 1, minWidth: 0 }}>
+              <Stack gap="xs" flex={1} miw={0}>
                 <Text size="xl" fw={600} style={{ wordBreak: 'break-word' }}>{series.name}</Text>
                 <Text size="md" c="dimmed">{subtitle}</Text>
               </Stack>
               <StageRing value={seriesProgress(series)} gameColor={accent} size={60} thickness={6} />
             </Group>
             {series.description && (
-              <div>
+              <Box>
                 <Text size="sm" fw={500} c="dimmed">Description:</Text>
                 <Text size="sm">{series.description}</Text>
-              </div>
+              </Box>
             )}
             {cover && <Image src={cover} alt={series.name} radius="md" fit="cover" h={200} />}
           </Stack>
@@ -145,6 +145,6 @@ export function SeriesInfoPanel({
           </Card>
         )}
       </Stack>
-    </div>
+    </Box>
   );
 }

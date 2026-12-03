@@ -1,0 +1,22 @@
+/* Selectable voice card; --voice-color is the voice's theme colour. */
+.voice {
+  position: relative;
+  padding: var(--mantine-spacing-xl);
+  border-radius: var(--mantine-radius-md);
+  border: rem(1px) solid var(--mantine-color-default-border);
+  background-color: var(--mantine-color-default);
+  cursor: pointer;
+  transition: box-shadow 0.15s ease, border-color 0.15s ease, background-color 0.15s ease;
+
+  &[data-selected] {
+    border: rem(2px) solid var(--voice-color);
+    background-color: alpha(var(--voice-color), 0.07);
+    box-shadow: 0 0 rem(16px) alpha(var(--voice-color), 0.25);
+  }
+}
+
+.check {
+  position: absolute;
+  top: rem(12px);
+  right: rem(12px);
+}

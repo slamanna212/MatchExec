@@ -1,4 +1,4 @@
-import { Card, Text, Stack, Group, NumberInput, Select, Skeleton, Switch, Button, Alert, Anchor } from '@mantine/core';
+import { Card, Text, Stack, Group, NumberInput, Select, Skeleton, Switch, Button, Alert, Anchor, Box } from '@mantine/core';
 import { SettingsSaveButton } from '@/components/SettingsSaveButton';
 import { useForm } from '@mantine/form';
 import { useEffect, useState } from 'react';
@@ -211,7 +211,7 @@ export default function ApplicationSettingsPage() {
                       min={1}
                       max={playerReminderUnit === 'minutes' ? 1440 : playerReminderUnit === 'hours' ? 168 : 7}
                       disabled={loading}
-                      style={{ width: 80 }}
+                      w={80}
                     />
                     <Select
                       size="sm"
@@ -228,7 +228,7 @@ export default function ApplicationSettingsPage() {
                         }
                       }}
                       disabled={loading}
-                      style={{ minWidth: 100 }}
+                      miw={100}
                     />
                   </Group>
                 </Stack>
@@ -246,10 +246,10 @@ export default function ApplicationSettingsPage() {
               </Stack>
             ) : (
               <Stack gap="md">
-                <div>
+                <Box>
                   <Text size="md" fw={600} mb="xs">Activity Feed</Text>
                   <Text size="sm" c="dimmed">Configure how long activity feed events are retained</Text>
-                </div>
+                </Box>
                 <NumberInput
                   label="Retain events for (days)"
                   description="Feed events older than this will be deleted automatically during the daily cleanup. Min 1, max 3650."
@@ -269,10 +269,10 @@ export default function ApplicationSettingsPage() {
               </Stack>
             ) : (
               <Stack gap="md">
-                <div>
+                <Box>
                   <Text size="md" fw={600} mb="xs">Update Checks</Text>
                   <Text size="sm" c="dimmed">Automatically check GitHub for new MatchExec releases</Text>
-                </div>
+                </Box>
 
                 {updateAvailable && latestVersion && (
                   <Alert color="orange" title={`Version ${latestVersion} is available`}>
@@ -317,10 +317,10 @@ export default function ApplicationSettingsPage() {
               </Stack>
             ) : (
               <Stack gap="md">
-                <div>
+                <Box>
                   <Text size="md" fw={600} mb="xs">Log Level</Text>
                   <Text size="sm" c="dimmed">Control the verbosity of application logs</Text>
-                </div>
+                </Box>
                 <Select
                   label="Log Level"
                   description="Only log messages at or above this level will be displayed"

@@ -1,8 +1,6 @@
 import { useState, useEffect, useCallback } from 'react';
-import {
-  Text, Button, Stack, Group, ActionIcon, Modal, Checkbox,
-  TextInput, Badge,
-} from '@mantine/core';
+import { Text, Button, Stack, Group, ActionIcon, Modal, Checkbox, TextInput, Badge, Box, Divider, SimpleGrid, ThemeIcon } from '@mantine/core';
+import { CtaBar, SectionTitle, StatTile, StepHero, WelcomeCard } from '../welcome-parts';
 import { useForm } from '@mantine/form';
 import { modals } from '@mantine/modals';
 import {
@@ -12,6 +10,7 @@ import { logger } from '@/lib/logger/client';
 import { showSuccess, showError } from '@/lib/notifications';
 import { discordIdError } from '@/shared/discord-ids';
 import { apiDelete, apiGet, apiPost, apiPut, errorMessage } from '@/lib/api';
+import welcomeClasses from '../welcome.module.css';
 
 interface DiscordChannel {
   id: string;
@@ -45,47 +44,36 @@ interface ChannelEditData {
   send_series_updates: boolean;
 }
 
+/** Theme colours of the confetti pieces. */
+const CONFETTI_COLORS = ['violet.6', 'violet.3', 'gold.6', 'green.4', 'blue.4', 'pink.4', 'violet.4'];
+
+/** Confetti burst from the bottom centre; the animation lives in welcome.module.css (.confettiPiece). */
 function fireConfetti() {
   const container = document.createElement('div');
-  container.style.cssText = 'position:fixed;inset:0;pointer-events:none;z-index:9999;overflow:hidden;';
+  container.className = welcomeClasses.confetti;
   document.body.appendChild(container);
-
-  const style = document.createElement('style');
-  style.textContent = `
-    @keyframes confetti-burst {
-      0%   { transform: translate(0,0) rotate(0deg) scale(1); opacity:1; }
-      100% { transform: translate(var(--tx),var(--ty)) rotate(var(--rot)) scale(0.3); opacity:0; }
-    }
-  `;
-  document.head.appendChild(style);
-
-  const colors = ['#7c3aed', '#c084fc', '#f7cc02', '#4ade80', '#60a5fa', '#f472b6', '#a855f7'];
 
   for (let i = 0; i < 80; i++) {
     const piece = document.createElement('div');
-    const color = colors[Math.floor(Math.random() * colors.length)];
+    const [name, shade] = CONFETTI_COLORS[Math.floor(Math.random() * CONFETTI_COLORS.length)].split('.');
     const w = 6 + Math.random() * 6;
     const h = Math.random() < 0.5 ? w : w * 2;
-    const startX = 45 + Math.random() * 10;
-    const tx = (Math.random() - 0.5) * 240;
-    const ty = -(40 + Math.random() * 60);
-    const rot = (Math.random() - 0.5) * 900;
-    const delay = Math.random() * 0.25;
-
-    piece.style.cssText = `
-      position:absolute; bottom:8%; left:${startX}%;
-      width:${w}px; height:${h}px;
-      background:${color}; border-radius:${Math.random() < 0.5 ? '50%' : '2px'};
-      animation:confetti-burst 1.4s cubic-bezier(0.2,0.6,0.4,1) ${delay}s forwards;
-      --tx:${tx}vw; --ty:${ty}vh; --rot:${rot}deg;
-    `;
+    piece.className = welcomeClasses.confettiPiece;
+    Object.assign(piece.style, {
+      left: `${45 + Math.random() * 10}%`,
+      width: `${w}px`,
+      height: `${h}px`,
+      background: `var(--mantine-color-${name}-${shade})`,
+      borderRadius: Math.random() < 0.5 ? '50%' : '2px',
+      animationDelay: `${Math.random() * 0.25}s`,
+    });
+    piece.style.setProperty('--tx', `${(Math.random() - 0.5) * 240}vw`);
+    piece.style.setProperty('--ty', `${-(40 + Math.random() * 60)}vh`);
+    piece.style.setProperty('--rot', `${(Math.random() - 0.5) * 900}deg`);
     container.appendChild(piece);
   }
 
-  setTimeout(() => {
-    container.remove();
-    style.remove();
-  }, 2200);
+  setTimeout(() => container.remove(), 2200);
 }
 
 export default function ChannelsSetupPage() {
@@ -242,32 +230,6 @@ export default function ChannelsSetupPage() {
     textChannels.some((ch) => ch.send_series_updates),
   ].filter(Boolean).length;
 
-  const statTileStyle: React.CSSProperties = {
-    padding: '14px 18px',
-    borderRadius: 12,
-    display: 'flex',
-    flexDirection: 'column',
-    gap: 2,
-    background: 'var(--mantine-color-default)',
-    border: '1px solid var(--mantine-color-default-border)',
-  };
-
-  const statValueStyle = (tone: 'violet' | 'green'): React.CSSProperties => ({
-    fontFamily: 'var(--font-outfit, sans-serif)',
-    fontSize: 28,
-    fontWeight: 800,
-    letterSpacing: '-0.02em',
-    color: tone === 'green' ? '#4ade80' : 'var(--mantine-color-violet-4, #c084fc)',
-  });
-
-  const statLabelStyle: React.CSSProperties = {
-    fontSize: 11.5,
-    textTransform: 'uppercase',
-    letterSpacing: '0.06em',
-    color: 'var(--mantine-color-dimmed)',
-    fontWeight: 700,
-  };
-
   const FLAG_LABELS: Record<string, string> = {
     send_announcements: 'Announcements',
     send_reminders: 'Reminders',
@@ -278,85 +240,40 @@ export default function ChannelsSetupPage() {
   };
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: 20 }}>
+    <Stack gap={20}>
 
-      {/* Step hero */}
-      <div style={{ display: 'flex', gap: 18, alignItems: 'flex-start' }}>
-        <div style={{
-          fontFamily: 'var(--font-outfit, sans-serif)',
-          fontSize: 56, fontWeight: 800, lineHeight: 0.85,
-          background: 'linear-gradient(135deg, #c084fc, #7c3aed)',
-          WebkitBackgroundClip: 'text', WebkitTextFillColor: 'transparent', backgroundClip: 'text',
-          letterSpacing: '-0.04em', flexShrink: 0, userSelect: 'none',
-        }}>
-          03
-        </div>
-        <div>
-          <div style={{
-            fontSize: 11, fontWeight: 700, letterSpacing: '0.1em', textTransform: 'uppercase',
-            color: '#f7cc02', fontFamily: 'var(--font-geist-mono, monospace)',
-          }}>
-            Channels
-          </div>
-          <h2 style={{
-            fontFamily: 'var(--font-outfit, sans-serif)',
-            fontSize: 'clamp(26px, 4vw, 36px)', fontWeight: 800,
-            margin: '4px 0 2px', letterSpacing: '-0.025em', lineHeight: 1,
-            color: 'var(--mantine-color-text)',
-          }}>
-            Where do matches go?
-          </h2>
-          <p style={{ color: 'var(--mantine-color-dimmed)', fontSize: 14, margin: '4px 0 0' }}>
-            Pick the channels for announcements, scores, and alerts. Voice channels are created on the fly.
-          </p>
-        </div>
-      </div>
+      <StepHero
+        num="03"
+        eyebrow="Channels"
+        title="Where do matches go?"
+        lede="Pick the channels for announcements, scores, and alerts. Voice channels are created on the fly."
+      />
 
-      {/* Stat row */}
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 10 }}>
-        <div style={statTileStyle}>
-          <div style={statValueStyle('violet')}>{textChannels.length}</div>
-          <div style={statLabelStyle}>Channels added</div>
-        </div>
-        <div style={statTileStyle}>
-          <div style={statValueStyle('violet')}>{notifCoverage}</div>
-          <div style={statLabelStyle}>Categories</div>
-        </div>
-        <div style={statTileStyle}>
-          <div style={statValueStyle('green')}>{voiceCategoryId ? 'Set' : 'None'}</div>
-          <div style={statLabelStyle}>Voice category</div>
-        </div>
-      </div>
+      <SimpleGrid cols={3} spacing={10}>
+        <StatTile value={textChannels.length} label="Channels added" />
+        <StatTile value={notifCoverage} label="Categories" />
+        <StatTile value={voiceCategoryId ? 'Set' : 'None'} label="Voice category" color="green.4" />
+      </SimpleGrid>
 
       {/* Channels section */}
-      <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 4 }}>
-          <div style={{
-            display: 'inline-flex', alignItems: 'center', gap: 8,
-            fontFamily: 'var(--font-outfit, sans-serif)', fontWeight: 700, fontSize: 16, letterSpacing: '-0.01em',
-          }}>
-            <IconHash size={16} /> Text channels
-          </div>
+      <Stack gap={10}>
+        <Group justify="space-between" mb={4}>
+          <SectionTitle icon={<IconHash size={16} />}>Text channels</SectionTitle>
           {!showCreateForm && (
             <Button
               size="xs"
               leftSection={<IconPlus size={14} />}
+              variant="gradient"
               onClick={() => { setShowCreateForm(true); createForm.reset(); }}
-              style={{ background: 'linear-gradient(135deg, #7c3aed, #4c1d95)', border: 'none' }}
             >
               Add Channel
             </Button>
           )}
-        </div>
+        </Group>
 
         {/* Create form */}
         {showCreateForm && (
-          <div style={{
-            background: 'var(--mantine-color-default)',
-            border: '1px solid rgba(124,58,237,0.3)',
-            borderRadius: 14,
-            padding: '16px 18px 18px',
-          }}>
+          <WelcomeCard highlight pt={16} px={18} pb={18}>
             <Stack gap="md">
               <TextInput
                 label="Discord Channel ID"
@@ -364,7 +281,7 @@ export default function ChannelsSetupPage() {
                 description='Right-click the channel in Discord → "Copy ID"'
                 {...createForm.getInputProps('discord_channel_id')}
               />
-              <div>
+              <Box>
                 <Text size="sm" fw={600} mb="xs">Notifications</Text>
                 <Stack gap="xs">
                   <Checkbox label="Match Announcements" {...createForm.getInputProps('send_announcements', { type: 'checkbox' })} />
@@ -374,192 +291,108 @@ export default function ChannelsSetupPage() {
                   <Checkbox label="Health Alerts" {...createForm.getInputProps('send_health_alerts', { type: 'checkbox' })} />
                   <Checkbox label="Series Updates" {...createForm.getInputProps('send_series_updates', { type: 'checkbox' })} />
                 </Stack>
-              </div>
+              </Box>
               <Group justify="space-between">
-                <Button variant="subtle" size="sm" onClick={() => setShowCreateForm(false)} style={{ color: 'var(--mantine-color-dimmed)' }}>
+                <Button variant="subtle" size="sm" onClick={() => setShowCreateForm(false)} c="dimmed">
                   Cancel
                 </Button>
                 <Button
                   size="sm"
                   loading={createLoading}
+                  variant="gradient"
                   onClick={handleCreateChannel}
-                  style={{ background: 'linear-gradient(135deg, #7c3aed, #4c1d95)', border: 'none' }}
                 >
                   Add Channel
                 </Button>
               </Group>
             </Stack>
-          </div>
+          </WelcomeCard>
         )}
 
         {/* Channel list */}
         {textChannels.length === 0 && !showCreateForm ? (
-          <div style={{
-            background: 'var(--mantine-color-default)',
-            border: '1px dashed var(--mantine-color-default-border)',
-            borderRadius: 14,
-            padding: '28px 18px',
-            textAlign: 'center',
-            color: 'var(--mantine-color-dimmed)',
-            fontSize: 14,
-          }}>
-            No channels added yet. Add a text channel to receive match notifications.
-          </div>
+          <WelcomeCard empty py={28} px={18}>
+            <Text ta="center" c="dimmed" fz={14}>No channels added yet. Add a text channel to receive match notifications.</Text>
+          </WelcomeCard>
         ) : (
           textChannels.map((channel) => {
             const flags = (Object.keys(FLAG_LABELS) as (keyof typeof FLAG_LABELS)[]).filter(
               (k) => channel[k as keyof DiscordChannel]
             );
             return (
-              <div
-                key={channel.id}
-                style={{
-                  display: 'grid',
-                  gridTemplateColumns: '4px 1fr',
-                  borderRadius: 14,
-                  background: 'var(--mantine-color-default)',
-                  border: '1px solid var(--mantine-color-default-border)',
-                  overflow: 'hidden',
-                }}
-              >
-                <div style={{ background: 'linear-gradient(180deg, #9333ea, #4c1d95)' }} />
-                <div style={{ padding: '14px 18px', display: 'flex', flexDirection: 'column', gap: 12 }}>
-                  <div style={{ display: 'flex', gap: 12, alignItems: 'center' }}>
-                    <div style={{
-                      width: 36, height: 36,
-                      borderRadius: 10,
-                      display: 'grid', placeItems: 'center',
-                      background: 'rgba(124,58,237,0.18)',
-                      color: 'var(--mantine-color-violet-4, #c084fc)',
-                      fontFamily: 'var(--font-outfit, sans-serif)',
-                      fontWeight: 800,
-                      fontSize: 18,
-                      border: '1px solid rgba(124,58,237,0.35)',
-                    }}>
-                      #
-                    </div>
-                    <div style={{ flex: 1 }}>
-                      <div style={{ fontWeight: 700, fontSize: 15 }}>
-                        {channel.channel_name || `Channel ${channel.discord_channel_id}`}
-                      </div>
-                      <div style={{ fontFamily: 'var(--font-geist-mono, monospace)', fontSize: 11, color: 'var(--mantine-color-dimmed)', marginTop: 1 }}>
-                        ID · {channel.discord_channel_id}
-                      </div>
-                    </div>
-                    <div style={{ display: 'flex', gap: 6 }}>
+              <WelcomeCard key={channel.id} className={welcomeClasses.channelRow}>
+                <Box className={welcomeClasses.channelStripe} />
+                <Stack gap={12} py={14} px={18}>
+                  <Group gap={12} wrap="nowrap">
+                    <ThemeIcon size={36} radius="md" variant="light" color="violet" ff="heading" fw={800} fz={18} className={welcomeClasses.numBadge}>#</ThemeIcon>
+                    <Box flex={1}>
+                      <Text fw={700} fz={15}>{channel.channel_name || `Channel ${channel.discord_channel_id}`}</Text>
+                      <Text ff="monospace" fz={11} c="dimmed" mt={1}>ID · {channel.discord_channel_id}</Text>
+                    </Box>
+                    <Group gap={6}>
                       <ActionIcon variant="subtle" size="sm" onClick={() => handleEditChannel(channel)}>
                         <IconSettings size={15} />
                       </ActionIcon>
                       <ActionIcon variant="subtle" color="red" size="sm" onClick={() => handleDeleteChannel(channel.id, channel.channel_name)}>
                         <IconTrash size={15} />
                       </ActionIcon>
-                    </div>
-                  </div>
+                    </Group>
+                  </Group>
                   {flags.length > 0 && (
-                    <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                    <Group gap={6}>
                       {flags.map((f) => (
-                        <span key={f} style={{
-                          display: 'inline-flex', alignItems: 'center', gap: 4,
-                          padding: '3px 9px',
-                          borderRadius: 999,
-                          fontSize: 11.5, fontWeight: 600,
-                          background: 'rgba(124,58,237,0.15)',
-                          color: 'var(--mantine-color-violet-4, #c084fc)',
-                          border: '1px solid rgba(124,58,237,0.3)',
-                        }}>
-                          {FLAG_LABELS[f]}
-                        </span>
+                        <Badge key={f} variant="light" color="violet" radius="xl" tt="none">{FLAG_LABELS[f]}</Badge>
                       ))}
-                    </div>
+                    </Group>
                   )}
-                </div>
-              </div>
+                </Stack>
+              </WelcomeCard>
             );
           })
         )}
-      </div>
+      </Stack>
 
       {/* Voice category divider */}
-      <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
-        <div style={{
-          display: 'inline-flex', alignItems: 'center', gap: 8,
-          fontFamily: 'var(--font-outfit, sans-serif)', fontWeight: 700, fontSize: 16,
-          letterSpacing: '-0.01em', flexShrink: 0,
-        }}>
-          <IconMicrophone size={16} /> Voice category
-        </div>
-        <div style={{ flex: 1, height: 1, background: 'var(--mantine-color-default-border)' }} />
-      </div>
+      <Group gap={12} wrap="nowrap">
+        <SectionTitle icon={<IconMicrophone size={16} />}>Voice category</SectionTitle>
+        <Divider flex={1} />
+      </Group>
 
       {/* Voice category */}
-      <div style={{
-        padding: 18,
-        background: 'var(--mantine-color-default)',
-        border: '1px solid var(--mantine-color-default-border)',
-        borderRadius: 14,
-      }}>
-        <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 6 }}>
-          <Badge variant="light" color="gray" size="sm" style={{ fontWeight: 600 }}>Optional</Badge>
-        </div>
-        <div style={{ color: 'var(--mantine-color-dimmed)', fontSize: 13, marginBottom: 12 }}>
+      <WelcomeCard p={18}>
+        <Badge variant="light" color="gray" size="sm" fw={600} mb={6}>Optional</Badge>
+        <Text c="dimmed" fz={13} mb={12}>
           Match voice channels are auto-created inside this category.
-        </div>
-        <div style={{ display: 'flex', gap: 10 }}>
+        </Text>
+        <Group gap={10} align="flex-start" wrap="nowrap">
           <TextInput
             placeholder="Discord category ID"
             value={voiceCategoryId}
             onChange={(e) => setVoiceCategoryId(e.target.value)}
             error={voiceCategoryId && !/^\d{17,19}$/.test(voiceCategoryId) ? 'Invalid format' : null}
-            style={{ flex: 1 }}
+            flex={1}
           />
           <Button
             variant="outline"
             onClick={saveVoiceCategoryId}
             loading={savingCategory}
             disabled={!voiceCategoryId || !/^\d{17,19}$/.test(voiceCategoryId)}
-            style={{ borderColor: 'rgba(124,58,237,0.4)', color: 'var(--mantine-color-violet-4, #c084fc)' }}
+            color="violet.4"
           >
             Save
           </Button>
-        </div>
-      </div>
+        </Group>
+      </WelcomeCard>
 
       {/* CTA bar */}
-      <div style={{
-        display: 'grid',
-        gridTemplateColumns: 'auto 1fr auto',
-        alignItems: 'center',
-        gap: 16,
-        padding: '14px 18px',
-        background: 'var(--mantine-color-body)',
-        border: '1px solid var(--mantine-color-default-border)',
-        borderRadius: 14,
-        position: 'sticky',
-        bottom: 12,
-        backdropFilter: 'blur(8px)',
-      }}>
-        <Button
-          variant="subtle"
-          leftSection={<IconArrowLeft size={16} />}
-          onClick={() => window.history.back()}
-          style={{ color: 'var(--mantine-color-dimmed)' }}
-        >
-          Back
-        </Button>
-        <div />
-        <Button
-          size="lg"
-          leftSection={<IconSparkles size={16} />}
-          onClick={handleFinish}
-          style={{
-            background: 'linear-gradient(135deg, #7c3aed, #4c1d95)',
-            border: 'none',
-            boxShadow: '0 4px 16px rgba(124,58,237,0.4)',
-          }}
-        >
-          Launch MatchExec
-        </Button>
-      </div>
+      <CtaBar
+        left={<Button variant="subtle" leftSection={<IconArrowLeft size={16} />} onClick={() => window.history.back()} c="dimmed">Back</Button>}
+        right={(
+          <Button size="lg" variant="gradient" className={welcomeClasses.glow} leftSection={<IconSparkles size={16} />} onClick={handleFinish}>
+            Launch MatchExec
+          </Button>
+        )}
+      />
 
       {/* Edit modal */}
       <Modal
@@ -584,6 +417,6 @@ export default function ChannelsSetupPage() {
           </Group>
         </Stack>
       </Modal>
-    </div>
+    </Stack>
   );
 }

@@ -1,17 +1,16 @@
+/* Map name / location on the match map cards: one size up from the sm breakpoint. */
 .mapNameResponsive {
   font-size: var(--mantine-font-size-sm);
+
+  @mixin larger-than $mantine-breakpoint-sm {
+    font-size: var(--mantine-font-size-md);
+  }
 }
 
 .locationResponsive {
   font-size: var(--mantine-font-size-xs);
-}
 
-@media (min-width: 768px) {
-  .mapNameResponsive {
-    font-size: var(--mantine-font-size-md);
-  }
-  
-  .locationResponsive {
+  @mixin larger-than $mantine-breakpoint-sm {
     font-size: var(--mantine-font-size-sm);
   }
 }

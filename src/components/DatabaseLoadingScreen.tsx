@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import type { JSX } from 'react';
-import { Alert, Container, Loader, Progress, Text, Stack } from '@mantine/core';
+import { Alert, Container, Loader, Progress, Text, Stack, Image } from '@mantine/core';
 import { logger } from '@/lib/logger/client';
 import { apiGet } from '@/lib/api';
 
@@ -65,20 +65,9 @@ export function DatabaseLoadingScreen(): JSX.Element | null {
   const failed = status.phase === 'error' && status.error;
   const importing = status.phase === 'importing';
   return (
-    <Container size="sm" style={{
-      minHeight: '100vh',
-      display: 'flex',
-      alignItems: 'center',
-      justifyContent: 'center'
-    }}>
+    <Container size="sm" mih="100vh" display="flex" style={{ alignItems: 'center', justifyContent: 'center' }}>
       <Stack align="center" gap="lg" w="100%">
-        <img
-          src="/logo.svg"
-          alt="MatchExec Logo"
-          width={300}
-          height={300}
-          style={{ maxWidth: '300px', height: 'auto' }}
-        />
+        <Image src="/logo.svg" alt="MatchExec Logo" w={300} maw="100%" h="auto" fit="contain" />
         {failed ? null : <Loader size="xl" type="dots" />}
         {status.phase && PHASE_LABELS[status.phase] && (
           <Text size="lg" fw={600} ta="center">{PHASE_LABELS[status.phase]}</Text>

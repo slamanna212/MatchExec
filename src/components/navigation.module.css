@@ -1,0 +1,188 @@
+/* App shell chrome: the sidebar, mobile header and drawer sit on the brand midnight gradient in both schemes. */
+
+.surface {
+  background: linear-gradient(180deg, var(--mantine-color-midnight-9) 0%, var(--mantine-color-midnight-8) 40%, var(--mantine-color-midnight-7) 100%);
+  color: var(--mantine-color-gray-0);
+}
+
+.navbar {
+  border-right: rem(1px) solid alpha(var(--mantine-color-violet-6), 0.2);
+}
+
+.header {
+  background-color: var(--mantine-color-midnight-8);
+  z-index: 301;
+}
+
+/* Mobile drawer below the header (respects the iOS safe area). */
+.drawerContent {
+  margin-top: calc(rem(60px) + env(safe-area-inset-top));
+  height: calc(100% - rem(60px) - env(safe-area-inset-top));
+}
+
+.drawerBody {
+  height: calc(100% - rem(60px) - env(safe-area-inset-top));
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.drawerInner {
+  top: 0;
+}
+
+.drawerOverlay {
+  margin-top: calc(rem(60px) + env(safe-area-inset-top));
+}
+
+/* Collapsed sidebar: icon-only nav buttons. */
+.iconButton {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  height: rem(40px);
+  border-radius: var(--mantine-radius-md);
+  color: var(--mantine-color-gray-0);
+
+  @mixin hover {
+    background-color: alpha(var(--mantine-color-violet-6), 0.25);
+  }
+
+  &[data-active] {
+    color: var(--mantine-color-gold-6);
+    background: linear-gradient(135deg, alpha(var(--mantine-color-violet-7), 0.7), alpha(var(--mantine-color-midnight-6), 0.5));
+  }
+}
+
+.footer {
+  display: flex;
+  flex-direction: column;
+  gap: rem(10px);
+}
+
+.separator {
+  height: rem(1px);
+  background: linear-gradient(90deg, transparent, alpha(var(--mantine-color-violet-6), 0.55), alpha(var(--mantine-color-gold-6), 0.25), transparent);
+}
+
+.logout {
+  color: var(--mantine-color-gray-0);
+  font-size: rem(13px);
+  text-align: center;
+}
+
+.version {
+  font-size: rem(11px);
+  font-family: var(--mantine-font-family-monospace);
+  color: var(--mantine-color-gold-6);
+  user-select: none;
+}
+
+/* Sun / moon pill toggle */
+.togglePill {
+  display: flex;
+  align-items: center;
+  gap: rem(2px);
+  padding: rem(3px);
+  cursor: pointer;
+  border-radius: rem(20px);
+  background-color: alpha(var(--mantine-color-black), 0.3);
+  border: rem(1px) solid alpha(var(--mantine-color-violet-6), 0.4);
+}
+
+.toggleSide {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: rem(24px);
+  height: rem(24px);
+  border-radius: 50%;
+  color: alpha(var(--mantine-color-gray-0), 0.28);
+  transition: all 200ms ease;
+
+  &[data-active='sun'] {
+    background-color: alpha(var(--mantine-color-gold-6), 0.22);
+    color: var(--mantine-color-gold-6);
+  }
+
+  &[data-active='moon'] {
+    background-color: alpha(var(--mantine-color-violet-6), 0.4);
+    color: var(--mantine-color-violet-3);
+  }
+}
+
+/* Collapsed sidebar: single theme toggle button. */
+.toggleButton {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: rem(36px);
+  height: rem(36px);
+  margin: 0 auto;
+  cursor: pointer;
+  border-radius: rem(10px);
+  background-color: alpha(var(--mantine-color-black), 0.3);
+  border: rem(1px) solid alpha(var(--mantine-color-violet-6), 0.4);
+  color: light-dark(var(--mantine-color-gold-6), var(--mantine-color-violet-3));
+  transition: all 200ms ease;
+}
+
+.userCard {
+  display: flex;
+  align-items: center;
+  gap: rem(9px);
+  padding: rem(7px) rem(8px);
+  border-radius: var(--mantine-radius-md);
+  background-color: alpha(var(--mantine-color-violet-6), 0.09);
+  border: rem(1px) solid alpha(var(--mantine-color-violet-6), 0.18);
+
+  &[data-collapsed] {
+    gap: 0;
+    padding: rem(5px);
+    justify-content: center;
+  }
+}
+
+.userAvatar {
+  flex-shrink: 0;
+  border: rem(2px) solid alpha(var(--mantine-color-violet-6), 0.5);
+  background: linear-gradient(135deg, alpha(var(--mantine-color-violet-7), 0.7), alpha(var(--mantine-color-midnight-6), 0.5));
+}
+
+.userName {
+  color: var(--mantine-color-gray-0);
+  font-size: rem(13px);
+  line-height: 1.25;
+}
+
+.updateDot {
+  display: inline-block;
+  width: rem(7px);
+  height: rem(7px);
+  border-radius: 50%;
+  flex-shrink: 0;
+  background-color: var(--mantine-color-orange-5);
+  animation: update-pulse 2s ease-in-out infinite;
+}
+
+@keyframes update-pulse {
+  0%,
+  100% {
+    opacity: 1;
+  }
+
+  50% {
+    opacity: 0.35;
+  }
+}
+
+.logo {
+  transition: width 250ms ease, height 250ms ease;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .updateDot {
+    animation: none;
+  }
+}

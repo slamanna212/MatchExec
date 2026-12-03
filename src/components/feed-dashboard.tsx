@@ -12,7 +12,6 @@ import {
   Divider,
   SegmentedControl,
   ThemeIcon,
-  useMantineColorScheme,
   ActionIcon,
   Popover,
   Tooltip,
@@ -24,7 +23,6 @@ import {
 } from '@mantine/core';
 import { DatePicker } from '@mantine/dates';
 // Date picker styles load with the components that use them (not in the entry bundle)
-import '@mantine/dates/styles.css';
 import {
   IconSwords,
   IconTrophy,
@@ -57,6 +55,7 @@ import { usePolling } from '@/hooks/usePolling';
 import { formatMonthDay, formatRelativeTime } from '@/lib/format-date';
 import { apiConditional, apiGet } from '@/lib/api';
 import { createConditionalFetch } from '@/lib/conditional-fetch';
+import classes from './feed-dashboard.module.css';
 
 // ─── Priority config ──────────────────────────────────────────────────────────
 
@@ -103,9 +102,9 @@ const EVENT_ICONS: Record<string, { icon: React.ComponentType<{ size: number }>,
 function FeedItem({ isNew, children }: { isNew: boolean; children: React.ReactNode }) {
   // Always render the wrapper so the card is not remounted when the animation class is removed.
   return (
-    <div className={isNew ? 'feed-item-enter' : undefined}>
-      <div className={isNew ? 'feed-item-enter-inner' : undefined}>{children}</div>
-    </div>
+    <Box className={isNew ? classes.enter : undefined}>
+      <Box className={isNew ? classes.enterInner : undefined}>{children}</Box>
+    </Box>
   );
 }
 
@@ -113,9 +112,6 @@ function FeedItem({ isNew, children }: { isNew: boolean; children: React.ReactNo
 
 function FeedEventCard({ event }: { event: FeedEvent }) {
   const navigate = useNavigate();
-  const { colorScheme } = useMantineColorScheme();
-  const isDark = colorScheme === 'dark';
-
   const p = PRIORITY_CONFIG[event.priority] ?? PRIORITY_CONFIG[4];
   const e = EVENT_ICONS[event.event_type] ?? { icon: IconRss, color: 'gray' };
   const Icon = e.icon;
@@ -124,8 +120,6 @@ function FeedEventCard({ event }: { event: FeedEvent }) {
   const isAiError = event.event_type === 'ai_error';
   const hasWarmBg = isPlayerMatching || isAiError;
 
-  const accentColor = `var(--mantine-color-${p.color}-6)`;
-  const warmBg = isDark ? 'rgba(234,88,12,0.07)' : 'rgba(234,88,12,0.04)';
 
   const navigateTo = event.match_id
     ? `/matches/${event.match_id}`
@@ -140,20 +134,13 @@ function FeedEventCard({ event }: { event: FeedEvent }) {
       withBorder
       padding="sm"
       radius="md"
-      style={{
-        borderLeftWidth: 3,
-        borderLeftColor: accentColor,
-        borderTopColor: isDark ? 'rgba(255,255,255,0.08)' : 'var(--mantine-color-gray-3)',
-        borderRightColor: isDark ? 'rgba(255,255,255,0.08)' : 'var(--mantine-color-gray-3)',
-        borderBottomColor: isDark ? 'rgba(255,255,255,0.08)' : 'var(--mantine-color-gray-3)',
-        background: hasWarmBg ? warmBg : undefined,
-        transition: 'box-shadow 0.15s ease',
-      }}
+      className={hasWarmBg ? `${classes.card} ${classes.warm}` : classes.card}
+      style={{ '--feed-accent': `var(--mantine-color-${p.color}-6)` }}
     >
       <Group justify="space-between" wrap="nowrap" gap="sm">
 
         {/* Icon + content */}
-        <Group wrap="nowrap" gap="sm" style={{ flex: 1, minWidth: 0 }}>
+        <Group wrap="nowrap" gap="sm" flex={1} miw={0}>
           <ThemeIcon
             size={32}
             radius="md"
@@ -164,7 +151,7 @@ function FeedEventCard({ event }: { event: FeedEvent }) {
             <Icon size={15} />
           </ThemeIcon>
 
-          <Stack gap={2} style={{ flex: 1, minWidth: 0 }}>
+          <Stack gap={2} flex={1} miw={0}>
             <Text size="sm" fw={600} truncate>
               {event.title}
             </Text>
@@ -182,7 +169,7 @@ function FeedEventCard({ event }: { event: FeedEvent }) {
             color={p.color}
             variant="light"
             size="xs"
-            style={{ whiteSpace: 'nowrap', fontVariantNumeric: 'tabular-nums', flexShrink: 0 }}
+            className={classes.nowrap}
           >
             {formatRelativeTime(event.created_at)}
           </Badge>
@@ -199,7 +186,7 @@ function FeedEventCard({ event }: { event: FeedEvent }) {
                   : `/matches/${event.match_id}/stats`;
                 navigate(dest);
               }}
-              className="feed-assign-players-btn"
+              className={classes.pulse}
             >
               Assign Players
             </Button>
@@ -239,8 +226,6 @@ const PLATFORM_TABS: Record<string, string[]> = {
 };
 
 function UpdateAvailableCard({ event, platform }: { event: FeedEvent; platform: string | null }) {
-  const { colorScheme } = useMantineColorScheme();
-  const isDark = colorScheme === 'dark';
   const meta = (event.metadata ?? {}) as Record<string, unknown>;
   const currentVersion = (meta.currentVersion as string) ?? '';
   const latestVersion  = (meta.latestVersion  as string) ?? '';
@@ -255,14 +240,8 @@ function UpdateAvailableCard({ event, platform }: { event: FeedEvent; platform: 
       withBorder
       padding="md"
       radius="md"
-      style={{
-        borderLeftWidth: 3,
-        borderLeftColor: 'var(--mantine-color-orange-6)',
-        borderTopColor:    isDark ? 'rgba(255,255,255,0.08)' : 'var(--mantine-color-gray-3)',
-        borderRightColor:  isDark ? 'rgba(255,255,255,0.08)' : 'var(--mantine-color-gray-3)',
-        borderBottomColor: isDark ? 'rgba(255,255,255,0.08)' : 'var(--mantine-color-gray-3)',
-        background: isDark ? 'rgba(234,88,12,0.07)' : 'rgba(234,88,12,0.04)',
-      }}
+      className={`${classes.card} ${classes.warm}`}
+      style={{ '--feed-accent': 'var(--mantine-color-orange-6)' }}
     >
       <Stack gap="sm">
         {/* Header row */}
@@ -281,7 +260,7 @@ function UpdateAvailableCard({ event, platform }: { event: FeedEvent; platform: 
             </Stack>
           </Group>
           <Group gap="xs" wrap="nowrap" style={{ flexShrink: 0 }}>
-            <Badge color="orange" variant="light" size="xs" style={{ whiteSpace: 'nowrap' }}>
+            <Badge color="orange" variant="light" size="xs" className={classes.nowrap}>
               {formatRelativeTime(event.created_at)}
             </Badge>
             {releaseUrl && (
@@ -296,7 +275,7 @@ function UpdateAvailableCard({ event, platform }: { event: FeedEvent; platform: 
         <Tabs defaultValue={defaultTab} variant="pills" radius="sm">
           <Tabs.List>
             {visibleCommands.map(p => (
-              <Tabs.Tab key={p.value} value={p.value} style={{ fontSize: '12px', paddingBlock: '4px' }}>
+              <Tabs.Tab key={p.value} value={p.value} fz="12px" py="4px">
                 {p.label}
               </Tabs.Tab>
             ))}
@@ -304,17 +283,11 @@ function UpdateAvailableCard({ event, platform }: { event: FeedEvent; platform: 
           {visibleCommands.map(p => (
             <Tabs.Panel key={p.value} value={p.value} pt="xs">
               {p.prose ? (
-                <Box
-                  p="xs"
-                  style={{
-                    background: isDark ? 'var(--mantine-color-dark-6)' : 'var(--mantine-color-gray-0)',
-                    borderRadius: 'var(--mantine-radius-sm)',
-                  }}
-                >
+                <Box p="xs" className={classes.prose}>
                   <Text size="xs">{p.command}</Text>
                 </Box>
               ) : (
-                <Code block style={{ fontSize: '12px', userSelect: 'all' }}>{p.command}</Code>
+                <Code block fz="12px" className={classes.command}>{p.command}</Code>
               )}
             </Tabs.Panel>
           ))}
@@ -420,37 +393,6 @@ export function FeedDashboard(): JSX.Element {
 
   return (
     <>
-      <style>{`
-        .feed-assign-players-btn {
-          animation: feedScorePulse 2.4s ease-in-out infinite;
-        }
-        .feed-item-enter {
-          display: grid;
-          animation: feedItemExpand 0.4s ease-out;
-        }
-        .feed-item-enter-inner {
-          min-height: 0;
-          overflow: hidden;
-          animation: feedItemIn 0.5s ease-out;
-          border-radius: var(--mantine-radius-md);
-        }
-        @keyframes feedItemExpand {
-          from { grid-template-rows: 0fr; }
-          to   { grid-template-rows: 1fr; }
-        }
-        @keyframes feedItemIn {
-          0%   { opacity: 0; transform: translateY(-12px); box-shadow: 0 0 0 2px rgba(124, 58, 237, 0.6); }
-          60%  { box-shadow: 0 0 0 2px rgba(124, 58, 237, 0.6); }
-          100% { opacity: 1; transform: none; box-shadow: 0 0 0 2px rgba(124, 58, 237, 0); }
-        }
-        @media (prefers-reduced-motion: reduce) {
-          .feed-item-enter, .feed-item-enter-inner { animation: none; }
-        }
-        @keyframes feedScorePulse {
-          0%, 100% { box-shadow: 0 0 0 0 rgba(234, 88, 12, 0.5); }
-          50%       { box-shadow: 0 0 0 7px rgba(234, 88, 12, 0); }
-        }
-      `}</style>
 
       <PageLayout>
       <Stack gap="md">
@@ -574,7 +516,7 @@ export function FeedDashboard(): JSX.Element {
                     fw={700}
                     c="red"
                     tt="uppercase"
-                    style={{ letterSpacing: '0.06em' }}
+                    lts="0.06em"
                   >
                     Requires Attention
                   </Text>
@@ -594,7 +536,7 @@ export function FeedDashboard(): JSX.Element {
                     fw={700}
                     c="orange"
                     tt="uppercase"
-                    style={{ letterSpacing: '0.06em' }}
+                    lts="0.06em"
                   >
                     Scorecard Player Assignment
                   </Text>
@@ -609,7 +551,7 @@ export function FeedDashboard(): JSX.Element {
               <>
                 <Group gap={6}>
                   <IconDownload size={13} color="var(--mantine-color-orange-6)" />
-                  <Text size="xs" fw={700} c="orange" tt="uppercase" style={{ letterSpacing: '0.06em' }}>
+                  <Text size="xs" fw={700} c="orange" tt="uppercase" lts="0.06em">
                     Update Available
                   </Text>
                 </Group>

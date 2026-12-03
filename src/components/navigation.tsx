@@ -2,22 +2,7 @@ import { logger } from '@/lib/logger/client';
 import React, { useState, useEffect, useMemo } from 'react'
 import type { JSX } from 'react';
 import { Link, useLocation, useNavigate, type NavigateFunction } from 'react-router';
-import {
-  AppShell,
-  NavLink,
-  Burger,
-  Group,
-  ActionIcon,
-  useMantineColorScheme,
-  Image,
-  Drawer,
-  Stack,
-  Tooltip,
-  UnstyledButton,
-  Avatar,
-  ScrollArea,
-  Text
-} from '@mantine/core'
+import { AppShell, NavLink, Burger, Group, ActionIcon, useMantineColorScheme, Image, Drawer, Stack, Tooltip, UnstyledButton, Avatar, ScrollArea, Text, Box } from '@mantine/core';
 import { useDisclosure } from '@mantine/hooks'
 import {
   IconTrophy,
@@ -44,6 +29,7 @@ import {
 import type { VersionInfo } from '@/lib/version-client';
 import { getVersionInfo } from '@/lib/version-client';
 import { apiGet, apiPost } from '@/lib/api';
+import classes from './navigation.module.css';
 
 interface NavItemData {
   href: string;
@@ -79,7 +65,7 @@ function SubNavLink({ link, ctx }: { link: { href: string; label: string; iconNa
       label={link.label}
       leftSection={React.createElement(ctx.getIcon(link.iconName), { size: ctx.iconSize })}
       pl="xl"
-      c={isActive ? '#f7cc02' : '#F5F5F5'}
+      c={isActive ? 'gold.6' : 'gray.0'}
       fw={isActive ? 700 : 400}
       fz={ctx.fontSize}
       onClick={(event) => {
@@ -100,22 +86,12 @@ function NavItem({ item, ctx }: { item: NavItemData; ctx: NavRenderContext }) {
     return (
       <Tooltip key={item.href} label={item.label} position="right" withArrow>
         <UnstyledButton
-          className="sidebar-icon-btn"
+          className={classes.iconButton}
+          data-active={isActive || undefined}
+          aria-label={item.label}
           onClick={() => {
             ctx.navigate(item.href);
             ctx.onNavigate?.();
-          }}
-          style={{
-            display: 'flex',
-            justifyContent: 'center',
-            alignItems: 'center',
-            width: '100%',
-            height: 40,
-            borderRadius: 8,
-            color: isActive ? '#f7cc02' : '#F5F5F5',
-            background: isActive
-              ? 'linear-gradient(135deg, rgba(109, 40, 217, 0.7), rgba(76, 29, 149, 0.5))'
-              : 'transparent',
           }}
         >
           {React.createElement(ctx.getIcon(item.iconName), { size: ctx.iconSize })}
@@ -125,13 +101,13 @@ function NavItem({ item, ctx }: { item: NavItemData; ctx: NavRenderContext }) {
   }
 
   return (
-    <div key={item.href}>
+    <Box key={item.href}>
       <NavLink
         href={item.href}
         label={item.label}
         leftSection={React.createElement(ctx.getIcon(item.iconName), { size: ctx.iconSize })}
         childrenOffset={0}
-        c={isActive ? '#f7cc02' : '#F5F5F5'}
+        c={isActive ? 'gold.6' : 'gray.0'}
         fw={isActive ? 700 : 400}
         fz={ctx.fontSize}
         onClick={(event) => {
@@ -143,7 +119,7 @@ function NavItem({ item, ctx }: { item: NavItemData; ctx: NavRenderContext }) {
       {shouldShowLinks && item.links?.map((link) => (
         <SubNavLink key={link.href} link={link} ctx={ctx} />
       ))}
-    </div>
+    </Box>
   );
 }
 
@@ -230,7 +206,7 @@ function LogoutButton({ compact }: { compact?: boolean }): JSX.Element | null {
     window.location.href = '/login'
   }
   return (
-    <UnstyledButton onClick={logout} aria-label="Log out" style={{ color: '#F5F5F5', fontSize: '13px', textAlign: 'center' }}>
+    <UnstyledButton onClick={logout} aria-label="Log out" className={classes.logout}>
       {compact ? '⎋' : 'Log out'}
     </UnstyledButton>
   )
@@ -243,22 +219,14 @@ function VersionThemeRow({ versionInfo, onOpenFeed, colorScheme, onToggleColorSc
   colorScheme: string;
   onToggleColorScheme: () => void;
 }): JSX.Element {
-  const toggleSide = (active: boolean, activeBg: string, activeColor: string): React.CSSProperties => ({
-    display: 'flex', alignItems: 'center', justifyContent: 'center',
-    width: '24px', height: '24px', borderRadius: '50%',
-    background: active ? activeBg : 'transparent',
-    color: active ? activeColor : 'rgba(245, 245, 245, 0.28)',
-    transition: 'all 200ms ease',
-  });
-  const versionText = { fontSize: '11px', fontFamily: 'monospace', color: '#f7cc02', userSelect: 'none' } as const;
-  let version: JSX.Element = <div />;
+  let version: JSX.Element = <Box />;
   if (versionInfo?.updateAvailable) {
     version = (
       <Tooltip label={`Update available: ${versionInfo.latestVersion}`} position="top" withArrow>
-        <div onClick={onOpenFeed} style={{ display: 'flex', alignItems: 'center', gap: '5px', cursor: 'pointer', userSelect: 'none' }}>
-          <span style={versionText}>{versionInfo.version}</span>
-          <span className="nav-update-badge-dot" />
-        </div>
+        <Group gap={5} onClick={onOpenFeed} style={{ cursor: 'pointer' }}>
+          <Box component="span" className={classes.version}>{versionInfo.version}</Box>
+          <Box component="span" className={classes.updateDot} />
+        </Group>
       </Tooltip>
     );
   } else if (versionInfo) {
@@ -267,29 +235,19 @@ function VersionThemeRow({ versionInfo, onOpenFeed, colorScheme, onToggleColorSc
       : `Branch: ${versionInfo.branch} | Env: ${versionInfo.platform ?? 'unknown'}`;
     version = (
       <Tooltip label={details} position="top" withArrow>
-        <div style={{ ...versionText, cursor: 'help' }}>{versionInfo.version}</div>
+        <Box className={classes.version} style={{ cursor: 'help' }}>{versionInfo.version}</Box>
       </Tooltip>
     );
   }
   return (
-    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px' }}>
+    <Group justify="space-between" gap="xs">
       {version}
       {/* Sun / Moon pill toggle */}
-      <div
-        onClick={onToggleColorScheme}
-        role="button"
-        aria-label="Toggle color scheme"
-        style={{
-          display: 'flex', alignItems: 'center',
-          background: 'rgba(0, 0, 0, 0.3)',
-          border: '1px solid rgba(124, 58, 237, 0.4)',
-          borderRadius: '20px', padding: '3px', gap: '2px', cursor: 'pointer',
-        }}
-      >
-        <div style={toggleSide(colorScheme === 'light', 'rgba(247, 204, 2, 0.22)', '#f7cc02')}><IconSun size="14" /></div>
-        <div style={toggleSide(colorScheme === 'dark', 'rgba(124, 58, 237, 0.4)', '#c084fc')}><IconMoon size="14" /></div>
-      </div>
-    </div>
+      <UnstyledButton onClick={onToggleColorScheme} aria-label="Toggle color scheme" className={classes.togglePill}>
+        <Box className={classes.toggleSide} data-active={colorScheme === 'light' ? 'sun' : undefined}><IconSun size="14" /></Box>
+        <Box className={classes.toggleSide} data-active={colorScheme === 'dark' ? 'moon' : undefined}><IconMoon size="14" /></Box>
+      </UnstyledButton>
+    </Group>
   );
 }
 
@@ -346,7 +304,7 @@ export function Navigation({ children }: NavigationProps): JSX.Element {
         }}
         padding="md"
       >
-        <AppShell.Header hiddenFrom="md" withBorder={false} style={{ background: '#241459' }}>
+        <AppShell.Header hiddenFrom="md" withBorder={false} className={classes.header}>
           <Group h="100%" px="md">
             <Image
               src="/logo.svg"
@@ -355,10 +313,10 @@ export function Navigation({ children }: NavigationProps): JSX.Element {
               h={40}
               fit="contain"
             />
-            <Burger opened={false} onClick={() => {}} size="sm" aria-label="Open navigation" color="#F5F5F5" />
+            <Burger opened={false} onClick={() => {}} size="sm" aria-label="Open navigation" color="gray.0" />
           </Group>
         </AppShell.Header>
-        <AppShell.Navbar p="md" withBorder={false} style={{ background: 'linear-gradient(180deg, #1a0e3d 0%, #241459 40%, #2d1b69 100%)', color: '#F5F5F5', borderRight: '1px solid rgba(124, 58, 237, 0.2)' }}>
+        <AppShell.Navbar p="md" withBorder={false} className={`${classes.surface} ${classes.navbar}`}>
           <AppShell.Section>
             <Group mb="md" justify="center" hiddenFrom="base" visibleFrom="md">
               <Image
@@ -373,7 +331,7 @@ export function Navigation({ children }: NavigationProps): JSX.Element {
           <AppShell.Section grow />
           <AppShell.Section>
             <Group mt="md" justify="center">
-              <ActionIcon variant="outline" size={30} onClick={() => {}} c="#F5F5F5" style={{ borderColor: '#F5F5F5' }}>
+              <ActionIcon variant="outline" size={30} onClick={() => {}} color="gray.0">
                 <IconMoon size="16" />
               </ActionIcon>
             </Group>
@@ -399,22 +357,6 @@ export function Navigation({ children }: NavigationProps): JSX.Element {
   };
 
   return (
-    <>
-    <style>{`
-      .nav-update-badge-dot {
-        display: inline-block;
-        width: 7px;
-        height: 7px;
-        border-radius: 50%;
-        background: var(--mantine-color-orange-5, #f97316);
-        flex-shrink: 0;
-        animation: navUpdatePulse 2s ease-in-out infinite;
-      }
-      @keyframes navUpdatePulse {
-        0%, 100% { opacity: 1; }
-        50%       { opacity: 0.35; }
-      }
-    `}</style>
     <AppShell
       header={{ height: { base: 60, md: 0 } }}
       navbar={{
@@ -426,9 +368,9 @@ export function Navigation({ children }: NavigationProps): JSX.Element {
       transitionTimingFunction="ease"
       padding="md"
     >
-      <AppShell.Header hiddenFrom="md" withBorder={false} style={{ background: '#241459', zIndex: 301 }}>
+      <AppShell.Header hiddenFrom="md" withBorder={false} className={classes.header}>
         <Group h="100%" px="md">
-          <Link to="/" style={{ display: 'flex' }}>
+          <Box component={Link} to="/" display="flex">
             <Image
               src="/logo.svg"
               alt="MatchExec Logo"
@@ -436,13 +378,13 @@ export function Navigation({ children }: NavigationProps): JSX.Element {
               h={40}
               fit="contain"
             />
-          </Link>
+          </Box>
           <Burger
             opened={opened}
             onClick={toggle}
             size="sm"
             aria-label="Toggle navigation"
-            color="#F5F5F5"
+            color="gray.0"
           />
         </Group>
       </AppShell.Header>
@@ -455,83 +397,49 @@ export function Navigation({ children }: NavigationProps): JSX.Element {
         size="45%"
         withCloseButton={false}
         hiddenFrom="md"
-        styles={{
-          body: {
-            background: 'linear-gradient(180deg, #1a0e3d 0%, #241459 40%, #2d1b69 100%)',
-            height: 'calc(100% - 60px - env(safe-area-inset-top))',
-            padding: 0,
-            display: 'flex',
-            flexDirection: 'column'
-          },
-          content: {
-            background: 'linear-gradient(180deg, #1a0e3d 0%, #241459 40%, #2d1b69 100%)',
-            marginTop: 'calc(60px + env(safe-area-inset-top))',
-            height: 'calc(100% - 60px - env(safe-area-inset-top))'
-          },
-          inner: { top: 0 },
-          overlay: {
-            backgroundColor: 'rgba(0, 0, 0, 0.6)',
-            marginTop: 'calc(60px + env(safe-area-inset-top))'
-          },
+        classNames={{
+          body: `${classes.surface} ${classes.drawerBody}`,
+          content: `${classes.surface} ${classes.drawerContent}`,
+          inner: classes.drawerInner,
+          overlay: classes.drawerOverlay,
         }}
+        overlayProps={{ backgroundOpacity: 0.6 }}
         transitionProps={{ transition: 'slide-right', duration: 250 }}
       >
         {/* Drawer Nav Items */}
-        <Stack gap={4} style={{ flex: 1, overflowY: 'auto' }} p="md" pt="xs">
+        <Stack gap={4} flex={1} style={{ overflowY: 'auto' }} p="md" pt="xs">
           {renderNavItems({ onNavigate: toggle, large: true })}
         </Stack>
 
         {/* Drawer Footer */}
-        <div style={{ padding: '12px 16px', display: 'flex', flexDirection: 'column', gap: '10px' }}>
+        <Box py={12} px="md" className={classes.footer}>
           <LogoutButton />
-          {/* Gradient separator */}
-          <div style={{
-            height: '1px',
-            background: 'linear-gradient(90deg, transparent, rgba(124, 58, 237, 0.55), rgba(247, 204, 2, 0.25), transparent)',
-          }} />
+          <Box className={classes.separator} />
 
           {/* Version + theme toggle row */}
           <VersionThemeRow versionInfo={versionInfo} onOpenFeed={() => navigate('/feed')} colorScheme={colorScheme} onToggleColorScheme={toggleColorScheme} />
 
           {/* User card */}
-          <div style={{
-            display: 'flex', alignItems: 'center', gap: '9px',
-            padding: '7px 8px', borderRadius: '8px',
-            background: 'rgba(124, 58, 237, 0.09)',
-            border: '1px solid rgba(124, 58, 237, 0.18)',
-          }}>
-            <Avatar
-              size={34}
-              radius="xl"
-              style={{
-                background: 'linear-gradient(135deg, rgba(109, 40, 217, 0.7), rgba(76, 29, 149, 0.5))',
-                border: '2px solid rgba(124, 58, 237, 0.5)',
-                fontSize: '17px',
-                flexShrink: 0,
-              }}
-            >
-              👽
-            </Avatar>
-            <Text fw={600} c="#F5F5F5" style={{ lineHeight: 1.25, fontSize: '13px' }}>
-              Space Man
-            </Text>
-          </div>
-        </div>
+          <Box className={classes.userCard}>
+            <Avatar size={34} radius="xl" fz={17} className={classes.userAvatar}>👽</Avatar>
+            <Text fw={600} className={classes.userName}>Space Man</Text>
+          </Box>
+        </Box>
       </Drawer>
 
       {/* Desktop Sidebar */}
-      <AppShell.Navbar p={desktopCollapsed ? 'xs' : 'md'} withBorder={false} style={{ background: 'linear-gradient(180deg, #1a0e3d 0%, #241459 40%, #2d1b69 100%)', color: '#F5F5F5', borderRight: '1px solid rgba(124, 58, 237, 0.2)' }}>
+      <AppShell.Navbar p={desktopCollapsed ? 'xs' : 'md'} withBorder={false} className={`${classes.surface} ${classes.navbar}`}>
         <AppShell.Section>
           <Group mb="xs" justify="center">
             <Tooltip label={desktopCollapsed ? 'Expand sidebar' : 'Collapse sidebar'} position="right" withArrow>
-              <UnstyledButton onClick={toggleDesktopSidebar} style={{ display: 'flex', cursor: 'pointer' }}>
+              <UnstyledButton onClick={toggleDesktopSidebar} display="flex" aria-label={desktopCollapsed ? 'Expand sidebar' : 'Collapse sidebar'}>
                 <Image
                   src="/logo.svg"
                   alt="MatchExec Logo"
                   w={desktopCollapsed ? 36 : 140}
                   h={desktopCollapsed ? 36 : 140}
                   fit="contain"
-                  style={{ transition: 'width 250ms ease, height 250ms ease' }}
+                  className={classes.logo}
                 />
               </UnstyledButton>
             </Tooltip>
@@ -543,13 +451,9 @@ export function Navigation({ children }: NavigationProps): JSX.Element {
         </AppShell.Section>
 
         <AppShell.Section>
-          <div style={{ padding: desktopCollapsed ? '12px 6px' : '12px 12px', display: 'flex', flexDirection: 'column', gap: '10px' }}>
+          <Box py={12} px={desktopCollapsed ? 6 : 12} className={classes.footer}>
             <LogoutButton compact={desktopCollapsed} />
-            {/* Gradient separator */}
-            <div style={{
-              height: '1px',
-              background: 'linear-gradient(90deg, transparent, rgba(124, 58, 237, 0.55), rgba(247, 204, 2, 0.25), transparent)',
-            }} />
+            <Box className={classes.separator} />
 
             {/* Version + theme toggle row (expanded) */}
             {!desktopCollapsed && (
@@ -559,75 +463,33 @@ export function Navigation({ children }: NavigationProps): JSX.Element {
             {/* Collapsed: update badge dot */}
             {desktopCollapsed && versionInfo?.updateAvailable && (
               <Tooltip label={`Update available: ${versionInfo.latestVersion}`} position="right" withArrow>
-                <div
-                  onClick={() => navigate('/feed')}
-                  style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer', margin: '0 auto' }}
-                >
-                  <span className="nav-update-badge-dot" />
-                </div>
+                <Group justify="center" onClick={() => navigate('/feed')} style={{ cursor: 'pointer' }}>
+                  <Box component="span" className={classes.updateDot} />
+                </Group>
               </Tooltip>
             )}
 
             {/* Collapsed: centered theme toggle */}
             {desktopCollapsed && (
               <Tooltip label={colorScheme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'} position="right" withArrow>
-                <div
-                  onClick={() => toggleColorScheme()}
-                  role="button"
-                  aria-label="Toggle color scheme"
-                  style={{
-                    display: 'flex', alignItems: 'center', justifyContent: 'center',
-                    width: '36px', height: '36px', margin: '0 auto',
-                    borderRadius: '10px',
-                    background: 'rgba(0, 0, 0, 0.3)',
-                    border: '1px solid rgba(124, 58, 237, 0.4)',
-                    color: colorScheme === 'dark' ? '#c084fc' : '#f7cc02',
-                    cursor: 'pointer',
-                    transition: 'all 200ms ease',
-                  }}
-                >
+                <UnstyledButton onClick={() => toggleColorScheme()} aria-label="Toggle color scheme" className={classes.toggleButton}>
                   {colorScheme === 'dark' ? <IconSun size="15" /> : <IconMoon size="15" />}
-                </div>
+                </UnstyledButton>
               </Tooltip>
             )}
 
             {/* User card */}
             <Tooltip label="Space Man" position="right" withArrow disabled={!desktopCollapsed}>
-              <div style={{
-                display: 'flex',
-                alignItems: 'center',
-                gap: desktopCollapsed ? 0 : '9px',
-                justifyContent: desktopCollapsed ? 'center' : 'flex-start',
-                padding: desktopCollapsed ? '5px' : '7px 8px',
-                borderRadius: '8px',
-                background: 'rgba(124, 58, 237, 0.09)',
-                border: '1px solid rgba(124, 58, 237, 0.18)',
-              }}>
-                <Avatar
-                  size={desktopCollapsed ? 30 : 34}
-                  radius="xl"
-                  style={{
-                    background: 'linear-gradient(135deg, rgba(109, 40, 217, 0.7), rgba(76, 29, 149, 0.5))',
-                    border: '2px solid rgba(124, 58, 237, 0.5)',
-                    fontSize: desktopCollapsed ? '14px' : '17px',
-                    flexShrink: 0,
-                  }}
-                >
-                  👽
-                </Avatar>
-                {!desktopCollapsed && (
-                  <Text fw={600} c="#F5F5F5" style={{ lineHeight: 1.25, fontSize: '13px' }}>
-                    Space Man
-                  </Text>
-                )}
-              </div>
+              <Box className={classes.userCard} data-collapsed={desktopCollapsed || undefined}>
+                <Avatar size={desktopCollapsed ? 30 : 34} radius="xl" fz={desktopCollapsed ? 14 : 17} className={classes.userAvatar}>👽</Avatar>
+                {!desktopCollapsed && <Text fw={600} className={classes.userName}>Space Man</Text>}
+              </Box>
             </Tooltip>
-          </div>
+          </Box>
         </AppShell.Section>
       </AppShell.Navbar>
 
       <AppShell.Main>{children}</AppShell.Main>
     </AppShell>
-    </>
   )
 }

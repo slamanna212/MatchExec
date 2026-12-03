@@ -1,0 +1,38 @@
+/* Home dashboard: raised panels in light mode, stat cards that lift and glow in their colour (--stat-color). */
+
+.panel {
+  box-shadow: light-dark(var(--mantine-shadow-lg), var(--mantine-shadow-sm));
+  border-color: light-dark(var(--mantine-color-gray-3), var(--mantine-color-default-border));
+}
+
+.table {
+  --table-striped-color: light-dark(var(--mantine-color-gray-0), alpha(var(--mantine-color-white), 0.04));
+}
+
+.stat {
+  border-color: light-dark(var(--mantine-color-gray-3), alpha(var(--stat-color), 0.13));
+  transition: transform 0.25s ease, box-shadow 0.25s ease;
+
+  @mixin hover {
+    transform: translateY(rem(-3px));
+    box-shadow: 0 rem(8px) rem(24px) alpha(var(--stat-color), 0.2);
+  }
+}
+
+.statValue {
+  font-family: var(--mantine-font-family-headings);
+  font-size: rem(28px);
+  background: linear-gradient(135deg, var(--stat-color), alpha(var(--stat-color), 0.6));
+  background-clip: text;
+  -webkit-text-fill-color: transparent;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .stat {
+    transition: none;
+  }
+
+  .stat:hover {
+    transform: none;
+  }
+}

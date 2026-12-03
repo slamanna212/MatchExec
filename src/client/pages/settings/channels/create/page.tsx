@@ -1,16 +1,6 @@
 import { useState } from 'react';
 import { useNavigate } from 'react-router';
-import {
-  Card,
-  Text,
-  Stack,
-  Button,
-  Group,
-  Progress,
-  TextInput,
-  Checkbox,
-  Alert,
-} from '@mantine/core';
+import { Card, Text, Stack, Button, Group, Progress, TextInput, Checkbox, Alert, Container, Box } from '@mantine/core';
 import { useForm } from '@mantine/form';
 import { IconArrowLeft, IconArrowRight, IconCheck, IconHash } from '@tabler/icons-react';
 import { PageHeader } from '@/components/PageHeader';
@@ -126,7 +116,7 @@ export default function CreateChannelPage() {
             />
             <Alert color="blue" variant="light">
               <Text size="sm">
-                <strong>How to get a channel ID:</strong><br />
+                <Text span fw={700} inherit>How to get a channel ID:</Text><br />
                 1. Enable Developer Mode in Discord (Settings → Advanced → Developer Mode)<br />
                 2. Right-click the channel you want to add<br />
                 3. Select &quot;Copy ID&quot;
@@ -230,7 +220,7 @@ export default function CreateChannelPage() {
   );
 
   return (
-    <div className="max-w-2xl mx-auto">
+    <Container size="sm" px={0}>
       <Stack gap="xl">
         <PageHeader
           icon={IconHash}
@@ -251,7 +241,7 @@ export default function CreateChannelPage() {
         <Card shadow="sm" padding="lg" radius="md" withBorder>
           <Stack gap="lg">
             {/* Progress Bar */}
-            <div>
+            <Box>
               <Group justify="space-between" mb="xs">
                 <Text size="sm" fw={500}>
                   Step {currentStep + 1} of {totalSteps}: {steps[currentStep].title}
@@ -264,12 +254,12 @@ export default function CreateChannelPage() {
               <Text size="xs" c="dimmed">
                 {steps[currentStep].description}
               </Text>
-            </div>
+            </Box>
 
             {/* Step Content */}
-            <div>
+            <Box>
               {renderStepContent()}
-            </div>
+            </Box>
 
             {/* Navigation Buttons */}
             <Group justify="space-between" mt="lg">
@@ -302,6 +292,6 @@ export default function CreateChannelPage() {
           </Stack>
         </Card>
       </Stack>
-    </div>
+    </Container>
   );
 }

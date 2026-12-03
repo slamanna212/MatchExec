@@ -4,13 +4,15 @@
   width: 100%;
 }
 
-.card:hover {
-  border-color: light-dark(var(--mantine-color-blue-4), var(--mantine-color-blue-7));
+.card {
+  @mixin hover {
+    border-color: light-dark(var(--mantine-color-blue-4), var(--mantine-color-blue-7));
+  }
 }
 
 .imageWrapper {
   flex: 0 0 35%;
-  min-height: 100px;
+  min-height: rem(100px);
   position: relative;
 }
 
@@ -21,11 +23,7 @@
   right: 0;
   bottom: 0;
   width: 40%;
-  background: linear-gradient(
-    to right,
-    transparent,
-    light-dark(var(--mantine-color-white), var(--mantine-color-dark-7))
-  );
+  background: linear-gradient(to right, transparent, light-dark(var(--mantine-color-white), var(--mantine-color-dark-7)));
   pointer-events: none;
   z-index: 1;
 }

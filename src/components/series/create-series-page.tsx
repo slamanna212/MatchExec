@@ -213,9 +213,9 @@ function NextStepsNote({ planned }: { planned: boolean }): JSX.Element {
         </Text>
         <List size="sm" type="ordered" spacing={4}>
           {!planned && <List.Item>On the series page, plan the schedule: stages, round robins, matches and playoffs.</List.Item>}
-          <List.Item><b>Open registration</b> to post the series to Discord; players sign up and you approve them.</List.Item>
+          <List.Item><Text span fw={700} inherit>Open registration</Text> to post the series to Discord; players sign up and you approve them.</List.Item>
           <List.Item>
-            <b>Close registration</b> when sign-ups are done: you split divisions, assign the single matches, and the round robins / calendars are
+            <Text span fw={700} inherit>Close registration</Text> when sign-ups are done: you split divisions, assign the single matches, and the round robins / calendars are
             generated with the approved entrants. The season starts.
           </List.Item>
           <List.Item>Playoffs are seeded from the standings once the regular season is decided.</List.Item>

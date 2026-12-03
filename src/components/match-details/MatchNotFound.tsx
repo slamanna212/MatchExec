@@ -5,7 +5,7 @@ import { Center, Container, Stack, Text } from '@mantine/core';
 export function MatchNotFound({ error }: { error?: string | null }): JSX.Element {
   return (
     <Container>
-      <Center style={{ minHeight: '400px' }}>
+      <Center mih="400px">
         <Stack align="center" gap="md">
           <Text size="xl" fw={600} c="red">
             {error || 'Match not found'}

@@ -34,8 +34,9 @@ COPY scripts ./scripts
 COPY processes ./processes
 COPY src ./src
 COPY public ./public
-COPY ecosystem.config.js vite.config.mts tsconfig.json ./
-COPY esbuild.discord-bot.config.mjs esbuild.scheduler.config.mjs esbuild.migrate.config.mjs esbuild.import-sqlite.config.mjs esbuild.server.config.mjs esbuild.stats-processor.config.mjs eslint.config.mjs ./
+# Every root *.config.* file (vite, postcss, esbuild bundles, ecosystem, eslint, ...). Only this
+# builder stage sees source files; the runner stage copies dist/ and data, so this does not grow the image.
+COPY *.config.* tsconfig.json ./
 
 # Build the Vite client (dist/client), the Hono server and the process bundles
 RUN pnpm run build

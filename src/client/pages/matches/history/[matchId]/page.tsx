@@ -17,7 +17,7 @@ export default function HistoryMatchPage(): React.JSX.Element {
   if (loading) {
     return (
       <Container>
-        <Center style={{ minHeight: '400px' }}>
+        <Center mih="400px">
           <Loader size="lg" />
         </Center>
       </Container>

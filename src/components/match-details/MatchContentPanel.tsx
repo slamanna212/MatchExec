@@ -1,14 +1,7 @@
 import { useState, useEffect } from 'react';
 import type { JSX } from 'react';
 import { useNavigate } from 'react-router';
-import {
-  Stack,
-  Group,
-  Text,
-  Button,
-  TextInput,
-  SegmentedControl
-} from '@mantine/core';
+import { Stack, Group, Text, Button, TextInput, SegmentedControl, Box } from '@mantine/core';
 import { IconDeviceFloppy } from '@tabler/icons-react';
 import type { MatchWithGameDetails, MatchGameResult, SignupConfig } from '@/shared/types';
 import { ParticipantsList } from './ParticipantsList';
@@ -259,19 +252,19 @@ export function MatchContentPanel({
 
   const tabData = [
     {
-      label: <span>Players<span className="hidden md:inline"> ({participants.length}/{match.max_participants})</span></span>,
+      label: <>Players<Box component="span" visibleFrom="md"> ({participants.length}/{match.max_participants})</Box></>,
       value: 'participants'
     },
     {
-      label: <span>Maps<span className="hidden md:inline"> ({match.maps?.length || 0})</span></span>,
+      label: <>Maps<Box component="span" visibleFrom="md"> ({match.maps?.length || 0})</Box></>,
       value: 'maps'
     },
     {
-      label: <span>Alerts<span className="hidden md:inline"> ({reminders.length})</span></span>,
+      label: <>Alerts<Box component="span" visibleFrom="md"> ({reminders.length})</Box></>,
       value: 'announcements'
     },
     ...(match.map_codes_supported ? [{
-      label: <span><span className="hidden md:inline">Match </span>Codes</span>,
+      label: <><Box component="span" visibleFrom="md">Match </Box>Codes</>,
       value: 'matchcodes'
     }] : []),
     ...(showStats ? [{ label: 'Stats', value: 'stats' }] : []),
@@ -280,7 +273,7 @@ export function MatchContentPanel({
   return (
     <Stack gap="md">
         {/* Tab Navigation */}
-        <div style={{ width: '100%', overflowX: 'auto' }}>
+        <Box w="100%" style={{ overflowX: 'auto' }}>
           <Group justify="center" mb="sm" w="100%">
             <SegmentedControl
               size="sm"
@@ -290,10 +283,10 @@ export function MatchContentPanel({
                 localStorage.setItem(`match_tab_${match.id}`, value);
                 setActiveTab(value as TabValue);
               }}
-              style={{ minWidth: 'fit-content' }}
+              miw="fit-content"
             />
           </Group>
-        </div>
+        </Box>
 
         {/* Tab Content */}
         {effectiveTab === 'participants' && (

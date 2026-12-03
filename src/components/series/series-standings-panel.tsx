@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import type { JSX } from 'react';
-import { Stack, Group, Text, Badge, Card, Select, SegmentedControl, Loader, Center, Alert, Tooltip, ColorSwatch } from '@mantine/core';
+import { Stack, Group, Text, Badge, Card, Select, SegmentedControl, Loader, Center, Alert, Tooltip, ColorSwatch, Box } from '@mantine/core';
 import { IconAlertCircle, IconTrophy } from '@tabler/icons-react';
 import { EmptyState } from '@/components/EmptyState';
 import { RankedTable } from '@/components/shared/RankedTable';
@@ -81,7 +81,7 @@ function PointsTable({ rows, events, individual }: {
     align: 'center',
     header: (
       <Tooltip label={ev.name ?? `Event #${ev.event_order}`} withArrow>
-        <span>#{ev.event_order}</span>
+        <Box component="span">#{ev.event_order}</Box>
       </Tooltip>
     ),
     render: (row) => {

@@ -61,3 +61,14 @@ export function formatMapName(mapId: string, mapName?: string | null): string {
     .join(' ');
 }
 
+/**
+ * Drops the custom-game variant rows of a map (`kings-row-deathmatch`, see `customGameModes` in the game data) when
+ * the map also has its own row (`kings-row`), so per-map lists (map pool settings, pool counts) show each map once.
+ * Games whose maps exist only as mode rows (`supportsAllModes`) keep all of them.
+ */
+export function withoutModeVariants<T extends { id: string; name: string; modeId?: string | null }>(maps: T[]): T[] {
+  const ids = new Set(maps.map((m) => m.id));
+  // A variant is `<own row id>-<mode>` where the own row exists (an own id may itself end in its mode: ow2-workshop).
+  const isVariant = (m: T) => Boolean(m.modeId) && m.id.endsWith(`-${m.modeId}`) && ids.has(m.id.slice(0, -(m.modeId!.length + 1)));
+  return maps.filter((m) => !isVariant(m));
+}

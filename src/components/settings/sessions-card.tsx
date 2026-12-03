@@ -1,5 +1,5 @@
 import { useEffect, useState, type JSX } from 'react';
-import { Button, Card, Stack, Text } from '@mantine/core';
+import { Button, Card, Stack, Text, Box } from '@mantine/core';
 import { notificationHelper } from '@/lib/notifications';
 import { logger } from '@/lib/logger/client';
 import { apiGet, apiPost } from '@/lib/api';
@@ -33,18 +33,18 @@ export function SessionsCard(): JSX.Element | null {
   return (
     <Card shadow="sm" padding="lg" radius="md" withBorder>
       <Stack gap="md">
-        <div>
+        <Box>
           <Text size="md" fw={600} mb="xs">Sessions</Text>
           <Text size="sm" c="dimmed">
             Log out every other browser and device signed in with the admin password. This browser stays signed in.
             Changing ADMIN_PASSWORD also logs every session out.
           </Text>
-        </div>
-        <div>
+        </Box>
+        <Box>
           <Button type="button" variant="outline" color="red" size="sm" loading={busy} onClick={logoutOthers}>
             Log out other sessions
           </Button>
-        </div>
+        </Box>
       </Stack>
     </Card>
   );

@@ -5,11 +5,13 @@
  */
 import type { CSSProperties, JSX, MouseEvent, ReactNode } from 'react';
 import { motion } from 'framer-motion';
-import { Button, Card, Divider, Grid, Group, Image, Skeleton, Stack, Text, type MantineColor } from '@mantine/core';
+import { Button, Card, Divider, Grid, Group, Image, Skeleton, Stack, Text, useMantineTheme, type MantineColor } from '@mantine/core';
+import { resolveColor } from '@/lib/theme-color';
 import classes from './event-card.module.css';
 
 export const PLACEHOLDER_COVER = '/assets/placeholder-cover.png';
-const DEFAULT_ACCENT = '#7c3aed';
+/** Accent for cards without a game colour (theme colour key). */
+const DEFAULT_ACCENT = 'violet.6';
 
 interface EventCardProps {
   title: string;
@@ -39,9 +41,9 @@ interface EventCardProps {
 export function EventCard({
   title, subtitle, meta, avatar, ring, cover, coverAlt, grayscaleCover, description, accentColor, variant = 'active', onClick, children, actions,
 }: EventCardProps): JSX.Element {
-  const accent = accentColor || DEFAULT_ACCENT;
+  const theme = useMantineTheme();
   const style = variant === 'active'
-    ? ({ '--event-card-border': `${accent}33`, '--event-card-glow': `${accent}44` } as CSSProperties)
+    ? ({ '--event-card-accent': resolveColor(accentColor || DEFAULT_ACCENT, theme) } as CSSProperties)
     : undefined;
   const coverNode = typeof cover === 'string' || cover === null || cover === undefined
     ? (
@@ -71,7 +73,7 @@ export function EventCard({
 
       <Group mb="md" p="lg" pb={0} wrap="nowrap" align="flex-start">
         {avatar}
-        <Stack gap={4} style={{ flex: 1, minWidth: 0 }}>
+        <Stack gap={4} flex={1} miw={0}>
           <Text fw={600} truncate>{title}</Text>
           {subtitle && <Text size="sm" c="dimmed">{subtitle}</Text>}
           {meta}
@@ -144,7 +146,7 @@ export function EventCardSkeleton({ actions = true }: { actions?: boolean }): JS
       <Stack p="lg" gap="xs">
         <Group>
           <Skeleton height={40} width={40} radius="md" />
-          <Stack gap={4} style={{ flex: 1 }}>
+          <Stack gap={4} flex={1}>
             <Skeleton height={16} width="70%" />
             <Skeleton height={12} width="40%" />
           </Stack>

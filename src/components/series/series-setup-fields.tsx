@@ -1,8 +1,6 @@
 import { useState, useEffect, useMemo } from 'react';
 import type { JSX } from 'react';
-import {
-  Stack, Group, Text, Switch, NumberInput, Select, MultiSelect, SegmentedControl, Alert,
-} from '@mantine/core';
+import { Stack, Group, Text, Switch, NumberInput, Select, MultiSelect, SegmentedControl, Alert, Box } from '@mantine/core';
 import { IconLock } from '@tabler/icons-react';
 import { logger } from '@/lib/logger/client';
 import type { SeriesEntrantType, SeriesScoringType } from '@/shared/series-types';
@@ -101,7 +99,7 @@ export function SeriesFormatFields({ form, update, catalog, catalogLoaded, locks
 
   return (
     <SeriesFormCard title="Format">
-      <div>
+      <Box>
         <Text size="sm" fw={500} mb={4}>Who competes</Text>
         <SegmentedControl
           fullWidth
@@ -120,7 +118,7 @@ export function SeriesFormatFields({ form, update, catalog, catalogLoaded, locks
             : 'Each player competes on their own all season (Mario Kart, Fortnite).'}
         </Text>
         {locks?.entrantType && <LockedHint>The entrant type can not change once the series has entrants.</LockedHint>}
-      </div>
+      </Box>
 
       {form.entrant_type === 'team' && (
         <Group grow align="flex-start">
@@ -159,7 +157,7 @@ export function SeriesFormatFields({ form, update, catalog, catalogLoaded, locks
         />
       )}
 
-      <div>
+      <Box>
         <Select
           label="Scoring type"
           description={scoringDescription}
@@ -172,7 +170,7 @@ export function SeriesFormatFields({ form, update, catalog, catalogLoaded, locks
           disabled={locks?.scoringType}
         />
         {locks?.scoringType && <LockedHint>The scoring type can not change once the series has events.</LockedHint>}
-      </div>
+      </Box>
     </SeriesFormCard>
   );
 }

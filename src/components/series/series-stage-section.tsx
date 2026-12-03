@@ -201,7 +201,7 @@ function StageHeader({ stage, count, index, total, actions }: {
   const editable = actions.level !== 'none';
   return (
     <Group justify="space-between" wrap="nowrap" align="center">
-      <Group gap="xs" wrap="wrap" style={{ minWidth: 0 }}>
+      <Group gap="xs" wrap="wrap" miw={0}>
         <Text fw={600} size="lg" truncate>{stage.name}</Text>
         <StatusBadge status={stage.status} />
         {!stage.counts_toward_season && (

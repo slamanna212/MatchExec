@@ -59,7 +59,7 @@ export function TournamentTeamSettingsStep({
                 handleAddTeamClick();
               }
             }}
-            style={{ flex: 1 }}
+            flex={1}
           />
           <Button
             onClick={handleAddTeamClick}
@@ -76,7 +76,7 @@ export function TournamentTeamSettingsStep({
       </Card>
 
       <Text size="sm" c="dimmed" mt="md">
-        <strong>Note:</strong> Maps and modes will be automatically assigned when tournament matches are generated.
+        <Text span fw={700} inherit>Note:</Text> Maps and modes will be automatically assigned when tournament matches are generated.
         Participants can be assigned to teams during or after the signup phase.
       </Text>
 

@@ -1,4 +1,4 @@
-import { useMantineTheme } from '@mantine/core';
+import { useMantineTheme, Box } from '@mantine/core';
 
 interface PageLayoutProps {
   children: React.ReactNode;
@@ -12,17 +12,16 @@ interface PageLayoutProps {
  */
 export function PageLayout({ children, narrow }: PageLayoutProps): React.ReactElement {
   const theme = useMantineTheme();
-  const other = theme.other as { pageMaxWidth: string; pageMaxWidthNarrow: string };
-  const maxWidth = narrow ? other.pageMaxWidthNarrow : other.pageMaxWidth;
+  const maxWidth = narrow ? theme.other.pageMaxWidthNarrow : theme.other.pageMaxWidth;
 
   return (
-    <div
+    <Box
       style={{
         maxWidth,
         margin: '0 auto',
       }}
     >
       {children}
-    </div>
+    </Box>
   );
 }

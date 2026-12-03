@@ -1,12 +1,15 @@
-import { Text, Stack, Group, Button, TextInput, Skeleton, Card, Badge, Switch, Anchor, Breadcrumbs } from '@mantine/core';
+import { Text, Stack, Group, Button, TextInput, Skeleton, Card, Badge, Switch, Anchor, Breadcrumbs, Box, Image, useMantineTheme } from '@mantine/core';
 import { useEffect, useMemo, useState } from 'react';
 import { Link, useParams } from 'react-router';
 import { IconSearch, IconDeviceFloppy } from '@tabler/icons-react';
 import { logger } from '@/lib/logger/client';
 import { showError, showSuccess } from '@/lib/notifications';
 import { PageLayout } from '@/components/PageLayout';
-import { useLazyBackground } from '@/hooks/useLazyBackground';
 import { apiGet, apiPatch, errorMessage } from '@/lib/api';
+import { MapTile } from '@/components/shared/MapTile';
+import { accentCardStyle } from '@/components/shared/accent-card';
+import { withoutModeVariants } from '@/lib/utils/map-utils';
+import classes from './game-settings.module.css';
 
 interface Game {
   id: string;
@@ -39,47 +42,32 @@ interface GameMode {
   description?: string;
 }
 
-const FALLBACK_COLOR = '#95a5a6';
-
-function MapTile({ map, enabled, onToggle }: { map: GameMap; enabled: boolean; onToggle: () => void }) {
-  const { ref, backgroundImage } = useLazyBackground(map.imageUrl);
+function PoolMapTile({ map, enabled, onToggle }: { map: GameMap; enabled: boolean; onToggle: () => void }) {
   return (
-    <div
-      ref={ref}
+    <MapTile
+      name={map.name}
+      imageUrl={map.imageUrl}
+      subtitle={map.location}
+      fluid
+      dimmed={!enabled}
       onClick={onToggle}
       role="switch"
       aria-checked={enabled}
       aria-label={map.name}
       tabIndex={0}
       onKeyDown={(e) => { if (e.key === ' ' || e.key === 'Enter') { e.preventDefault(); onToggle(); } }}
-      style={{
-        position: 'relative',
-        aspectRatio: '16 / 10',
-        borderRadius: 8,
-        overflow: 'hidden',
-        cursor: 'pointer',
-        backgroundColor: 'var(--mantine-color-dark-5)',
-        backgroundSize: 'cover',
-        backgroundPosition: 'center',
-        backgroundImage,
-        filter: enabled ? 'none' : 'grayscale(1) brightness(0.55)',
-        transition: 'filter 0.2s ease',
-      }}
-    >
-      <div style={{ position: 'absolute', inset: 0, background: 'linear-gradient(to top, rgba(0,0,0,0.92) 0%, rgba(0,0,0,0.4) 40%, rgba(0,0,0,0.1) 65%)' }} />
-      <div style={{ position: 'absolute', top: 8, right: 8 }} onClick={(e) => e.stopPropagation()}>
-        <Switch checked={enabled} onChange={onToggle} size="sm" aria-label={`${map.name} in pool`} />
-      </div>
-      <div style={{ position: 'absolute', left: 10, right: 10, bottom: 8 }}>
-        <div style={{ fontSize: 14, fontWeight: 700, color: '#fff', lineHeight: 1.2, textShadow: '0 1px 3px #000' }}>{map.name}</div>
-        {map.location && <div style={{ fontSize: 11, color: 'rgba(255,255,255,0.75)', marginTop: 2, textShadow: '0 1px 3px #000' }}>{map.location}</div>}
-      </div>
-    </div>
+      actions={(
+        <Box onClick={(e) => e.stopPropagation()}>
+          <Switch checked={enabled} onChange={onToggle} size="sm" aria-label={`${map.name} in pool`} />
+        </Box>
+      )}
+    />
   );
 }
 
 export default function GameDetailSettingsPage() {
   const { gameId } = useParams<{ gameId: string }>();
+  const theme = useMantineTheme();
   const [game, setGame] = useState<Game | null>(null);
   const [maps, setMaps] = useState<GameMap[]>([]);
   const [modes, setModes] = useState<GameMode[]>([]);
@@ -103,7 +91,7 @@ export default function GameDetailSettingsPage() {
         const found = games.find(g => g.id === gameId) ?? null;
         setGame(found);
         setNotFound(!found);
-        setMaps(mapData);
+        setMaps(withoutModeVariants(mapData));
         const initial: Record<string, boolean> = {};
         mapData.forEach(m => { initial[m.name] = m.tournament_enabled !== false; });
         setEnabled(initial);
@@ -118,7 +106,6 @@ export default function GameDetailSettingsPage() {
     load();
   }, [gameId]);
 
-  const color = game?.color || FALLBACK_COLOR;
   const poolCount = maps.filter(m => enabled[m.name] ?? true).length;
   const dirty = Object.keys(enabled).some(name => enabled[name] !== saved[name]);
 
@@ -203,16 +190,14 @@ export default function GameDetailSettingsPage() {
           <Text size="sm" c="dimmed">{game.name}</Text>
         </Breadcrumbs>
 
-        <div style={{ position: 'relative', borderRadius: 8, overflow: 'hidden', border: `1px solid ${color}59`, background: 'var(--mantine-color-dark-6)' }}>
-          {game.coverUrl && (
-            <img src={game.coverUrl} alt="" aria-hidden style={{ position: 'absolute', inset: -40, width: 'calc(100% + 80px)', height: 'calc(100% + 80px)', objectFit: 'cover', filter: 'blur(28px) brightness(0.4) saturate(1.3)' }} />
-          )}
-          <Group style={{ position: 'relative' }} p="md" gap="lg" align="center" wrap="nowrap">
-            {game.coverUrl && <img src={game.coverUrl} alt="" style={{ width: 88, height: 132, objectFit: 'cover', borderRadius: 6, boxShadow: '0 8px 24px rgba(0,0,0,0.5)', flexShrink: 0 }} />}
-            <Stack gap={8} style={{ flex: 1, minWidth: 0 }}>
+        <Box className={classes.hero} style={accentCardStyle(game.color, theme)}>
+          {game.coverUrl && <Image src={game.coverUrl} alt="" aria-hidden className={classes.heroBackdrop} />}
+          <Group pos="relative" p="md" gap="lg" align="center" wrap="nowrap">
+            {game.coverUrl && <Image src={game.coverUrl} alt="" w={88} h={132} fit="cover" radius="sm" className={classes.heroCover} />}
+            <Stack gap={8} flex={1} miw={0}>
               <Group gap={10} wrap="nowrap">
-                {game.iconUrl && <img src={game.iconUrl} alt="" style={{ width: 34, height: 34, objectFit: 'contain' }} />}
-                <Text ff="var(--font-outfit)" fz={{ base: 22, sm: 28 }} fw={700} c="white">{game.name}</Text>
+                {game.iconUrl && <Image src={game.iconUrl} alt="" w={34} h={34} fit="contain" />}
+                <Text ff="heading" fz={{ base: 22, sm: 28 }} fw={700} c="white">{game.name}</Text>
               </Group>
               <Group gap={6}>
                 <Badge variant="filled" color="dark" size="sm">{game.mapCount} maps</Badge>
@@ -220,22 +205,22 @@ export default function GameDetailSettingsPage() {
                 <Badge variant="filled" color="dark" size="sm">{game.minPlayers}–{game.maxPlayers} players</Badge>
               </Group>
             </Stack>
-            <div style={{ textAlign: 'right', flexShrink: 0 }}>
-              <Text ff="var(--font-outfit)" fz={34} fw={700} lh={1} c={color}>
+            <Box ta="right" style={{ flexShrink: 0 }}>
+              <Text ff="heading" fz={34} fw={700} lh={1} c={game.color || 'gray.6'}>
                 {poolCount}<Text span fz={20} c="gray.4"> / {maps.length}</Text>
               </Text>
               <Text size="sm" c="gray.4" mt={4}>maps in pool</Text>
-            </div>
+            </Box>
           </Group>
-        </div>
+        </Box>
 
         <Card padding="lg" radius="md" withBorder>
           <Stack gap="xl">
             <Group justify="space-between" align="flex-end" gap="md">
-              <div>
+              <Box>
                 <Text size="lg" fw={600}>Map Pool</Text>
                 <Text size="sm" c="dimmed">Maps switched off are never picked for tournaments or series.</Text>
-              </div>
+              </Box>
               <TextInput
                 placeholder="Search maps..."
                 leftSection={<IconSearch size={16} />}
@@ -257,15 +242,15 @@ export default function GameDetailSettingsPage() {
                 <Stack key={group.name} gap="sm">
                   <Group gap="md" align="baseline" wrap="wrap">
                     <Text fw={600}>{group.name}</Text>
-                    {group.description && <Text size="sm" c="dimmed" style={{ flex: 1, minWidth: 160 }}>{group.description}</Text>}
+                    {group.description && <Text size="sm" c="dimmed" flex={1} miw={160}>{group.description}</Text>}
                     <Text size="sm" c="dimmed" ml="auto">{on} of {group.maps.length}</Text>
                     <Anchor component="button" type="button" size="sm" fw={600} onClick={() => toggleAll(group.maps)}>Toggle all</Anchor>
                   </Group>
-                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(190px, 1fr))', gap: 12 }}>
+                  <Box className={classes.mapGrid}>
                     {group.maps.map(map => (
-                      <MapTile key={map.id} map={map} enabled={enabled[map.name] ?? true} onToggle={() => toggle(map.name)} />
+                      <PoolMapTile key={map.id} map={map} enabled={enabled[map.name] ?? true} onToggle={() => toggle(map.name)} />
                     ))}
-                  </div>
+                  </Box>
                 </Stack>
               );
             })}

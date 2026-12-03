@@ -45,8 +45,8 @@ const HistorySeriesCard = memo(({ series, onViewDetails }: { series: SeriesSumma
     >
       <EventRow label="Champion">
         {series.champion ? (
-          <Group gap={6} wrap="nowrap" style={{ minWidth: 0 }}>
-            <IconTrophyFilled size={14} color="#fab005" style={{ flexShrink: 0 }} />
+          <Group gap={6} wrap="nowrap" miw={0}>
+            <IconTrophyFilled size={14} color="var(--mantine-color-yellow-6)" style={{ flexShrink: 0 }} />
             <Text size="sm" fw={500} truncate>{series.champion.name}</Text>
           </Group>
         ) : '—'}
@@ -140,7 +140,7 @@ export function SeriesHistoryDashboard(): JSX.Element {
             placeholder="Search history..."
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.currentTarget.value)}
-            style={{ width: 300, maxWidth: '50vw' }}
+            w={300} maw="50vw"
           />
         ) : undefined}
       />

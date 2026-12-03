@@ -97,7 +97,7 @@ export function MatchHistoryDashboard(): JSX.Element {
             placeholder="Search history..."
             value={searchQuery}
             onChange={(event) => setSearchQuery(event.currentTarget.value)}
-            style={{ width: 300 }}
+            w={300}
           />
         ) : undefined}
       />

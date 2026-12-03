@@ -1,7 +1,7 @@
 import { useState, useEffect, useCallback, useMemo, memo } from 'react';
 import type { JSX, ReactNode } from 'react';
 import { useNavigate } from 'react-router';
-import { Card, Text, Button, Group, TextInput, Avatar, ThemeIcon } from '@mantine/core';
+import { Card, Text, Button, Group, TextInput, Avatar, ThemeIcon, Box } from '@mantine/core';
 import { IconTimeline, IconSearch } from '@tabler/icons-react';
 import { EmptyState } from '@/components/EmptyState';
 import { PageLayout } from '@/components/PageLayout';
@@ -15,6 +15,7 @@ import { formatShortDateTime } from '@/lib/format-date';
 import { transitionColor } from '@/lib/status-meta';
 import { SERIES_FALLBACK_COLOR, seriesIdentity, seriesProgress } from './series-shared';
 import type { SeriesSummary } from './series-shared';
+import eventCardClasses from '../shared/event-card.module.css';
 
 const NEXT_STATUS: Partial<Record<SeriesSummary['status'], { status: string; label: string; color: string; loading: string; done: string }>> = {
   created: { status: 'active', label: 'Activate', color: transitionColor('battle'), loading: 'Activating series...', done: 'Series activated!' },
@@ -29,15 +30,9 @@ const NEXT_STATUS: Partial<Record<SeriesSummary['status'], { status: string; lab
 export function seriesCover(imageUrl: string | null, dimmed?: boolean): string | null | ReactNode {
   if (!dimmed) return imageUrl;
   return (
-    <div
-      style={{
-        height: 140,
-        background: `linear-gradient(135deg, ${SERIES_FALLBACK_COLOR}cc, #4c1d95ee)`,
-        display: 'flex', alignItems: 'center', justifyContent: 'center',
-      }}
-    >
-      <IconTimeline size={56} color="rgba(255,255,255,0.85)" />
-    </div>
+    <Box className={eventCardClasses.gradientCover}>
+      <IconTimeline size={56} />
+    </Box>
   );
 }
 
@@ -219,7 +214,7 @@ export function SeriesDashboard(): JSX.Element {
                 placeholder="Search series..."
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.currentTarget.value)}
-                style={{ width: 'clamp(150px, 50vw, 300px)', flexShrink: 1 }}
+                w="clamp(150px, 50vw, 300px)" style={{ flexShrink: 1 }}
               />
             )}
             <Button size="md" onClick={goCreate} style={{ flexShrink: 0 }}>

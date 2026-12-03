@@ -31,6 +31,12 @@ interface GameData {
   maxPlayers: number;
   maxSignups?: number;
   supportsAllModes?: boolean;
+  /**
+   * Modes that custom games can play on any map (Overwatch: Elimination, Deathmatch, Workshop, ...). Each map gets an
+   * extra row `<map id>-<mode id>` per listed mode besides its own row; a map can replace the list with its own
+   * `customGameModes`. Ignored for `supportsAllModes` games and games whose maps list `supportedModes`.
+   */
+  customGameModes?: string[];
   mapCodesSupported?: boolean;
   scoringConfig?: PositionScoringConfig;
   assets: { iconUrl: string; coverUrl?: string };
@@ -55,6 +61,8 @@ interface MapData {
   thumbnailUrl?: string;
   tournament_enabled?: boolean;
   supportedModes?: string[];
+  /** Replaces the game's `customGameModes` for this map (`[]` = none). */
+  customGameModes?: string[];
 }
 
 interface StatData {
@@ -118,7 +126,9 @@ const convertMapTypeToModeId = (type: string): string => {
 
 type MapRow = typeof gameMaps.$inferInsert;
 
-function buildMapRows(gameId: string, maps: MapData[], supportsAllModes: boolean | undefined, modeIds: string[]): MapRow[] {
+export function buildMapRows(
+  gameId: string, maps: MapData[], supportsAllModes: boolean | undefined, modeIds: string[], customGameModes: string[] = [],
+): MapRow[] {
   const rows: MapRow[] = [];
   const row = (id: string, map: MapData, mode_id: string | null): MapRow => ({
     id, game_id: gameId, name: map.name, mode_id, image_url: fixImageUrl(map.thumbnailUrl),
@@ -133,7 +143,12 @@ function buildMapRows(gameId: string, maps: MapData[], supportsAllModes: boolean
       if (modeIds.length > 0) for (const modeId of modeIds) rows.push(row(`${map.id}-${modeId}`, map, modeId));
       else rows.push(row(map.id, map, null));
     } else {
-      rows.push(row(map.id, map, convertMapTypeToModeId(map.type)));
+      // The map's own row keeps the bare id, so match rows that stored it before custom-game modes existed resolve.
+      const ownMode = convertMapTypeToModeId(map.type);
+      rows.push(row(map.id, map, ownMode));
+      for (const modeId of map.customGameModes ?? customGameModes) {
+        if (modeId !== ownMode && modeIds.includes(modeId)) rows.push(row(`${map.id}-${modeId}`, map, modeId));
+      }
     }
   }
   return rows;
@@ -221,7 +236,7 @@ async function seedGame(db: Db, gameDir: string, dir: string): Promise<boolean> 
       modeIds = existingModes.map((m) => m.id);
     }
     if (maps && maps.length > 0) {
-      await tx.insert(gameMaps).values(buildMapRows(gameData.id, maps, gameData.supportsAllModes, modeIds));
+      await tx.insert(gameMaps).values(buildMapRows(gameData.id, maps, gameData.supportsAllModes, modeIds, gameData.customGameModes));
     }
     if (statsRaw) await seedStats(tx, gameData.id, statsRaw);
     await tx.insert(dataVersions)

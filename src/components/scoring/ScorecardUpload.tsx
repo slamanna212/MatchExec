@@ -1,6 +1,6 @@
-import { useState, useRef } from 'react';
+import { useState } from 'react';
 import type { JSX } from 'react';
-import { Button, Group, Text, Stack, SegmentedControl, Paper, Alert, Loader } from '@mantine/core';
+import { Button, Group, Text, Stack, SegmentedControl, Paper, Alert, Loader, Box, FileButton, Image } from '@mantine/core';
 import { IconUpload, IconPhoto, IconCheck, IconX } from '@tabler/icons-react';
 import { showSuccess, showError } from '@/lib/notifications';
 import { apiFetch } from '@/lib/api';
@@ -18,17 +18,11 @@ export function ScorecardUpload({ matchId, matchGameId, onUploadComplete, onUplo
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
   const [uploading, setUploading] = useState(false);
-  const fileInputRef = useRef<HTMLInputElement>(null);
 
   const handleFileSelect = (file: File) => {
     setSelectedFile(file);
     const url = URL.createObjectURL(file);
     setPreviewUrl(url);
-  };
-
-  const handleInputChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (file) handleFileSelect(file);
   };
 
   const handleDrop = (e: React.DragEvent) => {
@@ -64,7 +58,7 @@ export function ScorecardUpload({ matchId, matchGameId, onUploadComplete, onUplo
     <Stack gap="md">
       <Text fw={600}>Upload Scorecard</Text>
 
-      <div>
+      <Box>
         <Text size="sm" mb={6}>Team Side</Text>
         <SegmentedControl
           value={teamSide}
@@ -75,40 +69,27 @@ export function ScorecardUpload({ matchId, matchGameId, onUploadComplete, onUplo
           ]}
           color={teamSide === 'blue' ? 'blue' : 'red'}
         />
-      </div>
+      </Box>
 
       {/* Drop zone */}
+      <FileButton onChange={(file) => { if (file) handleFileSelect(file); }} accept="image/*">
+        {(fileButtonProps) => (
       <Paper
+        {...fileButtonProps}
         withBorder
         p="xl"
-        style={{
-          cursor: 'pointer',
-          borderStyle: 'dashed',
-          textAlign: 'center',
-          borderColor: selectedFile ? 'var(--mantine-color-green-5)' : undefined,
-        }}
+        ta="center"
+        style={{ cursor: 'pointer', borderStyle: 'dashed', borderColor: selectedFile ? 'var(--mantine-color-green-5)' : undefined }}
         onDrop={handleDrop}
         onDragOver={(e) => e.preventDefault()}
-        onClick={() => fileInputRef.current?.click()}
       >
-        <input
-          ref={fileInputRef}
-          type="file"
-          accept="image/*"
-          style={{ display: 'none' }}
-          onChange={handleInputChange}
-        />
 
         {selectedFile ? (
           <Stack align="center" gap="xs">
             <IconCheck size={32} color="var(--mantine-color-green-6)" />
             <Text size="sm" fw={500}>{selectedFile.name}</Text>
             {previewUrl && previewUrl.startsWith('blob:') && (
-              <img
-                src={previewUrl}
-                alt="Preview"
-                style={{ maxWidth: '100%', maxHeight: 200, borderRadius: 8, marginTop: 8 }}
-              />
+              <Image src={previewUrl} alt="Preview" maw="100%" mah={200} w="auto" radius="md" mt="xs" fit="contain" />
             )}
           </Stack>
         ) : (
@@ -119,6 +100,8 @@ export function ScorecardUpload({ matchId, matchGameId, onUploadComplete, onUplo
           </Stack>
         )}
       </Paper>
+        )}
+      </FileButton>
 
       {selectedFile && (
         <Alert color="blue" variant="light">

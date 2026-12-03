@@ -32,7 +32,7 @@ export function RemindersList({
     return (
       <Stack gap="md" align="center" py="md">
         {Array.from({ length: 3 }).map((_, i) => (
-          <Card key={i} shadow="sm" padding="md" radius="md" withBorder style={{ width: '100%', maxWidth: 400 }}>
+          <Card key={i} shadow="sm" padding="md" radius="md" withBorder w="100%" maw={400}>
             <Stack gap="xs">
               <Skeleton height={16} width="50%" />
               <Skeleton height={12} width="70%" />

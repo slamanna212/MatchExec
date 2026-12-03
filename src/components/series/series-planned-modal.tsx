@@ -1,9 +1,8 @@
 import { useMemo, useState } from 'react';
 import type { JSX } from 'react';
-import { Modal, Stack, Group, Button, TextInput, Select, NumberInput, Switch, Divider, Text, SegmentedControl } from '@mantine/core';
+import { Modal, Stack, Group, Button, TextInput, Select, NumberInput, Switch, Divider, Text, SegmentedControl, Box } from '@mantine/core';
 import { DateTimePicker } from '@mantine/dates';
 // Date picker styles load with the components that use them (not in the entry bundle)
-import '@mantine/dates/styles.css';
 import type { CreateSeriesPlannedEventInput, SeriesEventRole, SeriesSeedingRule, TournamentBracketFormat } from '@/shared/series-types';
 import { formatsForScoringType, localDateTimeToIso } from './series-create-event-modals';
 import type { CreateEventModalProps } from './series-create-event-modals';
@@ -94,7 +93,7 @@ function PlannedForm({ series, stages, defaultStageId, onClose, onCreated, onSub
         </Text>
         <TextInput label="Name" required value={form.name} onChange={(e) => set('name', e.currentTarget.value)} />
         <Group grow align="flex-start">
-          <div>
+          <Box>
             <Text size="sm" fw={500} mb={4}>Qualifiers come from</Text>
             <SegmentedControl
               fullWidth
@@ -108,7 +107,7 @@ function PlannedForm({ series, stages, defaultStageId, onClose, onCreated, onSub
               }}
               data={[{ value: 'stage', label: 'A stage', disabled: stages.length === 0 }, { value: 'season', label: 'The season' }]}
             />
-          </div>
+          </Box>
           {form.source === 'stage' && (
             <Select
               label="Source stage"

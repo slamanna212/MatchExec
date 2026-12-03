@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import type { JSX } from 'react';
-import { Modal, Image, ActionIcon, Tooltip } from '@mantine/core';
+import { Modal, Image, ActionIcon, Tooltip, Box } from '@mantine/core';
 import { IconZoomIn } from '@tabler/icons-react';
 
 interface SubmissionViewerProps {
@@ -11,16 +11,16 @@ export function SubmissionViewer({ screenshotUrl }: SubmissionViewerProps): JSX.
   const [zoomed, setZoomed] = useState(false);
 
   return (
-    <div style={{ position: 'relative', display: 'inline-block' }}>
+    <Box pos="relative" display="inline-block">
       <Image
         src={screenshotUrl}
         alt="Scorecard screenshot"
-        style={{ maxWidth: '100%', maxHeight: 400, borderRadius: 8, cursor: 'pointer' }}
+        maw="100%" mah={400} bdrs={8} style={{ cursor: 'pointer' }}
         onClick={() => setZoomed(true)}
       />
       <Tooltip label="Zoom">
         <ActionIcon
-          style={{ position: 'absolute', top: 8, right: 8 }}
+          pos="absolute" top={8} right={8}
           variant="filled"
           onClick={() => setZoomed(true)}
         >
@@ -34,8 +34,8 @@ export function SubmissionViewer({ screenshotUrl }: SubmissionViewerProps): JSX.
         size="xl"
         title="Scorecard Screenshot"
       >
-        <Image src={screenshotUrl} alt="Scorecard screenshot" style={{ width: '100%' }} />
+        <Image src={screenshotUrl} alt="Scorecard screenshot" w="100%" />
       </Modal>
-    </div>
+    </Box>
   );
 }

@@ -206,7 +206,7 @@ export function TournamentDashboard(): JSX.Element {
                 placeholder="Search tournaments..."
                 value={searchQuery}
                 onChange={(event) => setSearchQuery(event.currentTarget.value)}
-                style={{ width: 'clamp(150px, 50vw, 300px)', flexShrink: 1 }}
+                w="clamp(150px, 50vw, 300px)" style={{ flexShrink: 1 }}
               />
             )}
             <Button size="md" onClick={handleCreateTournament} style={{ flexShrink: 0 }}>

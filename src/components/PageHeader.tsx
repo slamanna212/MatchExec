@@ -1,4 +1,4 @@
-import { Group, ThemeIcon, Title, Text, Breadcrumbs, Anchor, ActionIcon, Tooltip } from '@mantine/core';
+import { Group, ThemeIcon, Title, Text, Breadcrumbs, Anchor, ActionIcon, Tooltip, Box } from '@mantine/core';
 import { IconInfoCircle } from '@tabler/icons-react';
 import { Link } from 'react-router';
 import type React from 'react';
@@ -55,7 +55,7 @@ export function PageHeader({ icon: Icon, title, subtitle, action, breadcrumbs, d
   const repeatsLastCrumb = !!breadcrumbs?.length && breadcrumbs[breadcrumbs.length - 1].title === title;
 
   return (
-    <div style={{ marginBottom: 'var(--mantine-spacing-xl)' }}>
+    <Box mb="var(--mantine-spacing-xl)">
       {breadcrumbs && breadcrumbs.length > 0 && (
         <>
           {/* Desktop: full trail */}
@@ -80,7 +80,7 @@ export function PageHeader({ icon: Icon, title, subtitle, action, breadcrumbs, d
               size="sm"
               mb="xs"
               hiddenFrom="sm"
-              style={{ display: 'block' }}
+              display="block"
             >
               ← {parentCrumb.title}
             </Anchor>
@@ -93,7 +93,7 @@ export function PageHeader({ icon: Icon, title, subtitle, action, breadcrumbs, d
           <ThemeIcon size={44} radius="md" variant="light" color="violet">
             <Icon size={24} />
           </ThemeIcon>
-          <div>
+          <Box>
             <Group gap={6} align="center" wrap="nowrap">
               <Title order={2} size="h3">{title}</Title>
               {docLink && <DocLink href={docLink} />}
@@ -101,10 +101,10 @@ export function PageHeader({ icon: Icon, title, subtitle, action, breadcrumbs, d
             {subtitle && (
               <Text size="sm" c="dimmed" mt={2}>{subtitle}</Text>
             )}
-          </div>
+          </Box>
         </Group>
         {action}
       </Group>
-    </div>
+    </Box>
   );
 }

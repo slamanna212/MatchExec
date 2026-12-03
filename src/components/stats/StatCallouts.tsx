@@ -1,5 +1,5 @@
 import type { JSX } from 'react';
-import { SimpleGrid, Card, Text, Group } from '@mantine/core';
+import { SimpleGrid, Card, Text, Group, Box } from '@mantine/core';
 import type { GameStatDefinition } from '@/shared/types';
 
 export interface PlayerStatEntry {
@@ -10,9 +10,9 @@ export interface PlayerStatEntry {
 }
 
 const TEAM_COLORS: Record<string, string> = {
-  blue: '#339af0',
-  red: '#ff6b6b',
-  reserve: '#868e96',
+  blue: 'var(--mantine-color-blue-5)',
+  red: 'var(--mantine-color-red-5)',
+  reserve: 'var(--mantine-color-gray-6)',
 };
 
 function formatStatValue(value: number, format?: string): string {
@@ -45,13 +45,13 @@ export function StatCallouts({ players, statDefs }: Props): JSX.Element | null {
   return (
     <SimpleGrid cols={{ base: 2, sm: 3, md: callouts.length }}>
       {callouts.map(({ def, player, value }) => (
-        <Card key={def.id} padding="md" radius="md" style={{ boxShadow: '0 0 20px rgba(124, 58, 237, 0.3)', border: 'none' }}>
+        <Card key={def.id} padding="md" radius="md" bd="none" style={{ boxShadow: '0 0 20px color-mix(in srgb, var(--mantine-color-violet-6) 30%, transparent)' }}>
           <Text size="xs" c="dimmed" tt="uppercase" fw={600} mb={4}>Most {def.display_name}</Text>
-          <Text fw={700} size="xl" style={{ color: TEAM_COLORS[player!.team] ?? '#868e96' }}>
+          <Text fw={700} size="xl" c={TEAM_COLORS[player!.team] ?? 'gray.6'}>
             {formatStatValue(value, def.format)}
           </Text>
           <Group gap={4} mt={4}>
-            <div style={{ width: 8, height: 8, borderRadius: '50%', backgroundColor: TEAM_COLORS[player!.team] ?? '#868e96', flexShrink: 0 }} />
+            <Box w={8} h={8} bdrs="50%" bg={TEAM_COLORS[player!.team] ?? 'gray.6'} style={{ flexShrink: 0 }} />
             <Text size="sm" fw={500}>{player!.username}</Text>
           </Group>
         </Card>

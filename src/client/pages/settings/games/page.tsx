@@ -1,4 +1,4 @@
-import { Text, Stack, Skeleton, Progress, SimpleGrid } from '@mantine/core';
+import { Text, Stack, Skeleton, Progress, SimpleGrid, Box, Paper, Image, Group, useMantineTheme } from '@mantine/core';
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router';
 import { IconDeviceGamepad2 } from '@tabler/icons-react';
@@ -6,6 +6,8 @@ import { logger } from '@/lib/logger/client';
 import { PageLayout } from '@/components/PageLayout';
 import { PageHeader } from '@/components/PageHeader';
 import { apiGet } from '@/lib/api';
+import { accentCardClass, accentCardStyle } from '@/components/shared/accent-card';
+import { withoutModeVariants } from '@/lib/utils/map-utils';
 
 interface Game {
   id: string;
@@ -19,12 +21,14 @@ interface Game {
 }
 
 interface MapPoolRow {
+  id: string;
+  name: string;
+  modeId?: string | null;
   tournament_enabled?: boolean;
 }
 
-const FALLBACK_COLOR = '#95a5a6';
-
 export default function GamesSettingsPage() {
+  const theme = useMantineTheme();
   const [games, setGames] = useState<Game[]>([]);
   const [pools, setPools] = useState<Record<string, { pool: number; total: number }>>({});
   const [loading, setLoading] = useState(true);
@@ -38,7 +42,7 @@ export default function GamesSettingsPage() {
 
         const entries = await Promise.all(data.map(async (game) => {
           try {
-            const maps = await apiGet<MapPoolRow[]>(`/api/games/${game.id}/maps`);
+            const maps = withoutModeVariants(await apiGet<MapPoolRow[]>(`/api/games/${game.id}/maps`));
             return [game.id, { pool: maps.filter(m => m.tournament_enabled !== false).length, total: maps.length }] as const;
           } catch {
             return [game.id, { pool: game.mapCount, total: game.mapCount }] as const;
@@ -68,53 +72,38 @@ export default function GamesSettingsPage() {
           {loading
             ? Array.from({ length: 6 }).map((_, i) => <Skeleton key={i} height={135} radius="md" />)
             : games.map((game) => {
-              const color = game.color || FALLBACK_COLOR;
               const p = pools[game.id];
               const total = p?.total ?? game.mapCount;
               const pool = p?.pool ?? total;
               const pct = total > 0 ? Math.round((pool / total) * 100) : 0;
               return (
-                <Link
+                <Paper
                   key={game.id}
+                  component={Link}
                   to={`/settings/games/${game.id}`}
-                  style={{
-                    display: 'flex',
-                    borderRadius: 8,
-                    overflow: 'hidden',
-                    textDecoration: 'none',
-                    color: 'inherit',
-                    background: 'var(--mantine-color-dark-6)',
-                    border: `1px solid ${color}40`,
-                    transition: 'all 0.25s ease',
-                  }}
-                  onMouseEnter={(e) => {
-                    e.currentTarget.style.transform = 'translateY(-3px)';
-                    e.currentTarget.style.boxShadow = `0 4px 14px ${color}33`;
-                    e.currentTarget.style.borderColor = `${color}88`;
-                  }}
-                  onMouseLeave={(e) => {
-                    e.currentTarget.style.transform = 'translateY(0)';
-                    e.currentTarget.style.boxShadow = '';
-                    e.currentTarget.style.borderColor = `${color}40`;
-                  }}
+                  withBorder
+                  radius="md"
+                  display="flex"
+                  className={accentCardClass}
+                  style={{ ...accentCardStyle(game.color, theme), overflow: 'hidden' }}
                 >
                   {game.coverUrl ? (
-                    <img src={game.coverUrl} alt="" loading="lazy" style={{ width: 90, height: 135, objectFit: 'cover', flexShrink: 0 }} />
+                    <Image src={game.coverUrl} alt="" loading="lazy" w={90} h={135} fit="cover" style={{ flexShrink: 0 }} />
                   ) : (
-                    <div style={{ width: 90, height: 135, flexShrink: 0, background: 'var(--mantine-color-dark-5)' }} />
+                    <Box w={90} h={135} bg="dark.5" style={{ flexShrink: 0 }} />
                   )}
-                  <Stack gap={6} p="sm" style={{ flex: 1, minWidth: 0 }}>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-                      {game.iconUrl && <img src={game.iconUrl} alt="" style={{ width: 28, height: 28, objectFit: 'contain', flexShrink: 0 }} />}
+                  <Stack gap={6} p="sm" flex={1} miw={0}>
+                    <Group gap={10} wrap="nowrap">
+                      {game.iconUrl && <Image src={game.iconUrl} alt="" w={28} h={28} fit="contain" style={{ flexShrink: 0 }} />}
                       <Text fw={600} size="sm" lh={1.25}>{game.name}</Text>
-                    </div>
+                    </Group>
                     <Text size="xs" c="dimmed">{game.genre} · {game.developer}</Text>
                     <Stack gap={6} mt="auto">
-                      <Progress value={pct} size={4} color={color} />
+                      <Progress value={pct} size={4} color={game.color || 'gray.6'} />
                       <Text size="xs" c="dimmed">{pool} of {total} maps in pool</Text>
                     </Stack>
                   </Stack>
-                </Link>
+                </Paper>
               );
             })}
         </SimpleGrid>

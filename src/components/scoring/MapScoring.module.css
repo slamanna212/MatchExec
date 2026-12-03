@@ -5,110 +5,136 @@
 
 /* ── Detail panel ────────────────────────────────────── */
 .detailPanel {
-  padding: 20px;
+  padding: rem(20px);
+
+  @mixin smaller-than $mantine-breakpoint-sm {
+    padding: rem(14px);
+  }
 }
 
-/* Map hero image at top of detail panel */
+/* Map hero image at top of detail panel (always dark under the overlay) */
 .mapHero {
   position: relative;
-  height: 160px;
-  border-radius: 10px;
+  height: rem(160px);
+  border-radius: var(--mantine-radius-md);
   overflow: hidden;
-  background: var(--mantine-color-dark-6);
-  margin-bottom: 20px;
+  background-color: var(--mantine-color-dark-6);
+  margin-bottom: rem(20px);
   background-size: cover;
   background-position: center;
+
+  @mixin smaller-than $mantine-breakpoint-sm {
+    height: rem(120px);
+    margin-bottom: rem(14px);
+  }
 }
 
 .mapHeroOverlay {
   position: absolute;
   inset: 0;
-  background: linear-gradient(to top, rgba(10, 5, 30, 0.95) 0%, rgba(10, 5, 30, 0.4) 45%, rgba(109, 40, 217, 0.12) 100%);
   display: flex;
   flex-direction: column;
   justify-content: flex-end;
-  padding: 14px 16px;
+  padding: rem(14px) rem(16px);
+  background: linear-gradient(to top, alpha(var(--mantine-color-midnight-9), 0.95) 0%, alpha(var(--mantine-color-midnight-9), 0.4) 45%, alpha(var(--mantine-color-violet-7), 0.12) 100%);
 }
 
 .mapHeroRound {
-  font-size: 11px;
+  font-size: rem(11px);
   font-weight: 700;
   text-transform: uppercase;
   letter-spacing: 0.1em;
-  color: rgba(255, 255, 255, 0.65);
-  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.9);
-  margin-bottom: 2px;
+  color: alpha(var(--mantine-color-white), 0.65);
+  text-shadow: 0 rem(1px) rem(2px) alpha(var(--mantine-color-black), 0.9);
+  margin-bottom: rem(2px);
 }
 
 .mapHeroTitle {
-  font-size: 20px;
+  font-size: rem(20px);
   font-weight: 700;
-  color: #fff;
-  text-shadow: 0 1px 4px rgba(0, 0, 0, 0.95);
+  color: var(--mantine-color-white);
+  text-shadow: 0 rem(1px) rem(4px) alpha(var(--mantine-color-black), 0.95);
   line-height: 1.2;
 }
 
 /* ── Team win cards ──────────────────────────────────── */
-/* N-team aware: each card gets its accent color via the --team-accent custom
-   property (set inline per team), rather than fixed blue/red variant classes. */
+/* N-team aware: each card gets its accent via --team-accent (set per team). */
 .winnerGrid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
-  gap: 14px;
-  margin-top: 4px;
+  grid-template-columns: repeat(auto-fit, minmax(rem(140px), 1fr));
+  gap: rem(14px);
+  margin-top: rem(4px);
+
+  @mixin smaller-than $mantine-breakpoint-sm {
+    grid-template-columns: 1fr;
+    gap: rem(10px);
+  }
 }
 
 .teamCard {
   --team-accent: var(--mantine-color-gray-5);
-  padding: 24px 16px;
-  border-radius: 10px;
+  width: 100%;
+  padding: rem(24px) rem(16px);
+  border-radius: var(--mantine-radius-md);
   cursor: pointer;
   text-align: center;
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 10px;
-  border: 2px solid color-mix(in srgb, var(--team-accent) 25%, transparent);
-  background: color-mix(in srgb, var(--team-accent) 10%, transparent);
+  gap: rem(10px);
+  border: rem(2px) solid alpha(var(--team-accent), 0.25);
+  background: alpha(var(--team-accent), 0.1);
   transition: transform 0.15s ease, box-shadow 0.15s ease, background 0.15s ease, border-color 0.15s ease;
-  font-family: inherit;
-  width: 100%;
-}
 
-.teamCard:hover:not(:disabled) {
-  background: color-mix(in srgb, var(--team-accent) 22%, transparent);
-  border-color: color-mix(in srgb, var(--team-accent) 75%, transparent);
-  transform: translateY(-3px) scale(1.02);
-  box-shadow: 0 8px 28px color-mix(in srgb, var(--team-accent) 35%, transparent);
-}
+  &:hover:not(:disabled) {
+    background: alpha(var(--team-accent), 0.22);
+    border-color: alpha(var(--team-accent), 0.75);
+    transform: translateY(rem(-3px)) scale(1.02);
+    box-shadow: 0 rem(8px) rem(28px) alpha(var(--team-accent), 0.35);
+  }
 
-.teamCard:disabled {
-  opacity: 0.5;
-  cursor: not-allowed;
-  transform: none !important;
+  &:disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
+    transform: none;
+  }
+
+  /* Picked, waiting for confirmation */
+  &[data-pending] {
+    outline: rem(3px) solid var(--team-accent);
+    outline-offset: rem(2px);
+    filter: brightness(1.15);
+  }
+
+  @mixin smaller-than $mantine-breakpoint-sm {
+    padding: rem(18px) rem(14px);
+    flex-direction: row;
+    justify-content: center;
+    gap: rem(12px);
+  }
 }
 
 .teamCardIcon {
-  width: 36px;
-  height: 36px;
+  width: rem(36px);
+  height: rem(36px);
   border-radius: 50%;
   display: flex;
   align-items: center;
   justify-content: center;
   flex-shrink: 0;
-  background: color-mix(in srgb, var(--team-accent) 20%, transparent);
+  background: alpha(var(--team-accent), 0.2);
   color: var(--team-accent);
 }
 
 .teamCardName {
-  font-size: 17px;
+  font-size: rem(17px);
   font-weight: 700;
   color: var(--mantine-color-text);
   line-height: 1.2;
 }
 
 .teamCardLabel {
-  font-size: 11px;
+  font-size: rem(11px);
   font-weight: 600;
   text-transform: uppercase;
   letter-spacing: 0.1em;
@@ -119,61 +145,42 @@
 .ffaGrid {
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: rem(8px);
 }
 
 .ffaCard {
-  padding: 14px 18px;
-  border-radius: 8px;
+  width: 100%;
+  padding: rem(14px) rem(18px);
+  border-radius: var(--mantine-radius-md);
   cursor: pointer;
   display: flex;
   align-items: center;
-  gap: 12px;
-  border: 2px solid rgba(148, 100, 232, 0.2);
-  background: rgba(148, 100, 232, 0.07);
-  transition: background 0.15s, border-color 0.15s, transform 0.15s;
-  font-family: inherit;
-  width: 100%;
+  gap: rem(12px);
   text-align: left;
-}
+  border: rem(2px) solid alpha(var(--mantine-color-violet-5), 0.2);
+  background: alpha(var(--mantine-color-violet-5), 0.07);
+  transition: background 0.15s, border-color 0.15s, transform 0.15s;
 
-.ffaCard:hover:not(:disabled) {
-  background: rgba(148, 100, 232, 0.15);
-  border-color: rgba(148, 100, 232, 0.5);
-  transform: translateX(3px);
-}
+  &:hover:not(:disabled) {
+    background: alpha(var(--mantine-color-violet-5), 0.15);
+    border-color: alpha(var(--mantine-color-violet-5), 0.5);
+    transform: translateX(rem(3px));
+  }
 
-.ffaCard:disabled {
-  opacity: 0.5;
-  cursor: not-allowed;
+  &:disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
+  }
+
+  &[data-pending] {
+    outline: rem(3px) solid var(--mantine-color-violet-4);
+    outline-offset: rem(2px);
+    filter: brightness(1.15);
+  }
 }
 
 .ffaCardName {
-  font-size: 15px;
+  font-size: rem(15px);
   font-weight: 600;
   color: var(--mantine-color-text);
-}
-
-/* ── Responsive ──────────────────────────────────────── */
-@media (max-width: 768px) {
-  .detailPanel {
-    padding: 14px;
-  }
-
-  .mapHero {
-    height: 120px;
-    margin-bottom: 14px;
-  }
-
-  .winnerGrid {
-    grid-template-columns: 1fr;
-    gap: 10px;
-  }
-
-  .teamCard {
-    padding: 18px 14px;
-    flex-direction: row;
-    justify-content: center;
-    gap: 12px;
-  }
 }

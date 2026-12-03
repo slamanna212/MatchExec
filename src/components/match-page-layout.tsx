@@ -1,5 +1,5 @@
 import type { JSX } from 'react';
-import { Grid, Breadcrumbs, Anchor, Text } from '@mantine/core';
+import { Grid, Breadcrumbs, Anchor, Text, Container } from '@mantine/core';
 import { Link } from 'react-router';
 import { MatchInfoPanel } from './match-details/MatchInfoPanel';
 import { MatchContentPanel } from './match-details/MatchContentPanel';
@@ -60,10 +60,10 @@ export function MatchPageLayout({
   const parentHref = isHistory ? '/matches/history' : '/matches';
 
   return (
-    <div className="container mx-auto py-6 pl-2 pr-2">
+    <Container size="xl" py="lg" px="xs">
       {showBreadcrumbs && (
         <>
-          <Breadcrumbs mb="xs" visibleFrom="sm" style={{ marginLeft: '0.5rem' }}>
+          <Breadcrumbs mb="xs" visibleFrom="sm" ml="0.5rem">
             <Anchor size="sm" c="dimmed" component={Link} to={parentHref}>{parentSection}</Anchor>
             <Text size="sm">{match.name}</Text>
           </Breadcrumbs>
@@ -73,7 +73,7 @@ export function MatchPageLayout({
             size="sm"
             c="dimmed"
             hiddenFrom="sm"
-            style={{ display: 'block', marginBottom: '0.5rem', marginLeft: '0.5rem' }}
+            display="block" mb="0.5rem" ml="0.5rem"
           >
             ← {parentSection}
           </Anchor>
@@ -119,6 +119,6 @@ export function MatchPageLayout({
           />
         </Grid.Col>
       </Grid>
-    </div>
+    </Container>
   );
 }

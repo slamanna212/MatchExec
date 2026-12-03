@@ -5,23 +5,31 @@
   transition: transform 0.25s ease, box-shadow 0.25s ease;
   /* Dark: the grey card surface (dark-6), not the page body colour, so cards stand out from the background. */
   background-color: light-dark(var(--mantine-color-white), var(--mantine-color-dark-6));
-  border-color: light-dark(var(--mantine-color-gray-3), var(--event-card-border, var(--mantine-color-dark-4)));
+  border-color: light-dark(var(--mantine-color-gray-3), var(--mantine-color-dark-4));
 }
 
-/* Active cards lift and glow in the game's accent colour. */
-.active:hover {
-  transform: translateY(-3px);
-  box-shadow: 0 12px 32px var(--event-card-glow, rgba(0, 0, 0, 0.25));
+/* Active cards: border tint (dark) and hover glow in the game's accent colour (--event-card-accent). */
+.active {
+  @mixin dark {
+    border-color: alpha(var(--event-card-accent), 0.2);
+  }
+
+  @mixin hover {
+    transform: translateY(rem(-3px));
+    box-shadow: 0 rem(12px) rem(32px) alpha(var(--event-card-accent), 0.27);
+  }
 }
 
 /* History cards get a quieter lift. */
-.history:hover {
-  transform: translateY(-2px);
-  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.15);
+.history {
+  @mixin hover {
+    transform: translateY(rem(-2px));
+    box-shadow: var(--mantine-shadow-md);
+  }
 }
 
 .cover {
-  height: 140px;
+  height: rem(140px);
   overflow: hidden;
 }
 
@@ -49,4 +57,14 @@
   .active:hover .coverImage {
     transform: none;
   }
+}
+
+/* Series without events: violet gradient cover with the timeline icon. */
+.gradientCover {
+  height: rem(140px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: alpha(var(--mantine-color-white), 0.85);
+  background: linear-gradient(135deg, alpha(var(--mantine-color-violet-6), 0.8), alpha(var(--mantine-color-midnight-6), 0.93));
 }

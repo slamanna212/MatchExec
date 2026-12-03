@@ -1,18 +1,7 @@
 import { useState } from 'react';
 import type { JSX } from 'react';
 import { useNavigate } from 'react-router';
-import { 
-  Stack,
-  Group,
-  Text,
-  Button,
-  Card,
-  Badge,
-  SegmentedControl,
-  Grid,
-  Select,
-  Divider
-} from '@mantine/core';
+import { Stack, Group, Text, Button, Card, Badge, SegmentedControl, Grid, Select, Divider, Box, Flex } from '@mantine/core';
 import { IconTrophy } from '@tabler/icons-react';
 import type { BracketAssignment, BracketMatch } from '@/shared/types';
 import { statusColor, statusLabel } from '@/lib/status-meta';
@@ -157,17 +146,9 @@ export function TournamentBracket({
       withBorder
       p="md"
       onClick={() => navigate(`/matches/${  match.id}`)}
-      style={{
-        height: '100%',
-        minHeight: '120px',
-        display: 'flex',
-        flexDirection: 'column',
-        cursor: 'pointer',
-        contentVisibility: 'auto',
-        containIntrinsicSize: '0 120px',
-      }}
+      h="100%" mih="120px" display="flex" style={{ flexDirection: 'column', cursor: 'pointer', contentVisibility: 'auto', containIntrinsicSize: '0 120px' }}
     >
-      <Stack gap="sm" style={{ flex: 1 }}>
+      <Stack gap="sm" flex={1}>
         <Group justify="flex-start" align="center">
           <Badge
             size="sm"
@@ -178,7 +159,7 @@ export function TournamentBracket({
           </Badge>
         </Group>
 
-        <Stack gap="xs" style={{ flex: 1 }}>
+        <Stack gap="xs" flex={1}>
           {renderTeamRow(match, 1)}
 
           <Text size="xs" c="dimmed" fw={500} ta="center">vs</Text>
@@ -193,7 +174,7 @@ export function TournamentBracket({
   const renderRounds = (side: string, rounds: Array<[number, BracketMatch[]]>) => (
     rounds.length > 0 ? (
       rounds.map(([round, roundMatches]) => (
-        <div key={`${side}-${round}`}>
+        <Box key={`${side}-${round}`}>
           <Text size="md" fw={500} mb="sm">Round {round}</Text>
           <Grid mb="lg">
             {roundMatches.map((match) => (
@@ -202,7 +183,7 @@ export function TournamentBracket({
               </Grid.Col>
             ))}
           </Grid>
-        </div>
+        </Box>
       ))
     ) : (
       <Text c="dimmed" fs="italic">No matches generated yet</Text>
@@ -217,29 +198,29 @@ export function TournamentBracket({
     return (
       <Stack gap="xl">
         {/* Winner's Bracket */}
-        <div>
+        <Box>
           <Group mb="md">
             <IconTrophy size="1.2rem" />
             <Text size="lg" fw={600}>Winners Bracket</Text>
           </Group>
           
           {renderRounds('winners', winnersRounds)}
-        </div>
+        </Box>
 
         {/* Loser's Bracket (Double Elimination only) */}
         {format === 'double-elimination' && (
-          <div>
+          <Box>
             <Group mb="md">
               <Text size="lg" fw={600}>Losers Bracket</Text>
             </Group>
             
             {renderRounds('losers', losersRounds)}
-          </div>
+          </Box>
         )}
 
         {/* Finals */}
         {finalMatches.length > 0 && (
-          <div>
+          <Box>
             <Group mb="md">
               <IconTrophy size="1.2rem" color="gold" />
               <Text size="lg" fw={600}>Finals</Text>
@@ -252,7 +233,7 @@ export function TournamentBracket({
                 </Grid.Col>
               ))}
             </Grid>
-          </div>
+          </Box>
         )}
       </Stack>
     );
@@ -279,138 +260,88 @@ export function TournamentBracket({
       <Stack gap="xl">
         {/* Winner's Bracket Tree */}
         {winnersRounds.length > 0 && (
-          <div>
+          <Box>
             <Group mb="md">
               <IconTrophy size="1.2rem" />
               <Text size="lg" fw={600}>Winners Bracket</Text>
             </Group>
 
-            <div style={{
-              display: 'flex',
-              gap: '2rem',
-              overflowX: 'auto',
-              paddingBottom: '1rem',
-              position: 'relative'
-            }}>
+            <Flex pb="1rem" pos="relative" gap="2rem" style={{ overflowX: 'auto' }}>
               {winnersRounds.map(([round, roundMatches], roundIndex) => (
-                <div key={`winners-${round}`} style={{
-                  minWidth: '250px',
-                  display: 'flex',
-                  flexDirection: 'column',
-                  gap: '1rem',
-                  position: 'relative'
-                }}>
+                <Flex key={`winners-${round}`} miw="250px" pos="relative" direction="column" gap="1rem">
                   <Text size="sm" fw={600} ta="center" mb="xs">
                     Round {round}
                   </Text>
-                  <Stack gap="md" style={{ position: 'relative' }}>
+                  <Stack gap="md" pos="relative">
                     {roundMatches.map((match) => (
-                      <div key={match.id} style={{ position: 'relative' }}>
+                      <Box key={match.id} pos="relative">
                         {renderMatchCard(match)}
                         {/* Connector line to next round */}
                         {roundIndex < winnersRounds.length - 1 && (
-                          <div style={{
-                            position: 'absolute',
-                            left: '100%',
-                            top: '50%',
-                            width: '2rem',
-                            height: '2px',
-                            backgroundColor: 'var(--mantine-color-gray-4)',
-                            zIndex: 1
-                          }} />
+                          <Box pos="absolute" left="100%" top="50%" w="2rem" h="2px" bg="gray.4" style={{ zIndex: 1 }} />
                         )}
-                      </div>
+                      </Box>
                     ))}
                   </Stack>
-                </div>
+                </Flex>
               ))}
-            </div>
-          </div>
+            </Flex>
+          </Box>
         )}
 
         {/* Loser's Bracket Tree (Double Elimination only) */}
         {format === 'double-elimination' && losersRounds.length > 0 && (
-          <div>
+          <Box>
             <Divider />
             <Group mb="md">
               <Text size="lg" fw={600}>Losers Bracket</Text>
             </Group>
 
-            <div style={{
-              display: 'flex',
-              gap: '2rem',
-              overflowX: 'auto',
-              paddingBottom: '1rem',
-              position: 'relative'
-            }}>
+            <Flex pb="1rem" pos="relative" gap="2rem" style={{ overflowX: 'auto' }}>
               {losersRounds.map(([round, roundMatches], roundIndex) => (
-                <div key={`losers-${round}`} style={{
-                  minWidth: '250px',
-                  display: 'flex',
-                  flexDirection: 'column',
-                  gap: '1rem',
-                  position: 'relative'
-                }}>
+                <Flex key={`losers-${round}`} miw="250px" pos="relative" direction="column" gap="1rem">
                   <Text size="sm" fw={600} ta="center" mb="xs">
                     Round {round}
                   </Text>
-                  <Stack gap="md" style={{ position: 'relative' }}>
+                  <Stack gap="md" pos="relative">
                     {roundMatches.map((match) => (
-                      <div key={match.id} style={{ position: 'relative' }}>
+                      <Box key={match.id} pos="relative">
                         {renderMatchCard(match)}
                         {/* Connector line to next round */}
                         {roundIndex < losersRounds.length - 1 && (
-                          <div style={{
-                            position: 'absolute',
-                            left: '100%',
-                            top: '50%',
-                            width: '2rem',
-                            height: '2px',
-                            backgroundColor: 'var(--mantine-color-gray-4)',
-                            zIndex: 1
-                          }} />
+                          <Box pos="absolute" left="100%" top="50%" w="2rem" h="2px" bg="gray.4" style={{ zIndex: 1 }} />
                         )}
-                      </div>
+                      </Box>
                     ))}
                   </Stack>
-                </div>
+                </Flex>
               ))}
-            </div>
-          </div>
+            </Flex>
+          </Box>
         )}
 
         {/* Finals */}
         {finalMatches.length > 0 && (
-          <div>
+          <Box>
             <Divider />
             <Group mb="md">
               <IconTrophy size="1.2rem" color="gold" />
               <Text size="lg" fw={600}>Finals</Text>
             </Group>
 
-            <div style={{
-              display: 'flex',
-              gap: '2rem',
-              justifyContent: 'center',
-              paddingBottom: '1rem'
-            }}>
+            <Flex pb="1rem" gap="2rem" justify="center">
               {finalMatches.map(([round, roundMatches]) => (
-                <div key={`final-${round}`} style={{
-                  minWidth: '250px',
-                  display: 'flex',
-                  flexDirection: 'column',
-                  gap: '1rem'
-                }}>
+                <Flex key={`final-${round}`} miw="250px" direction="column" gap="1rem">
                   <Text size="sm" fw={600} ta="center" mb="xs">
                     {roundMatches.length > 1 ? `Finals Round ${round}` : 'Grand Finals'}
                   </Text>
                   <Stack gap="md">
                     {roundMatches.map((match) => renderMatchCard(match))}
                   </Stack>
-                </div>
+                </Flex>
               ))}
-            </div>
-          </div>
+            </Flex>
+          </Box>
         )}
       </Stack>
     );
@@ -425,7 +356,7 @@ export function TournamentBracket({
         key={position}
         withBorder
         p="md"
-        style={{ minHeight: '100px', cursor: 'pointer' }}
+        mih="100px" style={{ cursor: 'pointer' }}
         onDragOver={handleDragOver}
         onDrop={(e) => handleDrop(e, position)}
       >
@@ -514,7 +445,7 @@ export function TournamentBracket({
         <Divider />
         
         {/* Bracket slots */}
-        <div>
+        <Box>
           <Group justify="space-between" mb="md">
             <Text size="lg" fw={600}>First Round Bracket</Text>
             <Badge variant="light">
@@ -529,7 +460,7 @@ export function TournamentBracket({
               </Grid.Col>
             ))}
           </Grid>
-        </div>
+        </Box>
 
         <Group justify="flex-end">
           <Button

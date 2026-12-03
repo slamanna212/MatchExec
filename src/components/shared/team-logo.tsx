@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import type { JSX } from 'react';
-import { Avatar, Button, FileButton, Group } from '@mantine/core';
+import { Avatar, Button, FileButton, Group, Box, Image } from '@mantine/core';
 import { IconTrash, IconUpload } from '@tabler/icons-react';
 import { logger } from '@/lib/logger/client';
 import { uploadImage } from '@/hooks/useImageUpload';
@@ -19,18 +19,18 @@ export function TeamMark({ logoUrl, color, size = 24 }: TeamMarkProps): JSX.Elem
   useEffect(() => setFailed(false), [logoUrl]);
 
   if (!logoUrl || failed) {
-    return <span aria-hidden style={{ width: 10, height: 10, borderRadius: '50%', flexShrink: 0, backgroundColor: color }} />;
+    return <Box component="span" aria-hidden w={10} h={10} bdrs="50%" bg={color} style={{ flexShrink: 0 }} />;
   }
   return (
-    <img
+    <Image
       src={logoUrl}
       alt=""
-      width={size}
-      height={size}
+      w={size}
+      h={size}
+      fit="contain"
+      bdrs={Math.round(size / 4)}
       onError={() => setFailed(true)}
-      style={{
-        width: size, height: size, borderRadius: Math.round(size / 4), flexShrink: 0, objectFit: 'contain',
-      }}
+      style={{ flexShrink: 0 }}
     />
   );
 }

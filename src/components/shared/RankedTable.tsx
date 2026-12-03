@@ -1,5 +1,5 @@
 import type { JSX, ReactNode } from 'react';
-import { Avatar, Card, Text } from '@mantine/core';
+import { Avatar, Card, Text, Box, useMantineTheme } from '@mantine/core';
 import { SectionLabel } from '../SectionLabel';
 import classes from './ranked-table.module.css';
 
@@ -24,14 +24,15 @@ interface RankedTableProps<T> {
   minWidth?: number;
 }
 
+/** Medal colours for first and second (theme colour keys); bronze has no palette shade, see theme.other. */
 const RANK_COLORS: Record<number, string> = {
-  1: '#fab005',
-  2: '#adb5bd',
-  3: '#cd7f32',
+  1: 'yellow.6',
+  2: 'gray.5',
 };
 
 function RankAvatar({ rank }: { rank: number }): JSX.Element {
-  const medal = RANK_COLORS[rank];
+  const theme = useMantineTheme();
+  const medal = rank === 3 ? theme.other.bronze : RANK_COLORS[rank];
   return medal ? (
     <Avatar size={32} radius="xl" variant="filled" color={medal}>
       <Text size="sm" fw={700} c="white">{rank}</Text>
@@ -63,37 +64,37 @@ export function RankedTable<T>({
 
   return (
     <Card withBorder radius="md" padding={0}>
-      <div className={classes.scroller}>
-        <div style={{ minWidth }}>
-          <div className={`${classes.row} ${classes.header}`} style={{ gridTemplateColumns: template }}>
+      <Box className={classes.scroller}>
+        <Box style={{ minWidth }}>
+          <Box className={`${classes.row} ${classes.header}`} style={{ gridTemplateColumns: template }}>
             <SectionLabel>Rank</SectionLabel>
             <SectionLabel>{primaryHeader}</SectionLabel>
             {columns.map(c => (
-              <div key={c.key} style={{ justifySelf: justify(c.align), textAlign: c.align ?? 'left' }}>
+              <Box key={c.key} ta={c.align ?? 'left'} style={{ justifySelf: justify(c.align) }}>
                 <SectionLabel>{c.header}</SectionLabel>
-              </div>
+              </Box>
             ))}
-          </div>
+          </Box>
           {rows.map(row => {
             const rank = getRank(row);
             return (
-              <div
+              <Box
                 key={getKey(row)}
                 className={`${classes.row} ${rank === 1 ? classes.leader : ''}`}
                 style={{ gridTemplateColumns: template }}
               >
                 <RankAvatar rank={rank} />
-                <div style={{ minWidth: 0 }}>{renderPrimary(row)}</div>
+                <Box miw={0}>{renderPrimary(row)}</Box>
                 {columns.map(c => (
-                  <div key={c.key} style={{ justifySelf: justify(c.align), textAlign: c.align ?? 'left' }}>
+                  <Box key={c.key} ta={c.align ?? 'left'} style={{ justifySelf: justify(c.align) }}>
                     {c.render(row)}
-                  </div>
+                  </Box>
                 ))}
-              </div>
+              </Box>
             );
           })}
-        </div>
-      </div>
+        </Box>
+      </Box>
     </Card>
   );
 }

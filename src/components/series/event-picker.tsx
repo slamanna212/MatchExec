@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react';
 import type { JSX, ReactNode } from 'react';
-import { Avatar, Badge, Group, Stack, Text, ThemeIcon, UnstyledButton, Loader, Center, ScrollArea } from '@mantine/core';
+import { Avatar, Badge, Group, Stack, Text, ThemeIcon, UnstyledButton, Loader, Center, ScrollArea, Box } from '@mantine/core';
 import { IconCheck } from '@tabler/icons-react';
 import { logger } from '@/lib/logger/client';
 import { EVENT_TYPE_COLOR, formatShortDate } from './series-shared';
@@ -106,24 +106,16 @@ export function EventPickerRow({ candidate, selected, onClick, extra }: EventPic
     <UnstyledButton
       onClick={onClick}
       aria-pressed={selected}
-      style={{
-        display: 'block',
-        width: '100%',
-        padding: '10px 12px',
-        borderRadius: 8,
-        border: `1px solid ${selected ? 'var(--mantine-color-violet-6)' : 'var(--mantine-color-default-border)'}`,
-        backgroundColor: selected ? 'var(--mantine-color-violet-light)' : undefined,
-        transition: 'background-color 0.15s ease, border-color 0.15s ease',
-      }}
+      display="block" w="100%" p="10px 12px" bdrs={8} bd={`1px solid ${selected ? 'var(--mantine-color-violet-6)' : 'var(--mantine-color-default-border)'}`} bg={selected ? 'var(--mantine-color-violet-light)' : undefined} style={{ transition: 'background-color 0.15s ease, border-color 0.15s ease' }}
     >
       <Group gap="sm" wrap="nowrap">
         <Avatar src={candidate.game_icon} alt={candidate.game_name ?? ''} size={32} radius="sm" />
-        <div style={{ flex: 1, minWidth: 0 }}>
+        <Box flex={1} miw={0}>
           <Text fw={500} size="sm" truncate>{candidate.name}</Text>
           <Text size="xs" c="dimmed" truncate>
             {[candidate.game_name, date].filter(Boolean).join(' · ') || '—'}
           </Text>
-        </div>
+        </Box>
         {extra}
         <StatusBadge status={candidate.status} />
         {selected && (

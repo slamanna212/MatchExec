@@ -1,19 +1,7 @@
 import { useState } from 'react';
 import type { JSX } from 'react';
 import { useNavigate } from 'react-router';
-import {
-  Stack,
-  Group,
-  Text,
-  Badge,
-  Card,
-  Avatar,
-  Divider,
-  Skeleton,
-  SegmentedControl,
-  Button,
-  ActionIcon
-} from '@mantine/core';
+import { Stack, Group, Text, Badge, Card, Avatar, Divider, Skeleton, SegmentedControl, Button, ActionIcon, Box } from '@mantine/core';
 import { IconTrophy, IconStar, IconUsers, IconSwords, IconBrandDiscord } from '@tabler/icons-react';
 import { TeamMark } from '@/components/shared/team-logo';
 import type { TournamentWithGameDetails } from '@/shared/types';
@@ -93,7 +81,7 @@ export function TournamentContentPanel({
   return (
     <Stack gap="md">
       {/* Tab Navigation */}
-      <div style={{ width: '100%', overflowX: 'auto' }}>
+      <Box w="100%" style={{ overflowX: 'auto' }}>
         <Group justify="center" mb="sm">
           <SegmentedControl
             size="sm"
@@ -101,7 +89,7 @@ export function TournamentContentPanel({
               isCumulative
                 ? [
                     {
-                      label: <span>Participants<span className="hidden md:inline"> ({teams.length})</span></span>,
+                      label: <>Participants<Box component="span" visibleFrom="md"> ({teams.length})</Box></>,
                       value: 'teams'
                     },
                     { label: 'Standings', value: 'standings' },
@@ -109,7 +97,7 @@ export function TournamentContentPanel({
                   ]
                 : [
                     {
-                      label: <span>Teams<span className="hidden md:inline"> ({teams.length})</span></span>,
+                      label: <>Teams<Box component="span" visibleFrom="md"> ({teams.length})</Box></>,
                       value: 'teams'
                     },
                     { label: 'Bracket', value: 'bracket' },
@@ -122,22 +110,22 @@ export function TournamentContentPanel({
               localStorage.setItem(`tournament_tab_${tournament.id}`, value);
               setActiveTab(value as 'teams' | 'bracket' | 'standings' | 'control');
             }}
-            style={{ minWidth: 'fit-content' }}
+            miw="fit-content"
           />
         </Group>
-      </div>
+      </Box>
 
       {/* Teams Tab */}
       {activeTab === 'teams' && (
         <Stack gap="md">
           {loading ? (
-            <div style={TEAM_GRID_STYLE}>
+            <Box style={TEAM_GRID_STYLE}>
               {Array.from({ length: 4 }).map((_, i) => (
-                <Card key={i} withBorder radius="md" p="md" style={{ minHeight: '200px' }}>
+                <Card key={i} withBorder radius="md" p="md" mih="200px">
                   <Stack gap="sm">
                     <Group>
                       <Skeleton height={20} width={20} />
-                      <Skeleton height={16} style={{ flex: 1 }} />
+                      <Skeleton height={16} flex={1} />
                       <Skeleton height={20} width={70} radius="xl" />
                     </Group>
                     <Skeleton height={1} />
@@ -152,9 +140,9 @@ export function TournamentContentPanel({
                   </Stack>
                 </Card>
               ))}
-            </div>
+            </Box>
           ) : teams.length > 0 ? (
-            <div style={TEAM_GRID_STYLE}>
+            <Box style={TEAM_GRID_STYLE}>
               {teams.map((team, teamIndex) => {
                 const color = teamColor(teamIndex);
                 const memberCount = team.members?.length || 0;
@@ -165,23 +153,23 @@ export function TournamentContentPanel({
                     withBorder
                     radius="md"
                     p="md"
-                    style={{ height: '100%', minHeight: '200px', display: 'flex', flexDirection: 'column' }}
+                    h="100%" mih="200px" display="flex" style={{ flexDirection: 'column' }}
                   >
                     <Group mb="sm" gap="sm" wrap="nowrap">
                       <TeamMark logoUrl={team.logo_url} color={`var(--mantine-color-${color}-6)`} size={50} />
-                      <Text fw={500} lineClamp={2} style={{ flex: 1 }}>{team.team_name}</Text>
+                      <Text fw={500} lineClamp={2} flex={1}>{team.team_name}</Text>
                       <Badge size="sm" variant="light" color="gray" style={{ flexShrink: 0 }}>
                         {memberCount} {memberCount === 1 ? 'member' : 'members'}
                       </Badge>
                     </Group>
                     <Divider mb="sm" opacity={0.7} />
 
-                    <div style={{ flex: 1, overflow: 'auto' }}>
+                    <Box flex={1} style={{ overflow: 'auto' }}>
                       {team.members && team.members.length > 0 ? (
                         <Stack gap="xs">
                           {team.members.map((member, memberIndex) => (
                             <Group key={member.id} gap="sm" justify="space-between" wrap="nowrap">
-                              <Group gap="sm" wrap="nowrap" style={{ minWidth: 0 }}>
+                              <Group gap="sm" wrap="nowrap" miw={0}>
                                 <Avatar
                                   size="sm"
                                   src={member.avatar_url || null}
@@ -214,11 +202,11 @@ export function TournamentContentPanel({
                       ) : (
                         <Text size="sm" c="dimmed" fs="italic">No members yet</Text>
                       )}
-                    </div>
+                    </Box>
                   </Card>
                 );
               })}
-            </div>
+            </Box>
           ) : (
             <Card withBorder>
               <EmptyState
@@ -326,7 +314,7 @@ export function TournamentContentPanel({
                     </Button>
                   </Group>
                 )}
-                <Stack gap="xs" style={{ width: '80%', margin: '0 auto' }}>
+                <Stack gap="xs" w="80%" m="0 auto">
                   {activeMatches.map((match) => (
                     <Card
                       key={match.id}
@@ -338,7 +326,7 @@ export function TournamentContentPanel({
                       <Group justify="space-between" wrap="nowrap">
                         <Group gap="md">
                           <StageRing status={match.rawStatus} type="match" size={44} thickness={4} gameColor={tournament.game_color} />
-                          <div>
+                          <Box>
                             <Text fw={500} size="sm">
                               {match.team1?.name ?? 'TBD'} vs {match.team2?.name ?? 'TBD'}
                             </Text>
@@ -346,7 +334,7 @@ export function TournamentContentPanel({
                               Round {match.round}
                               {match.bracket_type !== 'winners' && ` (${match.bracket_type})`}
                             </Text>
-                          </div>
+                          </Box>
                           <Badge
                             color={match.rawStatus === 'battle' ? 'green' : 'blue'}
                             variant="filled"
