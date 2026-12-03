@@ -92,9 +92,9 @@
     "@vitest/ui": "5.0.5",
     "drizzle-kit": "^0.31.11",
     "esbuild": "0.28.2",
-    "eslint": "10.13.0",
+    "eslint": "10.15.0",
     "eslint-plugin-react-hooks": "7.1.1",
-    "eslint-plugin-react-refresh": "^0.5.7",
+    "eslint-plugin-react-refresh": "^0.5.8",
     "happy-dom": "21.0.4",
     "husky": "9.1.7",
     "lint-staged": "17.6.0",
@@ -103,7 +103,7 @@
     "postcss-simple-vars": "^7.0.1",
     "tsx": "4.23.15",
     "typescript": "6.0.3",
-    "typescript-eslint": "8.72.0",
+    "typescript-eslint": "8.74.0",
     "vitest": "5.0.5"
   },
   "packageManager": "pnpm@12.6.0"
