@@ -1,8 +1,11 @@
-/** `GET /api/feed`: the dashboard activity feed (15 s polling consumer; ETag lets an unchanged first page answer 304). */
+/**
+ * `GET /api/feed`: the dashboard activity feed (15 s polling consumer; ETag lets an unchanged first page answer 304).
+ * `POST /api/feed/:id/dismiss`: clear an open health alert from "Requires Attention" (kept in the feed as resolved).
+ */
 import { Hono } from 'hono';
 import { db } from '../../../lib/db';
-import { getFeedFingerprint, listFeed } from '@/lib/feed-helpers';
-import { etagMatches } from '../http';
+import { dismissHealthAlert, getFeedFingerprint, listFeed } from '@/lib/feed-helpers';
+import { etagMatches, HttpError, idParam } from '../http';
 
 function positiveInt(raw: string | undefined, fallback: number, max?: number, min = 0): number {
   if (!raw) return fallback;
@@ -32,15 +35,19 @@ export const feed = new Hono().get('/', async (c) => {
     dateFrom: parseDate(dateFrom),
     dateTo: parseDate(dateTo),
   };
-  const etagOf = (total: number, latest: Date | null | undefined) => `"${total}:${latest?.toISOString() ?? ''}"`;
+  const etagOf = (total: number, latest: Date | null | undefined, critical: number) => `"${total}:${critical}:${latest?.toISOString() ?? ''}"`;
 
   // Polling the first page: answer 304 from the cheap fingerprint before loading the page.
   if (!hasDateFilter && offset === 0 && c.req.header('if-none-match')) {
     const fp = await getFeedFingerprint(db, filters);
-    const etag = etagOf(fp.total, fp.latest);
+    const etag = etagOf(fp.total, fp.latest, fp.critical);
     if (etagMatches(c.req.header('if-none-match'), etag)) return c.body(null, 304, { ETag: etag });
   }
 
-  const { events, total } = await listFeed(db, { limit, offset, ...filters });
-  return c.json({ events, total, limit, offset }, 200, { ETag: etagOf(total, events[0]?.created_at) });
+  const { events, total, critical } = await listFeed(db, { limit, offset, ...filters });
+  return c.json({ events, total, limit, offset }, 200, { ETag: etagOf(total, events[0]?.created_at, critical) });
+}).post('/:id/dismiss', async (c) => {
+  const id = idParam(c, 'id');
+  if (!(await dismissHealthAlert(db, id))) throw HttpError.notFound('No open health alert with that ID');
+  return c.json({ success: true });
 });

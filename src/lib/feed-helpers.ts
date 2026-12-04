@@ -124,7 +124,12 @@ export interface FeedQuery {
 export interface FeedPage {
   events: FeedEventRow[];
   total: number;
+  /** Open (priority 1) events in the filtered feed; part of the ETag so resolving an alert invalidates it. */
+  critical: number;
 }
+
+/** Count of open (priority 1, "Requires Attention") events: resolving one changes it without changing total / latest. */
+const criticalCount = sql<number>`count(*) filter (where ${activityFeed.priority} = 1)`.mapWith(Number);
 
 function feedWhere(query: Omit<FeedQuery, 'limit' | 'offset'>): SQL | undefined {
   const conditions: SQL[] = [
@@ -143,13 +148,13 @@ function feedWhere(query: Omit<FeedQuery, 'limit' | 'offset'>): SQL | undefined 
  * Size and newest timestamp of the (filtered) feed: what the first-page ETag is built from, without loading the page.
  * `latest` equals `listFeed(...).events[0].created_at` for the first page.
  */
-export async function getFeedFingerprint(ex: Executor, query: Omit<FeedQuery, 'limit' | 'offset'> = {}): Promise<{ total: number; latest: Date | null }> {
+export async function getFeedFingerprint(ex: Executor, query: Omit<FeedQuery, 'limit' | 'offset'> = {}): Promise<{ total: number; latest: Date | null; critical: number }> {
   const [row] = await ex
-    .select({ total: count(), latest: sql<Date | null>`max(${activityFeed.created_at})`.mapWith(activityFeed.created_at) })
+    .select({ total: count(), latest: sql<Date | null>`max(${activityFeed.created_at})`.mapWith(activityFeed.created_at), critical: criticalCount })
     .from(activityFeed)
     .leftJoin(matches, eq(matches.id, activityFeed.match_id))
     .where(feedWhere(query));
-  return { total: row?.total ?? 0, latest: row?.latest ?? null };
+  return { total: row?.total ?? 0, latest: row?.latest ?? null, critical: row?.critical ?? 0 };
 }
 
 /** A page of the feed, newest first. Action items pointing at a deleted match are hidden. */
@@ -158,9 +163,53 @@ export async function listFeed(ex: Executor, query: FeedQuery): Promise<FeedPage
   const events = await ex.select({ af: activityFeed }).from(activityFeed)
     .leftJoin(matches, eq(matches.id, activityFeed.match_id))
     .where(where).orderBy(desc(activityFeed.created_at), desc(activityFeed.id)).limit(query.limit).offset(query.offset);
-  const [totalRow] = await ex.select({ total: count() }).from(activityFeed)
+  const [totalRow] = await ex.select({ total: count(), critical: criticalCount }).from(activityFeed)
     .leftJoin(matches, eq(matches.id, activityFeed.match_id)).where(where);
-  return { events: events.map((e) => e.af), total: totalRow?.total ?? 0 };
+  return { events: events.map((e) => e.af), total: totalRow?.total ?? 0, critical: totalRow?.critical ?? 0 };
+}
+
+// ─── Health alerts ────────────────────────────────────────────────────────────
+
+/**
+ * Health alert types and the feed title each one is logged with. Rows written before alerts carried
+ * `metadata.alert_type` are matched by this title.
+ */
+export const HEALTH_ALERT_TITLES = {
+  scheduler_heartbeat_missing: 'Scheduler Heartbeat Missing',
+  stats_processor_heartbeat_missing: 'Stats Processor Not Responding',
+  discord_bot_heartbeat_missing: 'Discord Bot Not Responding',
+} as const satisfies Record<string, string>;
+
+/**
+ * Mark open health alerts resolved: they leave "Requires Attention" (priority 1 -> 2) and get `metadata.resolved_at`
+ * (and `resolved_by`). The row stays in the feed as history.
+ */
+function resolveHealthAlertsWhere(ex: Executor, where: SQL, resolvedBy: 'auto' | 'user') {
+  return ex.update(activityFeed)
+    .set({
+      priority: 2,
+      metadata: sql`coalesce(${activityFeed.metadata}, '{}'::jsonb) || jsonb_build_object('resolved_at', to_char(now() at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'), 'resolved_by', ${resolvedBy}::text)`,
+    })
+    .where(and(eq(activityFeed.event_type, 'health_alert'), eq(activityFeed.priority, 1), where))
+    .returning({ id: activityFeed.id });
+}
+
+/**
+ * Resolve every open alert of `alertType` (the service's heartbeat is fresh again). Returns how many were resolved.
+ * Cheap when there is nothing open, so heartbeat checks call it on every healthy tick.
+ */
+export async function resolveHealthAlerts(ex: Executor, alertType: keyof typeof HEALTH_ALERT_TITLES): Promise<number> {
+  const rows = await resolveHealthAlertsWhere(ex, or(
+    sql`${activityFeed.metadata}->>'alert_type' = ${alertType}`,
+    and(sql`${activityFeed.metadata}->>'alert_type' IS NULL`, eq(activityFeed.title, HEALTH_ALERT_TITLES[alertType])),
+  )!, 'auto');
+  return rows.length;
+}
+
+/** Dismiss one open health alert by id (the user cleared it). False when there is no such open alert. */
+export async function dismissHealthAlert(ex: Executor, id: string): Promise<boolean> {
+  const rows = await resolveHealthAlertsWhere(ex, eq(activityFeed.id, id), 'user');
+  return rows.length > 0;
 }
 
 /** Delete action-required events of `eventType` older than `olderThan`. Returns how many were removed. */

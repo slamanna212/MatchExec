@@ -96,6 +96,21 @@ describe('GET /api/feed', () => {
     expect(changed.headers.get('etag')).not.toBe(etag);
   });
 
+  it('changes the ETag when an open alert is cleared (same total and newest event)', async () => {
+    await insertEvent('alert1', { event_type: 'health_alert' });
+    const etag = (await appRequest('/api/feed')).headers.get('etag')!;
+    expect((await appRequest('/api/feed/alert1/dismiss', { method: 'POST' })).status).toBe(200);
+    const after = await appRequest('/api/feed', { headers: { 'if-none-match': etag } });
+    expect(after.status).toBe(200);
+    expect(after.data.events[0]).toMatchObject({ id: 'alert1', priority: 2, metadata: { resolved_by: 'user' } });
+  });
+
+  it('POST /:id/dismiss answers 404 for unknown ids and non-alert events', async () => {
+    await insertEvent('plain');
+    expect((await appRequest('/api/feed/plain/dismiss', { method: 'POST' })).status).toBe(404);
+    expect((await appRequest('/api/feed/nope/dismiss', { method: 'POST' })).status).toBe(404);
+  });
+
   it('never answers 304 for filtered date ranges or later pages', async () => {
     await insertEvent('ev1');
     const etag = (await appRequest('/api/feed')).headers.get('etag')!;

@@ -53,7 +53,7 @@ import { PageHeader } from './PageHeader';
 import { PageLayout } from './PageLayout';
 import { usePolling } from '@/hooks/usePolling';
 import { formatMonthDay, formatRelativeTime } from '@/lib/format-date';
-import { apiConditional, apiGet } from '@/lib/api';
+import { apiConditional, apiGet, apiPost, errorMessage } from '@/lib/api';
 import { createConditionalFetch } from '@/lib/conditional-fetch';
 import classes from './feed-dashboard.module.css';
 
@@ -110,8 +110,9 @@ function FeedItem({ isNew, children }: { isNew: boolean; children: React.ReactNo
 
 // ─── FeedEventCard ────────────────────────────────────────────────────────────
 
-function FeedEventCard({ event }: { event: FeedEvent }) {
+function FeedEventCard({ event, onDismissed }: { event: FeedEvent; onDismissed?: () => void }) {
   const navigate = useNavigate();
+  const [dismissing, setDismissing] = useState(false);
   const p = PRIORITY_CONFIG[event.priority] ?? PRIORITY_CONFIG[4];
   const e = EVENT_ICONS[event.event_type] ?? { icon: IconRss, color: 'gray' };
   const Icon = e.icon;
@@ -119,6 +120,21 @@ function FeedEventCard({ event }: { event: FeedEvent }) {
   const isPlayerMatching = event.event_type === 'scorecard_player_matching_required';
   const isAiError = event.event_type === 'ai_error';
   const hasWarmBg = isPlayerMatching || isAiError;
+  const isHealthAlert = event.event_type === 'health_alert';
+  const isResolved = isHealthAlert && typeof event.metadata?.resolved_at === 'string';
+  const canDismiss = isHealthAlert && event.priority === 1 && !!onDismissed;
+
+  const dismiss = async () => {
+    setDismissing(true);
+    try {
+      await apiPost(`/api/feed/${encodeURIComponent(event.id)}/dismiss`);
+      onDismissed?.();
+    } catch (err) {
+      notificationHelper.error({ title: 'Could not clear alert', message: errorMessage(err, 'Failed to clear the alert') });
+    } finally {
+      setDismissing(false);
+    }
+  };
 
 
   const navigateTo = event.match_id
@@ -173,6 +189,26 @@ function FeedEventCard({ event }: { event: FeedEvent }) {
           >
             {formatRelativeTime(event.created_at)}
           </Badge>
+
+          {isResolved && (
+            <Badge color="green" variant="light" size="xs" className={classes.nowrap}>
+              Resolved
+            </Badge>
+          )}
+
+          {canDismiss && (
+            <Tooltip label="Clear alert" withArrow>
+              <ActionIcon
+                variant="subtle"
+                color="gray"
+                loading={dismissing}
+                onClick={dismiss}
+                aria-label="Clear alert"
+              >
+                <IconX size={16} />
+              </ActionIcon>
+            </Tooltip>
+          )}
 
           {isPlayerMatching && event.match_id && (
             <Button
@@ -521,7 +557,7 @@ export function FeedDashboard(): JSX.Element {
                     Requires Attention
                   </Text>
                 </Group>
-                {critical.map(e => <FeedItem key={e.id} isNew={newIds.has(e.id)}><FeedEventCard event={e} /></FeedItem>)}
+                {critical.map(e => <FeedItem key={e.id} isNew={newIds.has(e.id)}><FeedEventCard event={e} onDismissed={() => fetchEvents(true)} /></FeedItem>)}
                 {regular.length > 0 && <Divider my={4} />}
               </>
             )}

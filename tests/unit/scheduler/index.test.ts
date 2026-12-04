@@ -12,7 +12,7 @@ import { db } from '../../../lib/db';
 import { createMatchTeams } from '../../../src/lib/matches';
 import { setAppSetting } from '../../../src/lib/settings';
 import { updateSchedulerCrons } from '../../../src/lib/settings';
-import { discordAnnouncementQueue, discordHealthAlertQueue, discordMatchStartQueue, discordVoiceAnnouncementQueue, healthAlertsSent, matchTeams, matches } from '../../../lib/db/schema';
+import { activityFeed, discordAnnouncementQueue, discordHealthAlertQueue, discordMatchStartQueue, discordVoiceAnnouncementQueue, healthAlertsSent, matchTeams, matches } from '../../../lib/db/schema';
 import { seedBasicTestData, createMatch } from '../../utils/pg-fixtures';
 
 vi.mock('../../../src/lib/logger/server', () => ({
@@ -47,7 +47,8 @@ vi.mock('../../../processes/scheduler/jobs/check-for-update', () => ({
   }),
 }));
 
-vi.mock('../../../src/lib/feed-helpers', () => ({
+vi.mock('../../../src/lib/feed-helpers', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../../src/lib/feed-helpers')>()),
   logFeedEvent: vi.fn().mockResolvedValue(undefined),
 }));
 
@@ -213,6 +214,16 @@ describe('MatchExecScheduler', () => {
 
       const row = (await getPgTestDb().select().from(discordHealthAlertQueue).limit(1))[0];
       expect(row).toBeUndefined();
+    });
+
+    it('resolves an open bot alert in the feed once the heartbeat is recent again', async () => {
+      await getPgTestDb().insert(activityFeed).values({ id: 'bot-alert', event_type: 'health_alert', priority: 1, title: 'Discord Bot Not Responding' });
+      await setAppSetting('discord_bot_last_heartbeat', new Date(Date.now() - 60 * 1000).toISOString());
+
+      await (scheduler as any).checkDiscordBotHeartbeat();
+
+      const [row] = await getPgTestDb().select().from(activityFeed).where(eq(activityFeed.id, 'bot-alert'));
+      expect(row).toMatchObject({ priority: 2, metadata: { resolved_by: 'auto' } });
     });
 
     it('queues a health alert and updates rate-limit when heartbeat is stale', async () => {

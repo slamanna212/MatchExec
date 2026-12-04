@@ -7,7 +7,7 @@ import { AutoBackupJob } from './jobs/auto-backup';
 import { isPaused, startWorkerControl, type WorkerControl } from '../../lib/maintenance';
 import { UpdateCheckJob } from './jobs/check-for-update';
 import { SERIES_UPDATES_CRON, SeriesUpdatesJob } from './jobs/series-updates';
-import { logFeedEvent, purgeFeedEventsOfType, purgeFeedEventsOlderThan } from '../../src/lib/feed-helpers';
+import { HEALTH_ALERT_TITLES, logFeedEvent, purgeFeedEventsOfType, purgeFeedEventsOlderThan, resolveHealthAlerts } from '../../src/lib/feed-helpers';
 import { deleteOrphanedMatchBlobs } from '../../lib/storage';
 import { purgeQueues } from '../../src/lib/queues/purge';
 import { getAnyDiscordSettings, getAppSetting, getDiscordSettings, getSchedulerSettings, setAppSetting } from '../../src/lib/settings';
@@ -559,7 +559,7 @@ class MatchExecScheduler {
   private async checkDiscordBotHeartbeat(): Promise<void> { // NOSONAR typescript:S3776
     const DISCORD_BOT_TIMEOUT_THRESHOLD = 10 * 60 * 1000; // 10 minutes
     const RATE_LIMIT_WINDOW = 60 * 60 * 1000; // 1 hour
-    const ALERT_TYPE = 'discord_bot_heartbeat_missing';
+    const ALERT_TYPE = 'discord_bot_heartbeat_missing' as const;
 
     try {
       const botHeartbeat = await getAppSetting('discord_bot_last_heartbeat');
@@ -573,7 +573,12 @@ class MatchExecScheduler {
       const now = new Date();
       const timeSinceHeartbeat = now.getTime() - lastHeartbeat.getTime();
 
-      if (timeSinceHeartbeat <= DISCORD_BOT_TIMEOUT_THRESHOLD) return;
+      if (timeSinceHeartbeat <= DISCORD_BOT_TIMEOUT_THRESHOLD) {
+        // Healthy: clear any open feed alert from "Requires Attention" (kept in the feed as resolved)
+        const resolved = await resolveHealthAlerts(pgDb, ALERT_TYPE);
+        if (resolved > 0) logger.info(`Health alert resolved: ${ALERT_TYPE} (${resolved} feed event(s))`);
+        return;
+      }
 
       // Rate limit: check if we already sent this alert recently
       const lastSentAt = await getHealthAlertLastSent(ALERT_TYPE);
@@ -587,7 +592,7 @@ class MatchExecScheduler {
       }
 
       const minutesAgo = Math.floor(timeSinceHeartbeat / 60000);
-      const title = 'Discord Bot Not Responding';
+      const title = HEALTH_ALERT_TITLES[ALERT_TYPE];
       const description = `The Discord bot has not sent a heartbeat in ${minutesAgo} minutes. Last heartbeat: ${lastHeartbeat.toISOString()}`;
 
       // Log to activity feed immediately (regardless of bot state)
@@ -596,6 +601,7 @@ class MatchExecScheduler {
         priority: 1,
         title,
         description,
+        metadata: { alert_type: ALERT_TYPE },
       });
 
       // Enqueue Discord alert — the bot will post it when/if it recovers
