@@ -1,12 +1,14 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { setupPgTestFile } from '../../utils/pg-test-db';
+import { getPgTestDb, setupPgTestFile } from '../../utils/pg-test-db';
+import { activityFeed } from '../../../lib/db/schema';
 import { setAppSetting } from '../../../src/lib/settings';
 
 vi.mock('../../../src/lib/logger/server', () => ({
   logger: { debug: vi.fn(), info: vi.fn(), warning: vi.fn(), error: vi.fn(), critical: vi.fn() },
 }));
 
-vi.mock('../../../src/lib/feed-helpers', () => ({
+vi.mock('../../../src/lib/feed-helpers', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../../src/lib/feed-helpers')>()),
   logFeedEvent: vi.fn().mockResolvedValue(undefined),
 }));
 
@@ -59,6 +61,31 @@ describe('HealthMonitor — Extended', () => {
       await (monitor as any).checkSchedulerHeartbeat();
 
       expect(mockAnnouncementHandler.postHealthAlert).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('auto-resolve on recovery', () => {
+    it('clears open scheduler alerts once the heartbeat is fresh, leaving other alerts open', async () => {
+      await getPgTestDb().insert(activityFeed).values([
+        { id: 'sched', event_type: 'health_alert', priority: 1, title: 'Scheduler Heartbeat Missing', metadata: { alert_type: 'scheduler_heartbeat_missing' } },
+        { id: 'stats', event_type: 'health_alert', priority: 1, title: 'Stats Processor Not Responding' },
+      ]);
+      await setAppSetting('scheduler_last_heartbeat', new Date(Date.now() - 60 * 1000).toISOString());
+
+      await (monitor as any).checkSchedulerHeartbeat();
+
+      const rows = await getPgTestDb().select().from(activityFeed);
+      expect(rows.find((r) => r.id === 'sched')).toMatchObject({ priority: 2, metadata: { resolved_by: 'auto' } });
+      expect(rows.find((r) => r.id === 'stats')?.priority).toBe(1);
+    });
+
+    it('keeps the alert open while the heartbeat is still stale', async () => {
+      await getPgTestDb().insert(activityFeed).values({ id: 'stats', event_type: 'health_alert', priority: 1, title: 'Stats Processor Not Responding' });
+      await setAppSetting('stats_processor_last_heartbeat', new Date(Date.now() - 20 * 60 * 1000).toISOString());
+
+      await (monitor as any).checkStatsProcessorHeartbeat();
+
+      expect((await getPgTestDb().select().from(activityFeed))[0].priority).toBe(1);
     });
   });
 

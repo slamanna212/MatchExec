@@ -41,7 +41,8 @@ vi.mock('../../../processes/scheduler/jobs/check-for-update', () => ({
   })),
 }));
 
-vi.mock('../../../src/lib/feed-helpers', () => ({
+vi.mock('../../../src/lib/feed-helpers', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../../src/lib/feed-helpers')>()),
   logFeedEvent: vi.fn().mockResolvedValue(undefined),
 }));
 

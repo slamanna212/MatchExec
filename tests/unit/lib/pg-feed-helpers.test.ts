@@ -12,7 +12,7 @@ vi.mock('@/lib/logger', () => ({
 }));
 
 import {
-  MATCH_ACTION_EVENTS, deleteFeedEvents, hasFeedEvent, linkFeedEventsToSeries, listFeed, logFeedEvent, purgeFeedEventsOfType, purgeFeedEventsOlderThan, removeFeedEvents,
+  MATCH_ACTION_EVENTS, deleteFeedEvents, dismissHealthAlert, getFeedFingerprint, hasFeedEvent, linkFeedEventsToSeries, listFeed, logFeedEvent, purgeFeedEventsOfType, purgeFeedEventsOlderThan, removeFeedEvents, resolveHealthAlerts,
 } from '@/lib/feed-helpers';
 import { db } from '../../../lib/db';
 
@@ -298,5 +298,49 @@ describe('series linking', () => {
     const page = await listFeed(db, { limit: 10, offset: 0, seriesId: s.id });
     expect(page.total).toBe(1);
     expect(page.events.map((e) => e.title)).toEqual(['Mine']);
+  });
+});
+
+describe('health alerts', () => {
+  const alert = (id: string, extra: Partial<typeof activityFeed.$inferInsert> = {}) =>
+    pg().insert(activityFeed).values({ id, event_type: 'health_alert', priority: 1, title: 'Scheduler Heartbeat Missing', ...extra });
+  const byId = async (id: string) => (await pg().select().from(activityFeed).where(eq(activityFeed.id, id)))[0];
+
+  it('resolveHealthAlerts demotes open alerts of that type (by alert_type, or by title for older rows) and keeps them', async () => {
+    await alert('tagged', { metadata: { alert_type: 'scheduler_heartbeat_missing' } });
+    await alert('legacy');
+    await alert('other', { title: 'Stats Processor Not Responding', metadata: { alert_type: 'stats_processor_heartbeat_missing' } });
+
+    expect(await resolveHealthAlerts(db, 'scheduler_heartbeat_missing')).toBe(2);
+    for (const id of ['tagged', 'legacy']) {
+      const row = await byId(id);
+      expect(row.priority).toBe(2);
+      expect(row.metadata).toMatchObject({ resolved_by: 'auto' });
+      expect(new Date(row.metadata!.resolved_at as string).getTime()).not.toBeNaN();
+    }
+    expect((await byId('tagged')).metadata).toMatchObject({ alert_type: 'scheduler_heartbeat_missing' });
+    expect((await byId('other')).priority).toBe(1);
+    expect(await resolveHealthAlerts(db, 'scheduler_heartbeat_missing')).toBe(0);
+  });
+
+  it('dismissHealthAlert clears one open health alert and refuses anything else', async () => {
+    await alert('a1');
+    await pg().insert(activityFeed).values({ id: 'not-alert', event_type: 'match_created', priority: 1, title: 'x' });
+
+    expect(await dismissHealthAlert(db, 'a1')).toBe(true);
+    expect(await byId('a1')).toMatchObject({ priority: 2, metadata: { resolved_by: 'user' } });
+    expect(await dismissHealthAlert(db, 'a1')).toBe(false);
+    expect(await dismissHealthAlert(db, 'not-alert')).toBe(false);
+    expect(await dismissHealthAlert(db, 'missing')).toBe(false);
+  });
+
+  it('the fingerprint changes when an alert is resolved', async () => {
+    await alert('a1');
+    const before = await getFeedFingerprint(db);
+    expect(before.critical).toBe(1);
+    await dismissHealthAlert(db, 'a1');
+    const after = await getFeedFingerprint(db);
+    expect(after).toMatchObject({ total: before.total, critical: 0 });
+    expect(after.latest).toEqual(before.latest);
   });
 });

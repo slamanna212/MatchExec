@@ -2,7 +2,8 @@ import type { AnnouncementHandler } from './announcement-handler';
 import { logger } from '../../../src/lib/logger/server';
 import { getAppSetting } from '../../../src/lib/settings';
 import { getHealthAlertLastSent, markHealthAlertSent } from '../../../src/lib/health-alerts';
-import { logFeedEvent } from '../../../src/lib/feed-helpers';
+import { HEALTH_ALERT_TITLES, logFeedEvent, resolveHealthAlerts } from '../../../src/lib/feed-helpers';
+import { db } from '../../../lib/db';
 
 interface HealthAlertConfig {
   type: string;
@@ -74,6 +75,7 @@ export class HealthMonitor {
         priority: 1,
         title: config.title,
         description: config.description,
+        metadata: { alert_type: config.type },
       });
 
       // Update last sent timestamp
@@ -109,9 +111,11 @@ export class HealthMonitor {
         await this.reportHealthIssue({
           type: 'scheduler_heartbeat_missing',
           severity: 'critical',
-          title: 'Scheduler Heartbeat Missing',
+          title: HEALTH_ALERT_TITLES.scheduler_heartbeat_missing,
           description: `The scheduler has not sent a heartbeat in ${minutesAgo} minutes. Last heartbeat: ${lastHeartbeat.toISOString()}`
         });
+      } else {
+        await this.resolveRecovered('scheduler_heartbeat_missing');
       }
     } catch (error) {
       logger.error('Error checking scheduler heartbeat:', error);
@@ -140,12 +144,26 @@ export class HealthMonitor {
         await this.reportHealthIssue({
           type: 'stats_processor_heartbeat_missing',
           severity: 'critical',
-          title: 'Stats Processor Not Responding',
+          title: HEALTH_ALERT_TITLES.stats_processor_heartbeat_missing,
           description: `The stats processor has not sent a heartbeat in ${minutesAgo} minutes. Last heartbeat: ${lastHeartbeat.toISOString()}`
         });
+      } else {
+        await this.resolveRecovered('stats_processor_heartbeat_missing');
       }
     } catch (error) {
       logger.error('Error checking stats-processor heartbeat:', error);
+    }
+  }
+
+  /**
+   * The heartbeat is fresh: clear any open feed alert for it from "Requires Attention" (kept in the feed as resolved).
+   */
+  private async resolveRecovered(alertType: keyof typeof HEALTH_ALERT_TITLES): Promise<void> {
+    try {
+      const resolved = await resolveHealthAlerts(db, alertType);
+      if (resolved > 0) logger.info(`Health alert resolved: ${alertType} (${resolved} feed event(s))`);
+    } catch (error) {
+      logger.error(`Error resolving health alert ${alertType}:`, error);
     }
   }
 
